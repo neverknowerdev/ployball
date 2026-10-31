@@ -70,7 +70,9 @@ body {
 }
 .stage > .i, .stage > .video, .stage > .soc { height: calc(var(--h) * var(--u)); }
 
-/* images (pre-cropped exactly as on Wix) */
+/* images (pre-cropped exactly as on Wix); decorative ones let clicks through to links underneath */
+.i { pointer-events: none; }
+.i a { pointer-events: auto; }
 .i a, .i img { display: block; width: 100%; height: 100%; }
 .i img { object-fit: cover; }
 
