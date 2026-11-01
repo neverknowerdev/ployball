@@ -76,7 +76,6 @@ jobs:
             if (pr.head.repo?.full_name !== `${owner}/${repo}`) throw new Error(`PR #${pr.number} comes from a fork.`);
             core.exportVariable('PR', String(pr.number));
             core.exportVariable('HEAD_SHA', pr.head.sha);
-            core.exportVariable('LABELS', pr.labels.map(l => l.name).join(','));
             if (context.eventName === 'issue_comment') {
               await github.rest.reactions.createForIssueComment({ owner, repo, comment_id: context.payload.comment.id, content: 'rocket' });
             }
@@ -89,7 +88,7 @@ jobs:
       - name: Version
         id: version
         run: |
-          v=$(./scripts/version.sh --labels "$LABELS" --pr "$PR" --sha "$HEAD_SHA")
+          v=$(./scripts/version.sh --pr "$PR" --sha "$HEAD_SHA")
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "Version: $v (PR #$PR)" >> "$GITHUB_STEP_SUMMARY"
 

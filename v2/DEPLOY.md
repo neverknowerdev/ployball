@@ -200,11 +200,11 @@ Three workflows live in `.github/workflows/`:
 | --- | --- | --- |
 | `ci.yml` | every PR and push to main | Rust tests, canister wasm build, frontend typecheck and build |
 | `staging.yml` | on demand: a `/staging` comment on a PR, or Run workflow with a PR number | Deploys the PR to a local ICP network on the runner and serves it at https://staging.ployball.fun |
-| `release.yml` | every merge to main that touches `v2/` | Tags a release, deploys preview, then waits for approval to deploy production |
+| `release.yml` | every merge to main that touches `v2/` | Tags a date version, deploys preview, then waits for approval to deploy production |
 
 ### Versions
 
-Releases are semver tags `vX.Y.Z` with a GitHub Release and generated notes. The first one is `v2.0.0`. Each merge bumps the patch number. Add the label `release:minor` or `release:major` to a PR to bump more. PR builds get a prerelease version such as `2.0.1-pr.52+sha.abc1234`. `scripts/version.sh` computes it from the git tags, nothing is committed back.
+Versions are release dates in UTC: `2026.11.01`, and `2026.11.01-2`, `-3` and so on for later releases on the same day. Each release is a tag `v<version>` with a GitHub Release and generated notes. PR builds on staging get `2026.11.01-pr.52+sha.abc1234`, and nothing is tagged for them. `scripts/version.sh` computes the version from the git tags; nothing is committed back.
 
 The version is baked in at build time (`PLOYBALL_VERSION` for the backend, `NEXT_PUBLIC_APP_VERSION` for the frontend). The home page shows it under the main content, and `health` returns it. Local builds show the crate version and `dev`.
 
