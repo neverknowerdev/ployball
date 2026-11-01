@@ -557,3 +557,31 @@ fn a_surrender_while_randomness_is_in_flight_drops_the_turn() {
     assert_eq!(game.turns_played, 0);
     assert!(state::with(|s| games::turns(s, game_id, 1, 1)).is_empty());
 }
+
+#[test]
+fn rename_team_rules() {
+    let (a, b, _, _) = setup_two_teams();
+    let rename = |w: &Wallet, n: &str| state::with_mut(|s| teams::rename_team(s, w.session, T0, n.into()));
+    // Happy path: trimmed, searchable under the new name only.
+    let t = rename(&a, "  Crimson   Lions ").unwrap();
+    assert_eq!(t.name, "Crimson Lions");
+    assert_eq!(state::with(|s| teams::search(s, "crimson", 10)).len(), 1);
+    assert!(state::with(|s| teams::search(s, "red lions", 10)).is_empty());
+    // Old name is free again.
+    assert!(rename(&b, "RED lions").is_ok());
+    // Duplicates, incl. case, and same name.
+    assert!(rename(&a, "red LIONS").unwrap_err().contains("taken"));
+    assert!(rename(&a, "Crimson Lions").unwrap_err().contains("already"));
+    // Own name with changed case is allowed.
+    assert_eq!(rename(&a, "CRIMSON lions").unwrap().name, "CRIMSON lions");
+    // Invalid names.
+    assert!(rename(&a, "ab").is_err());
+    assert!(rename(&a, "bad<name>").is_err());
+    assert!(rename(&a, &"x".repeat(25)).is_err());
+    // No team / not signed in.
+    let c = Wallet::new(14);
+    c.sign_in(4663, T0);
+    assert!(rename(&c, "Fresh Name").unwrap_err().contains("don't have a team"));
+    let stranger = Principal::self_authenticating([99]);
+    assert!(state::with_mut(|s| teams::rename_team(s, stranger, T0, "Fresh Name".into())).is_err());
+}

@@ -22,6 +22,7 @@ import {
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useChainId } from "wagmi";
 import { CreateTeamModal } from "./components/CreateTeamModal";
+import { RenameTeamModal } from "./components/RenameTeamModal";
 import { SearchOpponentModal } from "./components/SearchOpponentModal";
 import { GameRequestModal } from "./components/GameRequestModal";
 import { ChainBadge } from "./components/ChainBadge";
@@ -53,6 +54,7 @@ export default function App() {
   const chainId = useChainId();
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
+  const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
   const [isSearchOpponentModalOpen, setIsSearchOpponentModalOpen] = useState(false);
   const [gameRequest, setGameRequest] = useState<GameRequestView | null>(null);
   const [username, setUsername] = useState<string | null>(null);
@@ -172,6 +174,19 @@ export default function App() {
       setIsCreatingTeam(false);
     }
   }, [address, session, ensureSignedIn, refresh]);
+
+  const handleRenameTeam = useCallback(async (teamName: string) => {
+    // Errors propagate to the modal, which shows them inline.
+    try {
+      await ensureSignedIn();
+      ok(await api().rename_team(teamName));
+    } catch (error) {
+      throw new Error(errorText(error));
+    }
+    await refresh();
+    toast.success(`Team renamed to "${teamName}"`, { position: "top-center", autoClose: 3000 });
+    setIsRenameTeamModalOpen(false);
+  }, [ensureSignedIn, refresh]);
 
   const handleLinkWallet = useCallback(async () => {
     setLinkingWallet(true);
@@ -387,7 +402,20 @@ export default function App() {
                   </div>
                   <div className="flex-1">
                     <div className="flex justify-between items-start mb-2">
-                      <h2 className="text-xl font-bold text-black">{teamInfo.name}</h2>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-xl font-bold text-black">{teamInfo.name}</h2>
+                        <button
+                          type="button"
+                          onClick={() => setIsRenameTeamModalOpen(true)}
+                          title="Rename team"
+                          aria-label="Rename team"
+                          className="text-gray-400 hover:text-gray-700 transition-colors"
+                        >
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536M9 13l6.768-6.768a2 2 0 112.828 2.828L11.828 15.83a4 4 0 01-1.414.943L6 18l1.227-4.414A4 4 0 018 12.6z" />
+                          </svg>
+                        </button>
+                      </div>
                       <div className="flex flex-col items-end gap-1">
                         <span className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md">ELO {formatElo(teamInfo.elo)}</span>
                       </div>
@@ -523,6 +551,15 @@ export default function App() {
           userTeam={teamInfo}
         />
       </div>
+
+      {teamInfo && (
+        <RenameTeamModal
+          isOpen={isRenameTeamModalOpen}
+          currentName={teamInfo.name}
+          onClose={() => setIsRenameTeamModalOpen(false)}
+          onSubmit={handleRenameTeam}
+        />
+      )}
 
       {/* Create Team Modal */}
       <CreateTeamModal
