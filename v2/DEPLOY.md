@@ -235,7 +235,7 @@ icp canister start backend -e production
 
 In the repo's Settings:
 
-1. **Secrets and variables → Actions → New repository secret** `CLOUDFLARE_API_TOKEN`. Create the token at https://dash.cloudflare.com/profile/api-tokens with *Account → Cloudflare Tunnel → Edit* and *Zone → DNS → Edit* for `ployball.fun`.
+1. **Secrets and variables → Actions → New repository secret** `CLOUDFLARE_API_TOKEN`. Create the token at https://dash.cloudflare.com/profile/api-tokens with *Account → Cloudflare Tunnel → Edit*, *Zone → Zone → Read* and *Zone → DNS → Edit* for `ployball.fun`.
 2. **Environments → New environment** `preview`, with the secret `ICP_DEPLOYER_PEM_B64` (the deploy identity's PEM, base64-encoded as in section 6).
 3. **Environments → New environment** `production`, with the same secret, **Required reviewers** set to yourself, and *Deployment branches and tags* limited to `main`.
 

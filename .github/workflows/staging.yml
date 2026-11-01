@@ -8,7 +8,7 @@
 # empty game, since state lives only in the job.
 #
 # Setup: repo secret CLOUDFLARE_API_TOKEN with "Account: Cloudflare Tunnel:
-# Edit" and "Zone: DNS: Edit" on ployball.fun. The first run creates the
+# Edit", "Zone: Zone: Read" and "Zone: DNS: Edit" on ployball.fun. The first run creates the
 # `ployball-staging` tunnel and the staging DNS record.
 name: Staging
 

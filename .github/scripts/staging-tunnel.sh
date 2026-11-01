@@ -3,7 +3,7 @@
 # named Cloudflare tunnel, creating the tunnel and DNS record on first use.
 #
 # Usage: staging-tunnel.sh <frontend canister id>
-# Env:   CLOUDFLARE_API_TOKEN  (Account: Cloudflare Tunnel Edit, Zone: DNS Edit on ployball.fun)
+# Env:   CLOUDFLARE_API_TOKEN  (Account: Cloudflare Tunnel Edit; Zone: Zone Read + DNS Edit on ployball.fun)
 #        STAGING_HOST          default staging.ployball.fun
 #        CLOUDFLARED           path to the cloudflared binary
 # Starts cloudflared in the background and prints nothing secret.
