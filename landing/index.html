@@ -109,7 +109,7 @@ body {
 .burger i:nth-child(3) { left: calc(18 * var(--u)); top: calc(24.5 * var(--u)); width: calc(13 * var(--u)); }
 .menu { position: fixed; inset: 0; z-index: 20; background: rgb(52, 115, 68); display: none; overflow-y: auto; overscroll-behavior: contain; }
 .menu-open .menu { display: block; }
-.menu-open { overflow: hidden; }
+@media (max-width: 767px) { .menu-open { overflow: hidden; } }
 /* tall enough for every link, so short (landscape) screens can scroll the menu */
 .menu .col { position: relative; min-height: 100%; height: calc(490 * var(--u)); width: calc(320 * var(--u)); margin: 0 auto; }
 .menu a {
@@ -282,6 +282,11 @@ body {
     burger.setAttribute('aria-expanded', String(open));
   }
   burger.addEventListener('click', function () { setMenu(true); });
+  // Close the menu (and drop its scroll lock) when the screen widens to the desktop layout.
+  var mobileQuery = window.matchMedia('(max-width: 767px)');
+  function onLayoutChange(e) { if (!e.matches) setMenu(false); }
+  if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', onLayoutChange);
+  else mobileQuery.addListener(onLayoutChange);
   document.querySelector('.menu .close').addEventListener('click', function () { setMenu(false); });
   document.querySelectorAll('.menu a').forEach(function (a) { a.addEventListener('click', function () { setMenu(false); }); });
 </script>
