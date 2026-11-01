@@ -230,6 +230,10 @@ export default function GamePage() {
         version.current = -1n;
         turnsSeen.current = -1;
         wasActive.current = null;
+        // A plan from before the reset may belong to a turn that has since
+        // resolved; the refetch restores moves we actually committed.
+        setPlanned([]);
+        setSelected(null);
         if (gameId === null) {
             setError('Game not found');
             setIsLoading(false);
