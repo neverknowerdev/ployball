@@ -17,7 +17,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAccount, useSignMessage, useSwitchChain } from 'wagmi';
-import { api, errorText, ok, resetSessionKey, type SessionInfo, type Settings, type TeamView } from '@/lib/backend';
+import { api, errorText, ok, onSessionKeyChange, resetSessionKey, type SessionInfo, type Settings, type TeamView } from '@/lib/backend';
 import { loadEngine } from '@/lib/engine';
 import { chainName } from '@/lib/chains';
 import { normalizeEmail, passwordKey } from '@/lib/password';
@@ -275,6 +275,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     arm();
     return () => clearTimeout(timer);
   }, [session, refresh]);
+
+  // Another tab signed out, which revoked the session all tabs share: drop
+  // ours too and re-read what the canister has for the current key.
+  useEffect(
+    () =>
+      onSessionKeyChange(() => {
+        signInGeneration.current += 1;
+        signingIn.current = null;
+        autoSignInTried.current = false;
+        setSession(null);
+        refresh();
+      }),
+    [refresh],
+  );
 
   // Wallet switched: drop a session that isn't this wallet's.
   useEffect(() => {

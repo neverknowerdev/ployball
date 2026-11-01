@@ -72,6 +72,22 @@ export function resetSessionKey() {
   backend = null;
 }
 
+/**
+ * Calls `onChange` when another tab replaces or removes the shared session key
+ * (it signed out), after dropping this tab's cached key and actor so the next
+ * call uses the current key. Returns the unsubscribe function.
+ */
+export function onSessionKeyChange(onChange: () => void): () => void {
+  const listener = (e: StorageEvent) => {
+    if (e.key !== SESSION_KEY && e.key !== null) return;
+    identity = null;
+    backend = null;
+    onChange();
+  };
+  window.addEventListener('storage', listener);
+  return () => window.removeEventListener('storage', listener);
+}
+
 /** Unwraps a canister `Result`, throwing its error text. */
 export function ok<T>(r: { __kind__: 'Ok'; Ok: T } | { __kind__: 'Err'; Err: string }): T {
   if (r.__kind__ === 'Err') throw new Error(r.Err);
