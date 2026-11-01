@@ -275,20 +275,34 @@ body {
       v.play();
     });
   });
-  // Mobile menu.
+  // Mobile menu: opens as a modal overlay; keyboard focus moves into it and stays there until it closes.
   var root = document.documentElement, burger = document.querySelector('.burger');
-  function setMenu(open) {
+  var menu = document.querySelector('.menu'), closeBtn = menu.querySelector('.close');
+  function isOpen() { return root.classList.contains('menu-open'); }
+  function setMenu(open, returnFocus) {
     root.classList.toggle('menu-open', open);
     burger.setAttribute('aria-expanded', String(open));
+    if (open) closeBtn.focus();
+    else if (returnFocus) burger.focus();
   }
   burger.addEventListener('click', function () { setMenu(true); });
+  closeBtn.addEventListener('click', function () { setMenu(false, true); });
+  menu.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', function () { setMenu(false); }); });
+  document.addEventListener('keydown', function (e) {
+    if (!isOpen()) return;
+    if (e.key === 'Escape') { e.preventDefault(); setMenu(false, true); return; }
+    if (e.key !== 'Tab') return;
+    var items = menu.querySelectorAll('button, a[href]');
+    var first = items[0], last = items[items.length - 1];
+    if (!menu.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
   // Close the menu (and drop its scroll lock) when the screen widens to the desktop layout.
   var mobileQuery = window.matchMedia('(max-width: 767px)');
   function onLayoutChange(e) { if (!e.matches) setMenu(false); }
   if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', onLayoutChange);
   else mobileQuery.addListener(onLayoutChange);
-  document.querySelector('.menu .close').addEventListener('click', function () { setMenu(false); });
-  document.querySelectorAll('.menu a').forEach(function (a) { a.addEventListener('click', function () { setMenu(false); }); });
 </script>
 </body>
 </html>
