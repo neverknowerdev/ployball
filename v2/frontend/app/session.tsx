@@ -279,12 +279,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // Another tab signed out or signed in to another account, which changes the
   // session all tabs share: drop ours and re-read what the canister has now.
+  // The automatic wallet sign-in stays off afterwards, so two tabs with
+  // different wallets don't keep taking the shared session from each other;
+  // taking it back needs a click on Sign in.
   useEffect(
     () =>
       onSessionKeyChange(() => {
         signInGeneration.current += 1;
         signingIn.current = null;
-        autoSignInTried.current = false;
+        autoSignInTried.current = true;
         setSession(null);
         refresh();
       }),

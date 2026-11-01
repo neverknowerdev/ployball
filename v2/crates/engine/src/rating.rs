@@ -8,7 +8,6 @@ pub const DEFAULT_RATING: u64 = 10_000;
 pub const MIN_RATING: u64 = 5_000;
 pub const K_FACTOR: u64 = 32;
 pub const MAX_DELTA: u64 = 10_000;
-pub const MAX_GOALS: u8 = 20;
 
 fn sixteenth_root(x: U256) -> U256 {
     x.integer_sqrt().integer_sqrt().integer_sqrt().integer_sqrt()
@@ -50,10 +49,10 @@ pub fn goal_multiplier(goals_a: u8, goals_b: u8) -> u64 {
     }
 }
 
-/// `Elo.ratingChangeWithGoals`.
+/// `Elo.ratingChangeWithGoals`. Unlike the contract, scores aren't capped at
+/// 20 first: that turned a 21:20 win into a draw. The margin multiplier
+/// already stops growing at 4 goals.
 pub fn rating_change_with_goals(rating_a: u64, rating_b: u64, goals_a: u8, goals_b: u8, k_factor: u64) -> (u64, bool) {
-    let goals_a = goals_a.min(MAX_GOALS);
-    let goals_b = goals_b.min(MAX_GOALS);
     let score = match goals_a.cmp(&goals_b) {
         core::cmp::Ordering::Equal => 50,
         core::cmp::Ordering::Greater => 100,
@@ -92,6 +91,12 @@ mod tests {
     fn goal_margin_multiplies() {
         assert_eq!(new_ratings(10_000, 10_000, 3, 0), (12_800, 7_200));
         assert_eq!(new_ratings(10_000, 10_000, 5, 0), (13_200, 6_800));
+    }
+
+    #[test]
+    fn a_win_above_twenty_goals_is_still_a_win() {
+        assert_eq!(new_ratings(10_000, 10_000, 21, 20), new_ratings(10_000, 10_000, 1, 0));
+        assert_eq!(new_ratings(10_000, 10_000, 25, 20), new_ratings(10_000, 10_000, 5, 0));
     }
 
     #[test]
