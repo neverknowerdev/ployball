@@ -61,6 +61,28 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
     Ok(team_view(s, id).expect("team just created"))
 }
 
+/// Renames the caller's team. Only the team record and the name index change;
+/// finished games keep the name they were played under (`GameTeam.name`).
+pub fn rename_team(s: &mut Store, caller: Principal, now: Timestamp, name: String) -> Res<TeamView> {
+    let user = require_user(s, &caller, now)?;
+    let team_id = user.team_id.ok_or_else(|| "you don't have a team".to_string())?;
+    let mut team = s.team(team_id).ok_or_else(|| "you don't have a team".to_string())?;
+    let name = clean_name(&name)?;
+    if name == team.name {
+        return Err("this is already your team name".into());
+    }
+    let key = name.to_lowercase();
+    // The same team may change only the capitalisation of its own name.
+    if s.team_names.get(&key).is_some_and(|id| id != team_id) {
+        return Err("this team name is taken".into());
+    }
+    s.team_names.remove(&team.name.to_lowercase());
+    s.team_names.insert(key, team_id);
+    team.name = name;
+    s.put_team(team);
+    Ok(team_view(s, team_id).expect("team just renamed"))
+}
+
 pub fn view_of(s: &Store, t: &Team) -> TeamView {
     let owner = s.user(t.owner);
     TeamView {

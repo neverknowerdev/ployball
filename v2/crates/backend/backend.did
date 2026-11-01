@@ -345,6 +345,7 @@ service : (opt InitArgs) -> {
   leave_queue : () -> (Result_2);
   lobby : () -> (Result_11) query;
   recent_games : (nat32) -> (vec GameSummary) query;
+  rename_team : (text) -> (Result_9);
   search_teams : (text, nat64) -> (vec TeamView) query;
   set_home_chain : (nat64) -> (Result_4);
   set_session_length : (opt nat64) -> (Result_4);

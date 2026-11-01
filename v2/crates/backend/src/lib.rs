@@ -245,6 +245,11 @@ fn create_team(name: String, country: u16) -> Res<TeamView> {
     state::with_mut(|s| teams::create_team(s, msg_caller(), time(), name, country))
 }
 
+#[update]
+fn rename_team(name: String) -> Res<TeamView> {
+    state::with_mut(|s| teams::rename_team(s, msg_caller(), time(), name))
+}
+
 #[query]
 fn get_team(team_id: TeamId) -> Option<TeamView> {
     state::with(|s| teams::team_view(s, team_id))
