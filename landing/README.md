@@ -1,7 +1,8 @@
-# TactiBall landing page
+# PloyBall landing page
 
-Static copy of the Wix landing page (https://advocatstupak.wixsite.com/chessfootball),
-served from Cloudflare Pages at https://tactiball.fun.
+Static copy of the Wix landing page (https://advocatstupak.wixsite.com/chessfootball,
+built when the game was called TactiBall), served from Cloudflare Pages at https://ployball.fun.
+The logo (`assets/logo-ployball-*.webp`) was redrawn as "PloyBall" on the same pixel grid as the original.
 
 No build step, no Wix scripts: `index.html` + `assets/`.
 
@@ -18,7 +19,7 @@ Every element is absolutely placed with `--x/--y/--w/--h` in design pixels, and
 `--u` turns a design pixel into a real length. To move or resize something,
 edit those numbers on the element in the matching layout (`.d` or `.m`).
 
-Fonts: `tactiball-font` is the pixel font uploaded to the Wix site; `forum`
+Fonts: `ployball-font` is the pixel font uploaded to the Wix site; `forum`
 is the Wix default paragraph font (kept because it sets the line spacing).
 
 ## Run locally
@@ -36,7 +37,7 @@ Create a Pages project connected to this repo with:
 - Build command: *(empty)*
 - Build output directory: `.`
 
-Then add `tactiball.fun` and `www.tactiball.fun` as custom domains on the
+Then add `ployball.fun` and `www.ployball.fun` as custom domains on the
 project (this replaces the root A / www records that point to Wix).
 
-Or deploy by hand: `npx wrangler pages deploy landing --project-name tactiball-landing`.
+Or deploy by hand: `npx wrangler pages deploy landing --project-name ployball-landing`.
