@@ -154,7 +154,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // is also a Web Lock: one sign-in call at a time across all tabs. Without
   // Web Locks it falls back to this tab only.
   const serializeAuth = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
-    const locked = () => (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request('tactiball-auth', task) : task());
+    const locked = () => (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request('ployball-auth', task) : task());
     const run = authQueue.current.then(locked, locked);
     authQueue.current = run.catch(() => {});
     return run;

@@ -700,6 +700,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "ployball_backend"
+version = "0.1.0"
+dependencies = [
+ "candid",
+ "hex",
+ "ic-cdk",
+ "ic-cdk-timers",
+ "ic-stable-structures",
+ "k256",
+ "pbkdf2",
+ "ployball_engine",
+ "serde",
+ "serde_bytes",
+ "sha2 0.11.0",
+ "sha3",
+]
+
+[[package]]
+name = "ployball_engine"
+version = "0.1.0"
+dependencies = [
+ "candid",
+ "primitive-types",
+ "serde",
+]
+
+[[package]]
+name = "ployball_engine_wasm"
+version = "0.1.0"
+dependencies = [
+ "ployball_engine",
+ "serde",
+ "serde-wasm-bindgen",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "pretty"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1030,43 +1067,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "tactiball_backend"
-version = "0.1.0"
-dependencies = [
- "candid",
- "hex",
- "ic-cdk",
- "ic-cdk-timers",
- "ic-stable-structures",
- "k256",
- "pbkdf2",
- "serde",
- "serde_bytes",
- "sha2 0.11.0",
- "sha3",
- "tactiball_engine",
-]
-
-[[package]]
-name = "tactiball_engine"
-version = "0.1.0"
-dependencies = [
- "candid",
- "primitive-types",
- "serde",
-]
-
-[[package]]
-name = "tactiball_engine_wasm"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde-wasm-bindgen",
- "tactiball_engine",
- "wasm-bindgen",
 ]
 
 [[package]]

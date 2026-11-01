@@ -1,4 +1,4 @@
-//! TactiBall v2 backend canister.
+//! PloyBall v2 backend canister.
 //!
 //! One canister owns users, wallet and email sign-in, teams, the lobby, games, the
 //! engine, randomness, timeout claims, ELO, the event log and (stubbed) the
@@ -25,7 +25,7 @@ use ic_cdk::api::{canister_cycle_balance, msg_caller, time};
 use ic_cdk::{init, inspect_message, post_upgrade, query, update};
 use std::cell::Cell;
 use std::time::Duration;
-use tactiball_engine::Move;
+use ployball_engine::Move;
 use types::*;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

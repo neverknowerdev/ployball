@@ -465,7 +465,7 @@ export default function GamePage() {
                         </div>
                     )}
 
-                    <h1 className="text-2xl sm:text-3xl font-bold text-center mb-4 sm:mb-6">TactiBall Game #{gameIdText}</h1>
+                    <h1 className="text-2xl sm:text-3xl font-bold text-center mb-4 sm:mb-6">PloyBall Game #{gameIdText}</h1>
 
                     {/* Tips Modal */}
                     <GameTipsModal

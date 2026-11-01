@@ -1,4 +1,4 @@
-# Deploying TactiBall v2 to the Internet Computer
+# Deploying PloyBall v2 to the Internet Computer
 
 This guide takes you from a clean machine to a production deployment on ICP mainnet.
 Do the steps in order: local first, then staging, then production.
@@ -51,8 +51,8 @@ node frontend/scripts/smoke.mjs --host http://localhost:8000 --canister $(icp ca
 Canisters on mainnet pay for compute and storage in **cycles**. You buy cycles by converting ICP.
 
 ```bash
-icp identity new tactiball-deployer        # prints a seed phrase: store it offline, it is the only backup
-icp identity default tactiball-deployer
+icp identity new ployball-deployer        # prints a seed phrase: store it offline, it is the only backup
+icp identity default ployball-deployer
 icp identity principal                     # your controller principal
 icp identity account-id                    # send ICP here (from an exchange or the NNS app)
 icp token balance                          # wait until the ICP arrives
@@ -94,7 +94,7 @@ Production signs in with **Base (8453)** and **Robinhood Chain (4663)** mainnet 
 
 ```bash
 ./scripts/deploy-ic.sh production                              # asks you to type "yes"
-./scripts/deploy-ic.sh production --domain play.tactiball.xyz  # same, plus a custom domain
+./scripts/deploy-ic.sh production --domain play.ployball.fun  # same, plus a custom domain
 ```
 
 Then do these follow-ups.
@@ -117,17 +117,17 @@ Then do these follow-ups.
 
    | Type | Name | Value |
    | --- | --- | --- |
-   | CNAME | `play.tactiball.xyz` | `play.tactiball.xyz.icp1.io` |
-   | TXT | `_canister-id.play.tactiball.xyz` | `<frontend canister id>` |
-   | CNAME | `_acme-challenge.play.tactiball.xyz` | `_acme-challenge.play.tactiball.xyz.icp2.io` |
+   | CNAME | `play.ployball.fun` | `play.ployball.fun.icp1.io` |
+   | TXT | `_canister-id.play.ployball.fun` | `<frontend canister id>` |
+   | CNAME | `_acme-challenge.play.ployball.fun` | `_acme-challenge.play.ployball.fun.icp2.io` |
 
    A root domain (no subdomain) needs a provider that supports CNAME flattening or ALIAS records.
 
 2. Register the domain with the boundary nodes, then check its status:
    ```bash
-   curl -sL -X POST https://icp0.io/custom-domains/v1/play.tactiball.xyz/validate
-   curl -sL -X POST https://icp0.io/custom-domains/v1/play.tactiball.xyz
-   curl -sL https://icp0.io/custom-domains/v1/play.tactiball.xyz      # wait for "registered"
+   curl -sL -X POST https://icp0.io/custom-domains/v1/play.ployball.fun/validate
+   curl -sL -X POST https://icp0.io/custom-domains/v1/play.ployball.fun
+   curl -sL https://icp0.io/custom-domains/v1/play.ployball.fun      # wait for "registered"
    ```
    The current procedure is documented at https://internetcomputer.org/docs/building-apps/frontends/custom-domains/using-custom-domains. Follow that page if it differs from these steps.
 
@@ -142,7 +142,7 @@ Claude runs in a cloud container that starts fresh each session, so it needs thr
    icp identity export claude-deployer                    # the PEM, for step 2
    ```
 2. **A cloud environment** for the project: [Project settings](#project-settings/environment) → Cloud environment → Add cloud environment.
-   - Add the PEM as the secret `ICP_DEPLOYER_PEM`. `deploy-ic.sh` imports it as the `tactiball-ci` identity.
+   - Add the PEM as the secret `ICP_DEPLOYER_PEM`. `deploy-ic.sh` imports it as the `ployball-ci` identity.
    - Allow the hosts `icp-api.io`, `icp0.io` and `ic0.app`, and keep package managers allowed.
 3. **Control of the canisters.** Either works:
    - Recommended: you create the canisters with your own identity (step 4 above) and add Claude as a controller. Upgrades are paid from the canister's own cycles, so Claude's identity needs no cycles.

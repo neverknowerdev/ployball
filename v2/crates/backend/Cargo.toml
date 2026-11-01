@@ -1,6 +1,6 @@
 [package]
-name = "tactiball_backend"
-description = "TactiBall v2 backend canister"
+name = "ployball_backend"
+description = "PloyBall v2 backend canister"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-tactiball_engine = { path = "../engine", features = ["candid"] }
+ployball_engine = { path = "../engine", features = ["candid"] }
 candid = "0.10"
 ic-cdk = "0.20"
 ic-cdk-timers = "1"

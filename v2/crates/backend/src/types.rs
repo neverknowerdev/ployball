@@ -2,7 +2,7 @@
 
 use candid::{CandidType, Principal};
 use serde::{Deserialize, Serialize};
-use tactiball_engine::{Board, Frame, Move, Side};
+use ployball_engine::{Board, Frame, Move, Side};
 
 pub type UserId = u64;
 pub type TeamId = u64;
@@ -181,7 +181,7 @@ pub struct EmailCredential {
 #[derive(CandidType, Deserialize, Clone, Debug)]
 pub struct EmailCredentials {
     pub email: String,
-    /// PBKDF2-HMAC-SHA256(password, "tactiball:" + lower-cased email,
+    /// PBKDF2-HMAC-SHA256(password, "ployball:" + lower-cased email,
     /// 210 000 rounds, 32 bytes), computed in the browser.
     #[serde(with = "serde_bytes")]
     pub password_key: Vec<u8>,

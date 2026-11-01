@@ -4,8 +4,8 @@ use crate::auth::require_user;
 use crate::state::Store;
 use crate::types::*;
 use candid::Principal;
-use tactiball_engine::rating::DEFAULT_RATING;
-use tactiball_engine::Side;
+use ployball_engine::rating::DEFAULT_RATING;
+use ployball_engine::Side;
 
 pub const NAME_MIN: usize = 3;
 pub const NAME_MAX: usize = 24;

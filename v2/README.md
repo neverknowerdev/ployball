@@ -1,4 +1,4 @@
-# TactiBall v2 (Internet Computer)
+# PloyBall v2 (Internet Computer)
 
 All game logic runs in one Rust canister on ICP, and the web app is served from an asset canister. Players sign in with a wallet on Base or Robinhood Chain, or with email and password; wallets are only used to sign in.
 
@@ -16,7 +16,7 @@ DEPLOY.md          step-by-step guide to staging and production
 
 ```bash
 cargo test                                   # engine + canister end-to-end tests (native)
-UPDATE_CANDID=1 cargo test -p tactiball_backend candid   # regenerate backend.did after API changes
+UPDATE_CANDID=1 cargo test -p ployball_backend candid   # regenerate backend.did after API changes
 ./scripts/deploy-local.sh                    # local network + both canisters
 npm --prefix frontend run dev                # hot-reload UI against the local backend (see frontend/env.example)
 ```
@@ -30,7 +30,7 @@ npm --prefix frontend run dev                # hot-reload UI against the local b
 
 Email accounts use the same session key:
 
-1. The browser derives `password_key` = PBKDF2-SHA256(password, `"tactiball:" + email`, 210 000 rounds), so the password itself never leaves the page.
+1. The browser derives `password_key` = PBKDF2-SHA256(password, `"ployball:" + email`, 210 000 rounds), so the password itself never leaves the page.
 2. `auth_email_sign_up({ email, password_key })` creates the user, and `auth_email_login` signs in. Both bind the session principal like `auth_login`. The canister stores only PBKDF2(password_key, random salt), and locks an address for 15 minutes after 5 wrong passwords.
 3. One account can have both kinds of sign-in. `auth_link_email` adds an email to a wallet account, and `auth_link` adds a wallet to an email account; that wallet's chain then becomes the account's home chain. `auth_change_password` changes the password.
 

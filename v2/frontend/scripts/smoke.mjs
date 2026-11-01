@@ -44,7 +44,7 @@ async function signIn(b, chainId) {
 async function passwordKey(email, password) {
   const enc = new TextEncoder();
   const base = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
-  const salt = enc.encode(`tactiball:${email.trim().toLowerCase()}`);
+  const salt = enc.encode(`ployball:${email.trim().toLowerCase()}`);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 210_000 }, base, 256));
 }
 
