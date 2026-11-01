@@ -72,13 +72,28 @@ export function resetSessionKey() {
   backend = null;
 }
 
+// Written after every sign-in so other tabs, which share the session key and
+// therefore the canister session, re-read who it belongs to now.
+const SESSION_EVENT = 'ployball.sessionChanged';
+
+/** Tells other tabs that the shared session now belongs to another account. */
+export function announceSessionChange() {
+  try {
+    localStorage.setItem(SESSION_EVENT, `${Date.now()}:${Math.random()}`);
+  } catch {
+    // Without storage there is no other tab sharing the key.
+  }
+}
+
 /**
  * Calls `onChange` when another tab replaces or removes the shared session key
- * (it signed out), after dropping this tab's cached key and actor so the next
- * call uses the current key. Returns the unsubscribe function.
+ * (it signed out), or signs the shared session in to an account. A changed key
+ * also drops this tab's cached key and actor so the next call uses the current
+ * one. Returns the unsubscribe function.
  */
 export function onSessionKeyChange(onChange: () => void): () => void {
   const listener = (e: StorageEvent) => {
+    if (e.key === SESSION_EVENT) return onChange();
     if (e.key !== SESSION_KEY && e.key !== null) return;
     identity = null;
     backend = null;

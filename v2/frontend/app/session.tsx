@@ -17,7 +17,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAccount, useSignMessage, useSwitchChain } from 'wagmi';
-import { api, errorText, ok, onSessionKeyChange, resetSessionKey, type SessionInfo, type Settings, type TeamView } from '@/lib/backend';
+import { announceSessionChange, api, errorText, ok, onSessionKeyChange, resetSessionKey, type SessionInfo, type Settings, type TeamView } from '@/lib/backend';
 import { loadEngine } from '@/lib/engine';
 import { chainName } from '@/lib/chains';
 import { normalizeEmail, passwordKey } from '@/lib/password';
@@ -129,6 +129,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const accept = useCallback((info: SessionInfo) => {
+    announceSessionChange();
     setSession(info);
     setTeam(info.team ?? null);
     return info;
@@ -276,8 +277,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [session, refresh]);
 
-  // Another tab signed out, which revoked the session all tabs share: drop
-  // ours too and re-read what the canister has for the current key.
+  // Another tab signed out or signed in to another account, which changes the
+  // session all tabs share: drop ours and re-read what the canister has now.
   useEffect(
     () =>
       onSessionKeyChange(() => {
