@@ -1,7 +1,7 @@
 # Deploying PloyBall v2 to the Internet Computer
 
 This guide takes you from a clean machine to a production deployment on ICP mainnet.
-Do the steps in order: local first, then staging, then production.
+Do the steps in order: local first, then preview, then production.
 
 Everything runs as two canisters:
 
@@ -64,28 +64,28 @@ How many cycles you need:
 
 - A canister is created with about **2T cycles** (around $2.70), and the cycles that are left stay in the canister as its balance.
 - One environment has two canisters, so creating it costs about **4T**. Keep another 1–2T as top-up headroom.
-- A full staging plus production setup needs roughly **10–12T** to start. At the time of writing, 1T cycles costs about 1.35 USD, so that is about 15 USD.
+- A full preview plus production setup needs roughly **10–12T** to start. At the time of writing, 1T cycles costs about 1.35 USD, so that is about 15 USD.
 - At PoC traffic the running cost is cents per day. The backend's freezing threshold is 90 days in production, which keeps it from being deleted if the balance runs low.
 
-## 4. Deploy staging (ICP mainnet, wallet testnets)
+## 4. Deploy preview (ICP mainnet, wallet testnets)
 
-Staging is a real mainnet deployment, but sign-in only accepts **Base Sepolia (84532)** and **Robinhood Chain Testnet (46630)**. Use it to test with real wallets before production.
+Preview is a real mainnet deployment, but sign-in only accepts **Base Sepolia (84532)** and **Robinhood Chain Testnet (46630)**. Use it to test with real wallets before production.
 
 ```bash
-./scripts/deploy-ic.sh staging
+./scripts/deploy-ic.sh preview
 ```
 
-The first run creates the canisters and saves their ids in `v2/.icp/data/mappings/staging.ids.json`. **Commit that file.** Canister ids are public, and it is how later deploys, from any machine, find the same canisters instead of creating new ones. Later runs upgrade the canisters in place and keep all state.
+The first run creates the canisters and saves their ids in `v2/.icp/data/mappings/preview.ids.json`. **Commit that file.** Canister ids are public, and it is how later deploys, from any machine, find the same canisters instead of creating new ones. Later runs upgrade the canisters in place and keep all state.
 
 The script ends by allowing sign-in only from the frontend's own `https://<id>.icp0.io` host, and it prints that URL.
 
 Check that the deploy worked:
 
 ```bash
-icp canister call backend health '()' -e staging --query
+icp canister call backend health '()' -e preview --query
 node frontend/scripts/smoke.mjs --host https://icp-api.io \
-  --canister $(icp canister status backend -e staging --id-only) \
-  --domain $(icp canister status frontend -e staging --id-only).icp0.io
+  --canister $(icp canister status backend -e preview --id-only) \
+  --domain $(icp canister status frontend -e preview --id-only).icp0.io
 ```
 
 ## 5. Deploy production
@@ -142,17 +142,17 @@ Claude runs in a cloud container that starts fresh each session, so it needs thr
    icp identity export claude-deployer                    # the PEM, for step 2
    ```
 2. **A cloud environment** for the project: [Project settings](#project-settings/environment) → Cloud environment → Add cloud environment.
-   - Add the PEM as the secret `ICP_DEPLOYER_PEM`. `deploy-ic.sh` imports it as the `ployball-ci` identity.
+   - Add the PEM as the secret `ICP_DEPLOYER_PEM`, or base64-encoded (`base64 < claude-deployer.pem | tr -d "\n"`) as `ICP_DEPLOYER_PEM_B64`, which survives settings fields that drop newlines. `deploy-ic.sh` imports it as the `ployball-ci` identity.
    - Allow the hosts `icp-api.io`, `icp0.io` and `ic0.app`, and keep package managers allowed.
 3. **Control of the canisters.** Either works:
    - Recommended: you create the canisters with your own identity (step 4 above) and add Claude as a controller. Upgrades are paid from the canister's own cycles, so Claude's identity needs no cycles.
      ```bash
-     icp canister settings update backend  --add-controller <claude principal> -e staging
-     icp canister settings update frontend --add-controller <claude principal> -e staging
+     icp canister settings update backend  --add-controller <claude principal> -e preview
+     icp canister settings update frontend --add-controller <claude principal> -e preview
      ```
    - Or send cycles to Claude's identity and let it create the canisters itself, then add your own principal as a controller.
 
-You can take access back at any time with `--remove-controller <claude principal>`. To keep production in your own hands, add Claude as a controller of staging only; Claude then prepares a release, and you run `./scripts/deploy-ic.sh production`.
+You can take access back at any time with `--remove-controller <claude principal>`. To keep production in your own hands, add Claude as a controller of preview only; Claude then prepares a release, and you run `./scripts/deploy-ic.sh production`.
 
 No chain keys or RPC keys are needed today. Wallet sign-in only checks signatures, and the home-chain sync is a stub. When the sync is built, the canister will sign its own transactions with ICP threshold ECDSA, so there is still no private key to hand over.
 
@@ -163,7 +163,7 @@ Shipping a new version is the same command as the first deploy: `./scripts/deplo
 - Only a controller can upgrade. Keep at least two: your own identity plus a backup such as a hardware wallet, and Claude's if it deploys.
 - All data is in stable memory, so it survives upgrades. The timers are started again in `post_upgrade`, and the only init argument it re-applies is the `chains` list from `icp.yaml`.
 - When a stored type changes, add only optional fields, and never reuse a stable `MemoryId`. That keeps old data decoding.
-- Test each release on staging first. Before a risky production upgrade, take a snapshot, which you can restore if the upgrade goes wrong:
+- Test each release on preview first. Before a risky production upgrade, take a snapshot, which you can restore if the upgrade goes wrong:
   ```bash
   icp canister stop backend -e production
   icp canister snapshot create backend -e production
@@ -186,7 +186,7 @@ Shipping a new version is the same command as the first deploy: `./scripts/deplo
 
 Settings live in canister state. `init_args` in `icp.yaml` is re-applied on every upgrade, but it only sets the fields it lists (`chains`). Changes made with `admin_update_settings`, such as allowed domains, admins and session length, survive upgrades.
 
-Before upgrading production, test the same build on staging. Stable memory keeps all data across upgrades. If you change a stored type, add only optional fields.
+Before upgrading production, test the same build on preview. Stable memory keeps all data across upgrades. If you change a stored type, add only optional fields.
 
 ## 9. What this PoC does not do yet
 
@@ -199,4 +199,4 @@ Before upgrading production, test the same build on staging. Stable memory keeps
 - **No certified queries.** Query answers such as the leaderboard and game views are trusted from one replica. Update calls such as moves and sign-in go through consensus.
 - **The leaderboard scans all teams** on each call. That is fine for thousands of teams; at larger scale it needs a sorted index.
 - **World ID is hooks only.** Verification records and a per-mode policy exist, but every mode is set to off.
-- **Not deployed to ICP mainnet yet.** It has run on a local replica (`deploy-local.sh` and the bot smoke test), but staging and production have never been deployed, so the first `deploy-ic.sh staging` is its first mainnet run.
+- **Not deployed to ICP mainnet yet.** It has run on a local replica (`deploy-local.sh` and the bot smoke test), but preview and production have never been deployed, so the first `deploy-ic.sh preview` is its first mainnet run.

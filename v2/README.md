@@ -7,9 +7,9 @@ crates/engine       game rules + ELO, ported from v1 (game.ts, Elo.sol); no IC d
 crates/engine-wasm  the engine for the browser (wasm-bindgen): move planning in the UI
 crates/backend      the canister: auth, teams, lobby, games, stats, ledger outbox (stub)
 frontend            the v1 Next.js app as a static export, deployed to the asset canister
-scripts            deploy-local.sh, deploy-ic.sh <staging|production>, build-engine-wasm.sh
+scripts            deploy-local.sh, deploy-ic.sh <preview|production>, build-engine-wasm.sh
 icp.yaml           icp-cli project: canisters and environments
-DEPLOY.md          step-by-step guide to staging and production
+DEPLOY.md          step-by-step guide to preview and production
 ```
 
 ## Develop

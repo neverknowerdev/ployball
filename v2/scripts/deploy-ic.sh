@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Deploys to ICP mainnet.
-# Usage: ./scripts/deploy-ic.sh <staging|production> [--domain play.example.com]... [--yes]
+# Usage: ./scripts/deploy-ic.sh <preview|production> [--domain play.example.com]... [--yes]
 #
-# staging     signs in with Base Sepolia + Robinhood testnet wallets
+# preview     signs in with Base Sepolia + Robinhood testnet wallets
 # production  signs in with Base + Robinhood Chain mainnet wallets
 #
 # Needs an icp-cli identity that controls the canisters, or has cycles to create
@@ -10,7 +10,8 @@
 # each by default); later runs upgrade them and keep all state.
 #
 # Headless use (a cloud session or CI): set ICP_DEPLOYER_PEM to the deploy
-# identity's PEM and it is imported as `ployball-ci` and used.
+# identity's PEM, or ICP_DEPLOYER_PEM_B64 to the same PEM base64-encoded, and
+# it is imported as `ployball-ci` and used.
 # Mainnet canister ids are public and live in .icp/data/mappings/<env>.ids.json,
 # which is committed, so a fresh checkout upgrades the same canisters instead of
 # creating new ones.
@@ -19,7 +20,7 @@ cd "$(dirname "$0")/.."
 source scripts/common.sh
 
 ENV="${1:-}"
-[[ "$ENV" == "staging" || "$ENV" == "production" ]] || die "usage: $0 <staging|production> [--domain host]... [--yes]"
+[[ "$ENV" == "preview" || "$ENV" == "production" ]] || die "usage: $0 <preview|production> [--domain host]... [--yes]"
 shift
 DOMAINS=()
 YES=0
@@ -33,6 +34,10 @@ done
 
 require_tools
 
+if [[ -z "${ICP_DEPLOYER_PEM:-}" && -n "${ICP_DEPLOYER_PEM_B64:-}" ]]; then
+  ICP_DEPLOYER_PEM=$(printf '%s' "$ICP_DEPLOYER_PEM_B64" | tr -d ' \n\r' | base64 --decode) \
+    || die "ICP_DEPLOYER_PEM_B64 is not valid base64"
+fi
 if [[ -n "${ICP_DEPLOYER_PEM:-}" ]]; then
   if ! icp identity list 2>/dev/null | grep -qw ployball-ci; then
     icp identity import ployball-ci --from-pem <(printf '%s\n' "$ICP_DEPLOYER_PEM") --storage plaintext >/dev/null

@@ -2,7 +2,7 @@
 # Docs: https://cli.internetcomputer.org  (install: npm i -g @icp-sdk/icp-cli @icp-sdk/ic-wasm)
 #
 #   icp network start -d && icp deploy          # local
-#   ./scripts/deploy-ic.sh staging              # ICP mainnet, testnet chains
+#   ./scripts/deploy-ic.sh preview              # ICP mainnet, testnet chains
 #   ./scripts/deploy-ic.sh production           # ICP mainnet, Base + Robinhood mainnets
 
 canisters:
@@ -36,7 +36,7 @@ environments:
     canisters: [backend, frontend]
 
   # A canister pair on ICP mainnet that signs in with chain testnets only.
-  - name: staging
+  - name: preview
     network: ic
     canisters: [backend, frontend]
     init_args:

@@ -5,6 +5,6 @@ A turn-based football strategy game. All game logic runs in one Rust canister on
 Everything lives in [`v2/`](v2/README.md):
 
 - [`v2/README.md`](v2/README.md): layout, development and the sign-in flow
-- [`v2/DEPLOY.md`](v2/DEPLOY.md): deploying locally, to staging and to production
+- [`v2/DEPLOY.md`](v2/DEPLOY.md): deploying locally, to preview and to production
 
 The v1 app (Next.js API, Supabase and the Base/World Chain contracts) was removed; it remains in the git history.
