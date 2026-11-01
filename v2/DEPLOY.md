@@ -99,6 +99,8 @@ Production signs in with **Base (8453)** and **Robinhood Chain (4663)** mainnet 
 ./scripts/deploy-ic.sh production --domain play.ployball.fun  # same, plus a custom domain
 ```
 
+Production is live at https://play.ployball.fun (frontend `smumd-iyaaa-aaaab-qhpga-cai`, backend `slvkx-faaaa-aaaab-qhpgq-cai`). Always pass `--domain play.ployball.fun` on later deploys, and take a snapshot of both canisters before each upgrade.
+
 Then do these follow-ups.
 
 1. **Add a backup controller.** If you lose the deploy identity, you can no longer upgrade or top up the canisters. Add a second principal, such as a hardware wallet or a teammate's identity:
