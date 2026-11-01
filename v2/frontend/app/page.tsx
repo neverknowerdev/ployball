@@ -24,6 +24,8 @@ import { useChainId } from "wagmi";
 import { CreateTeamModal } from "./components/CreateTeamModal";
 import { RenameTeamModal } from "./components/RenameTeamModal";
 import { SearchOpponentModal } from "./components/SearchOpponentModal";
+import { ChallengeModal } from "./components/ChallengeModal";
+import { OpenChallenges } from "./components/OpenChallenges";
 import { GameRequestModal } from "./components/GameRequestModal";
 import { ChainBadge } from "./components/ChainBadge";
 import { AuthModal, type AuthMode } from "./components/AuthModal";
@@ -56,6 +58,7 @@ export default function App() {
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
   const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
   const [isSearchOpponentModalOpen, setIsSearchOpponentModalOpen] = useState(false);
+  const [isChallengeModalOpen, setIsChallengeModalOpen] = useState(false);
   const [gameRequest, setGameRequest] = useState<GameRequestView | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const error = sessionError;
@@ -533,6 +536,14 @@ export default function App() {
                   Play Now
                 </button>
                 {!canPlay && <p className="text-xs text-gray-300 mt-2">Sign in to play</p>}
+                {canPlay && teamInfo && (
+                  <button
+                    onClick={() => setIsChallengeModalOpen(true)}
+                    className="mt-3 text-sm text-gray-200 hover:text-white underline"
+                  >
+                    Challenge via link
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -541,6 +552,9 @@ export default function App() {
             <button className="text-sm text-gray-600 hover:text-gray-800">Share to Feed</button>
           </div> */}
         </div>
+
+        {/* Public challenges from share links */}
+        <OpenChallenges className="mb-4" />
 
         {/* Global game stats */}
         <GlobalStats className="mb-2" />
@@ -591,6 +605,8 @@ export default function App() {
         onClose={() => setIsSearchOpponentModalOpen(false)}
         onCancel={handleCancelSearch}
       />
+
+      <ChallengeModal isOpen={isChallengeModalOpen} onClose={() => setIsChallengeModalOpen(false)} />
 
       {/* Game Request Modal */}
       {gameRequest && (

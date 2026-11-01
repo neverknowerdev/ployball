@@ -303,6 +303,48 @@ pub struct Lobby {
     pub outgoing: Vec<GameRequestView>,
     pub in_queue: bool,
     pub active_game: Option<GameId>,
+    /// The caller's team's open share-link challenge, if any.
+    pub challenge: Option<ChallengeView>,
+}
+
+#[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChallengeStatus {
+    Open,
+    Accepted,
+    Cancelled,
+    Expired,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct ChallengeOpts {
+    pub min_elo: Option<u64>,
+    /// Listed in `open_challenges`; private ones are reachable only by code.
+    pub public: bool,
+}
+
+/// Stored share-link challenge (its own stable map; never reuse another type's layout).
+#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Challenge {
+    pub code: String,
+    pub host_team: TeamId,
+    pub min_elo: Option<u64>,
+    pub public: bool,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub status: ChallengeStatus,
+    pub game_id: Option<GameId>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct ChallengeView {
+    pub code: String,
+    pub host: TeamView,
+    pub min_elo: Option<u64>,
+    pub public: bool,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub status: ChallengeStatus,
+    pub game_id: Option<GameId>,
 }
 
 // ---------------------------------------------------------------- games
