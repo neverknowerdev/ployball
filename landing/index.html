@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PloyBall: web3 game where football meets chess</title>
+<meta name="description" content="PloyBall is an onchain game where football meets chess. Play. Bet. Earn.">
+<meta property="og:title" content="PloyBall: web3 game where football meets chess">
+<meta property="og:description" content="Play. Bet. Earn. A recreation of the 2013 football-chess game, now fully onchain.">
+<meta property="og:url" content="https://ployball.fun/">
+<meta property="og:site_name" content="PloyBall">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ployball.fun/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="PloyBall: web3 game where football meets chess">
+<meta name="twitter:image" content="https://ployball.fun/assets/og-image.png">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" href="assets/ployball-font.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/*
+  Static port of the PloyBall (formerly PloyBall) Wix landing page.
+
+  Two fixed-coordinate layouts, like the Wix original:
+    .d  desktop: 1440px design canvas, shown at >= 768px, scaled down below 1440px
+    .m  mobile:  320px design canvas, shown below 768px, scaled to the screen width (max 1.5x)
+  Every element is placed with --x/--y/--w/--h in design pixels; --u converts a
+  design pixel into a real length, so the whole layout scales as one picture.
+*/
+@font-face {
+  font-family: "Forum";
+  src: url("assets/forum.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PloyBall";
+  src: url("assets/ployball-font.woff2") format("woff2"), url("assets/ployball-font.woff") format("woff");
+  font-display: swap;
+}
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+html { background: rgb(247, 237, 234); scroll-behavior: smooth; }
+body {
+  font-family: "PloyBall", "Courier New", monospace;
+  color: rgb(79, 85, 1);
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.layout { position: relative; overflow: clip; height: calc(var(--H) * var(--u)); }
+.d { --u: min(1px, 100vw / 1440); --H: 4539.5; }
+.m { --u: min(1.5px, 100vw / 320); --H: 2654.5; display: none; }
+@media (max-width: 767px) {
+  .d { display: none; }
+  .m { display: block; }
+}
+
+.strip { position: absolute; left: 0; width: 100%; top: calc(var(--y) * var(--u)); height: calc(var(--h) * var(--u)); scroll-margin-top: 0; }
+.stage { position: absolute; top: 0; bottom: 0; left: 50%; width: calc(var(--W) * var(--u)); transform: translateX(-50%); }
+.d .stage { --W: 1440; }
+.m .stage { --W: 320; }
+.stage > * {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+}
+.stage > .i, .stage > .video, .stage > .soc { height: calc(var(--h) * var(--u)); }
+
+/* images (pre-cropped exactly as on Wix); decorative ones let clicks through to links underneath */
+.i { pointer-events: none; }
+.i a { pointer-events: auto; }
+.i a, .i img { display: block; width: 100%; height: 100%; }
+.i img { object-fit: cover; }
+
+/* rich text */
+.t { overflow-wrap: break-word; pointer-events: none; }
+.t a { pointer-events: auto; color: inherit; text-decoration: inherit; }
+.t h1, .t h2, .t h3, .t p { margin: 0; font-weight: normal; line-height: normal; }
+/* As on Wix, paragraphs default to Forum and the text spans use the PloyBall
+   font (.f); the mixed fonts set the real line spacing, so keep both. */
+.t h2, .t p { font-family: "Forum", serif; }
+.t .f { font-family: "PloyBall", "Courier New", monospace; }
+
+/* round social buttons */
+.soc { display: flex; align-items: center; justify-content: center; border-radius: 200px; background: rgb(112, 99, 83); transition: filter .2s; }
+.soc:hover { filter: brightness(1.15); }
+.soc svg { fill: #fff; width: calc(var(--iw) * var(--u)); height: auto; display: block; }
+
+/* gameplay video */
+.video { background: #000; overflow: hidden; }
+.video video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.video .play { position: absolute; inset: 0; border: 0; padding: 0; margin: 0; cursor: pointer; background: rgba(0, 0, 0, .25); display: flex; align-items: center; justify-content: center; }
+.video .play svg { width: calc(50 * var(--u)); height: calc(50 * var(--u)); }
+.m .video .play svg { width: calc(30 * var(--u)); height: calc(30 * var(--u)); }
+.video.playing .play { display: none; }
+
+/* mobile menu */
+.burger {
+  --x: 269; --y: 22; --w: 36; --h: 34;
+  height: calc(var(--h) * var(--u)); padding: 0; border: 0; background: transparent; cursor: pointer; z-index: 5;
+}
+.burger i { position: absolute; height: calc(3 * var(--u)); background: #fff; border-radius: calc(2 * var(--u)); }
+.burger i:nth-child(1) { left: calc(5 * var(--u)); top: calc(6.5 * var(--u)); width: calc(13 * var(--u)); }
+.burger i:nth-child(2) { left: calc(5 * var(--u)); top: calc(15.5 * var(--u)); width: calc(26 * var(--u)); }
+.burger i:nth-child(3) { left: calc(18 * var(--u)); top: calc(24.5 * var(--u)); width: calc(13 * var(--u)); }
+.menu { position: fixed; inset: 0; z-index: 20; background: rgb(52, 115, 68); display: none; overflow-y: auto; overscroll-behavior: contain; }
+.menu-open .menu { display: block; }
+@media (max-width: 767px) { .menu-open { overflow: hidden; } }
+/* tall enough for every link, so short (landscape) screens can scroll the menu */
+.menu .col { position: relative; min-height: 100%; height: calc(490 * var(--u)); width: calc(320 * var(--u)); margin: 0 auto; }
+.menu a {
+  position: absolute; left: 0; right: 0; top: calc(var(--y) * var(--u)); text-align: center;
+  color: #fff; text-decoration: underline; font-size: calc(25 * var(--u));
+}
+.menu .close {
+  position: absolute; left: calc(269 * var(--u)); top: calc(22 * var(--u)); width: calc(36 * var(--u)); height: calc(34 * var(--u));
+  background: #fff; border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.menu .close svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
+</style>
+</head>
+<body>
+<h1 class="sr-only">PloyBall: Play. Bet. Earn.</h1>
+
+<main class="layout d">
+<div class="strip" style="--y:0;--h:115;background:rgb(112, 99, 83)"></div>
+<div class="strip" style="--y:9;--h:976;background:rgb(112, 99, 83)"></div>
+<div class="strip" id="what-is-it" style="--y:985;--h:261;background:rgb(255, 255, 255)"></div>
+<div class="strip" id="history" style="--y:1245.8;--h:914;background:rgb(24, 173, 79)"></div>
+<div class="strip" id="play-to-earn" style="--y:2159.5;--h:500;background:rgb(255, 255, 255)"></div>
+<div class="strip" id="bet-on-tournaments" style="--y:2659.5;--h:359;background:rgb(24, 173, 79)"></div>
+<div class="strip" id="crypto-game" style="--y:3018.5;--h:807;background:rgb(24, 173, 79)"></div>
+<div class="strip" id="community" style="--y:3825.5;--h:439;background:rgb(255, 255, 255)"></div>
+<div class="strip" id="social-links" style="--y:4264.5;--h:211;background:rgb(24, 173, 79)"></div>
+<div class="strip" style="--y:4475.5;--h:64;background:rgb(24, 173, 79)"></div>
+<div class="stage">
+<div class="t" style="--x:156;--y:33;--w:151;--h:47"><h2 style="font-size:calc(25*var(--u)); line-height:normal"><span style="font-size:calc(25*var(--u))"><a href="#crypto-game"><span class="f"><span style="color:#FFFFFF"><span style="text-decoration:underline"><span style="letter-spacing:0.01em">Crypto game</span></span></span></span></a></span></h2></div>
+<div class="t" style="--x:297;--y:33;--w:111;--h:47"><h2 style="font-size:calc(25*var(--u)); line-height:normal"><a href="#community"><span style="font-size:calc(25*var(--u))"><span class="f"><span style="color:#FFFFFF"><span style="text-decoration:underline"><span style="letter-spacing:0.01em">Community</span></span></span></span></span></a></h2></div>
+<div class="t" style="--x:428;--y:33;--w:146;--h:47"><h2 style="font-size:calc(25*var(--u)); line-height:normal"><a href="#play-to-earn"><span style="font-size:calc(25*var(--u))"><span class="f"><span style="color:#FFFFFF"><span style="text-decoration:underline"><span style="letter-spacing:0.01em">Play-to-earn</span></span></span></span></span></a></h2></div>
+<div class="t" style="--x:574;--y:33;--w:146;--h:47"><h2 style="font-size:calc(25*var(--u)); line-height:normal"><span style="font-size:calc(25*var(--u))"><a href="#what-is-it"><span class="f"><span style="color:#FFFFFF"><span style="text-decoration:underline"><span style="letter-spacing:0.01em"> What is it?</span></span></span></span></a></span></h2></div>
+<div class="t" style="--x:720;--y:33;--w:231;--h:47"><h2 style="font-size:calc(25*var(--u)); line-height:normal"><span style="font-size:calc(25*var(--u))"><a href="#history"><span class="f"><span style="color:#FFFFFF"><span style="text-decoration:underline"><span style="letter-spacing:0.01em">History of the game </span></span></span></span></a></span></h2></div>
+<div class="t" style="--x:940;--y:33;--w:225;--h:47"><h2 style="font-size:calc(25*var(--u)); line-height:normal"><span style="font-size:calc(25*var(--u))"><a href="#bet-on-tournaments"><span class="f"><span style="color:#FFFFFF"><span style="text-decoration:underline"><span style="letter-spacing:0.01em">Bet on tournaments</span></span></span></span></a></span></h2></div>
+<div class="t" style="--x:1151;--y:33;--w:134;--h:47"><h2 style="font-size:calc(25*var(--u)); line-height:normal"><span style="font-size:calc(25*var(--u))"><a href="#social-links"><span class="f"><span style="color:#FFFFFF"><span style="text-decoration:underline"><span style="letter-spacing:0.01em">Social links</span></span></span></span></a></span></h2></div>
+<div class="i" style="--x:32;--y:41;--w:485;--h:510;transform:matrix(-0.533656, 0.845702, -0.845702, -0.533656, 0, 0)"><img src="assets/confetti-blue-450x473.webp" alt="" loading="eager"></div>
+<div class="i" style="--x:-113;--y:216;--w:485;--h:510"><img src="assets/confetti-blue-450x473.webp" alt="" loading="eager"></div>
+<div class="i" style="--x:1085;--y:231;--w:612;--h:407"><img src="assets/confetti-red-612x407.webp" alt="" loading="eager"></div>
+<div class="t" style="--x:-471;--y:802.8;--w:2367;--h:75"><h2 style="font-size:calc(66*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="font-size:calc(66*var(--u))"><span style="color:#FFFFFF"><span class="f"><span style="letter-spacing:0.01em">Play. Bet. Earn.</span></span></span></span></h2></div>
+<div class="i" style="--x:289;--y:1;--w:877;--h:877"><img src="assets/board-877x877.webp" alt="" loading="eager"></div>
+<div class="i" style="--x:437;--y:637;--w:623;--h:174"><img src="assets/logo-ployball-623x174.webp" alt="PloyBall" loading="eager"></div>
+<div class="i" style="--x:662;--y:901.6;--w:130;--h:57"><a href="https://play.ployball.fun/"><img src="assets/play-button-130x57.webp" alt="Play" loading="lazy"></a></div>
+<div class="i" style="--x:850;--y:592;--w:477;--h:391"><img src="assets/fans-red-477x391.webp" alt="" loading="eager"></div>
+<div class="i" style="--x:129;--y:661;--w:335;--h:322"><img src="assets/fans-blue-335x322.webp" alt="" loading="eager"></div>
+<div class="t" style="--x:481;--y:961;--w:477;--h:186"><h2 style="font-size:calc(100*var(--u)); line-height:normal"><span style="color:#000000"><span style="font-size:calc(100*var(--u))"><span class="f"><span style="letter-spacing:0.01em">WHAT IS IT?</span></span></span></span></h2></div>
+<div class="t" style="--x:-505;--y:1116;--w:2367;--h:81"><h2 style="font-size:calc(35*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#000000"><span style="font-size:calc(35*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Showing Gameplay and explain main rules (shortly) with link to detailed rules. </span><br/> <span style="letter-spacing:0.01em">Probably player for the video explainer.</span></span></span></span></h2></div>
+<div class="i" style="--x:1268;--y:1068;--w:78;--h:127"><img src="assets/flag-78x127.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:-492;--y:1343.8;--w:2367;--h:52"><h2 style="font-size:calc(45*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#FFFFFF"><span style="font-size:calc(45*var(--u))"><span class="f"><span style="letter-spacing:0.01em">recreation of old game from 2013 year, but now fully onchain</span></span></span></span></h2></div>
+<div class="t" style="--x:336;--y:1201;--w:823;--h:186"><h2 style="font-size:calc(100*var(--u)); line-height:normal"><span style="color:#FFFFFF"><span style="font-size:calc(100*var(--u))"><span class="f"><span style="letter-spacing:0.01em"> History of the game</span></span></span></span></h2></div>
+<div class="i" style="--x:122;--y:1570.5;--w:181;--h:181"><img src="assets/trophy-181x181.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:577;--y:1423.5;--w:255;--h:120"><h2 style="font-size:calc(58*var(--u)); line-height:normal"><span style="font-size:calc(58*var(--u))"><span style="color:#FFFFFF"><span class="f"><span style="letter-spacing:0.01em">Creator</span></span></span></span></h2></div>
+<div class="t" style="--x:302;--y:1664.5;--w:771;--h:243"><h2 style="font-size:calc(35*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#000000"><span style="font-size:calc(35*var(--u))"><span class="f"><span style="letter-spacing:0.01em">"What's the story of this game? I played this game like 13-15 years ago. I really liked it, played for few months in a row.. and then game stopped working. Forever. <br/> So, I thought - why not to build it from the memories, but now fully onchain? So it will live forever.</span></span></span></span></h2></div>
+<div class="i" style="--x:420;--y:1458.5;--w:129;--h:119"><img src="assets/avatar-frame-129x119.webp" alt="" loading="lazy"></div>
+<div class="i" style="--x:427;--y:1465.5;--w:114;--h:104"><img src="assets/avatar-114x104.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:577;--y:1573.5;--w:353;--h:120"><h2 style="font-size:calc(35*var(--u)); line-height:normal"><span style="color:#FFFFFF"><span style="font-size:calc(35*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Read more on  </span></span></span></span></h2></div>
+<div class="t" style="--x:577;--y:1481.5;--w:402;--h:83"><h2 style="font-size:calc(45*var(--u)); line-height:normal"><span style="font-size:calc(45*var(--u))"><span style="color:#FFFFFF"><span class="f"><span style="letter-spacing:0.01em">NeverKnower.base.eth</span></span></span></span></h2></div>
+<a class="soc" href="https://t.me/neverknower_builds" target="_blank" rel="noopener" aria-label="Telegram" style="--x:833;--y:1586.5;--w:49;--h:48;--iw:29"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"> <g> <path stroke-width="50" stroke="#ffffff" d="M96.138 367.217S368.879 255.625 463.47 216.334c36.258-15.717 159.229-66.013 159.229-66.013s56.754-22 52.025 31.433c-1.579 22.005-14.192 99.017-26.804 182.317-18.917 117.879-39.413 246.754-39.413 246.754s-3.15 36.15-29.95 42.438c-26.804 6.287-70.946-22.005-78.829-28.292-6.304-4.717-118.237-75.442-159.225-110.017-11.037-9.429-23.65-28.291 1.575-50.296 56.754-51.862 124.546-116.304 165.534-157.166 18.916-18.863 37.837-62.871-40.988-9.433-111.933 77.012-222.292 149.312-222.292 149.312s-25.22 15.717-72.516 1.571-102.475-33.004-102.475-33.004-37.834-23.579 26.804-48.721z" fill="none"></path> </g> </svg></a>
+<a class="soc" href="https://x.com/neverknower_dev" target="_blank" rel="noopener" aria-label="X" style="--x:769;--y:1586.5;--w:49;--h:48;--iw:29"><svg aria-hidden="true" viewBox="0 0 50 50" xmlns="http://www.w3.org/2000/svg"> <g> <path d="m6.92 6 14.217 20.727L6.229 44h3.177l13.139-15.223L32.986 44H43L28.123 22.313 42.203 6h-3.176l-12.31 14.262L16.934 6z"></path> </g> </svg></a>
+<div class="i" style="--x:1133;--y:1718.5;--w:189;--h:189"><img src="assets/ball-189x189.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:161;--y:1960.5;--w:1057;--h:162"><h2 style="font-size:calc(35*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#FFFFFF"><span style="font-size:calc(35*var(--u))"><span class="f"><span style="letter-spacing:0.01em">"I liked to combination of need to think and choose strategy. So it depends on your skills, but there is a room for randomness, so you have a chance even against much stronger opponent! Like in real football game.<br/> Everything can happen within just 1 game!"</span></span></span></span></h2></div>
+<div class="t" style="--x:271;--y:2257.5;--w:836;--h:103"><h2 style="font-size:calc(55*var(--u)); line-height:0.9em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#18AD4F"><span style="font-size:calc(55*var(--u))"><span style="text-shadow:#ffffff calc(3*var(--u)) calc(3*var(--u)) calc(0*var(--u)), rgba(0, 0, 0, 0.2) calc(6*var(--u)) calc(6*var(--u)) calc(0*var(--u))"><span style="font-weight:bold"><span class="f"><span style="letter-spacing:0.01em"> get real $ for winning tournaments ad being top player in rating</span></span></span></span></span></span></h2></div>
+<div class="t" style="--x:458;--y:2116.5;--w:823;--h:186"><h2 style="font-size:calc(100*var(--u)); line-height:normal"><span style="color:#706353"><span style="font-size:calc(100*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Play-to-earn</span></span></span></span></h2></div>
+<div class="i" style="--x:943;--y:2214.5;--w:41;--h:41;transform:matrix(0.162685, -0.986678, 0.986678, 0.162685, 0, 0)"><img src="assets/money-41x41.webp" alt="" loading="lazy"></div>
+<div class="i" style="--x:258;--y:2380.5;--w:97;--h:97"><img src="assets/money-97x97.webp" alt="" loading="lazy"></div>
+<div class="i" style="--x:1052;--y:2342.5;--w:51;--h:51;transform:matrix(0.162685, -0.986678, 0.986678, 0.162685, 0, 0)"><img src="assets/money-51x51.webp" alt="" loading="lazy"></div>
+<div class="i" style="--x:407;--y:2369.5;--w:600;--h:290"><img src="assets/players-600x290.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:369;--y:2615.5;--w:741;--h:186"><h2 style="font-size:calc(100*var(--u)); line-height:normal"><span style="color:#FFFFFF"><span style="font-size:calc(100*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Bet on tournaments</span></span></span></span></h2></div>
+<div class="t" style="--x:96;--y:2767.5;--w:1228;--h:223"><h2 style="font-size:calc(50*var(--u)); line-height:0.8em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#212121"><span style="font-size:calc(45*var(--u))"><span class="f">Wanna make x10 or x20?</span></span></span><br/> <span style="font-size:calc(35*var(--u))"><span style="color:#FFFFFF"><span class="f">Chessball is a good chance to. Make a bet on any player on a tournament. The ealier stage you are betting - the more you can get. <br/> And remember, it's onchain game, so you're not only guessing - you can analyze any player, his style, luckiness and make decision based on analysis. </span></span></span><span style="font-size:calc(50*var(--u))"><span style="color:#FFFFFF"><span class="f"> </span></span></span></h2></div>
+<div class="t" style="--x:484;--y:2983.5;--w:512;--h:186"><h2 style="font-size:calc(100*var(--u)); line-height:normal"><span style="color:#000000"><span style="font-size:calc(100*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Crypto game</span></span></span></span></h2></div>
+<div class="t" style="--x:88;--y:3144.5;--w:1228;--h:168"><h2 style="font-size:calc(50*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="font-size:calc(50*var(--u))"><span style="color:#FFFFFF"><span class="f"> it's not just game, it's crypto game. Deployed on Base. What does it means ? This game will life forever (comparing to 2014 version). Everybody can be a part of a team</span></span></span></h2></div>
+<div class="i" style="--x:333;--y:3337.5;--w:737;--h:419"><img src="assets/laptop-737x419.webp" alt="" loading="lazy"></div>
+<div class="video" style="--x:427;--y:3356.5;--w:545;--h:348"><video src="assets/gameplay.mp4" poster="assets/video-poster-545x348.webp" preload="none" playsinline></video><button class="play" aria-label="Play video"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28.5" fill="none" stroke="#fff" stroke-width="3"/><path d="M24 19.5 41 30 24 40.5z" fill="#fff"/></svg></button></div>
+<div class="t" style="--x:80;--y:3951.5;--w:1228;--h:224"><h2 style="font-size:calc(50*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="font-size:calc(50*var(--u))"><span style="color:#000000"><span class="f"> it's not just a game, it's community. Everybody who loves football, chess (thinking) and innovation meet here. You can participate in voting, make changes to game and decide when it would move further. Just buy </span></span><span style="color:#347344"><span class="f">$ploy</span></span><span style="color:#706353"><span class="f">ball</span></span><span style="color:#8B0000"><span class="f"> </span></span><span style="color:#000000"><span class="f">and you're in. </span></span></span></h2></div>
+<div class="t" style="--x:445;--y:3783.5;--w:512;--h:186"><h2 style="font-size:calc(100*var(--u)); line-height:normal"><span style="color:#000000"><span style="font-size:calc(100*var(--u))"><span class="f"><span style="letter-spacing:0.01em"> Community</span></span></span></span></h2></div>
+<div class="i" style="--x:1044;--y:3867.5;--w:133;--h:55"><img src="assets/dash-133x55.webp" alt="" loading="lazy"></div>
+<div class="i" style="--x:38;--y:4140.5;--w:207;--h:85"><img src="assets/dash-207x85.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:497;--y:4220.5;--w:512;--h:186"><h2 style="font-size:calc(100*var(--u)); line-height:normal"><span style="color:#FFFFFF"><span style="font-size:calc(100*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Social links</span></span></span></span></h2></div>
+<a class="soc" href="https://x.com/ployball_fun" target="_blank" rel="noopener" aria-label="X" style="--x:611;--y:4375.5;--w:75;--h:74;--iw:29"><svg aria-hidden="true" viewBox="0 0 50 50" xmlns="http://www.w3.org/2000/svg"> <g> <path d="m6.92 6 14.217 20.727L6.229 44h3.177l13.139-15.223L32.986 44H43L28.123 22.313 42.203 6h-3.176l-12.31 14.262L16.934 6z"></path> </g> </svg></a>
+<a class="soc" href="https://t.me/ployball" target="_blank" rel="noopener" aria-label="Telegram" style="--x:705;--y:4375.5;--w:75;--h:74;--iw:29"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 107"> <g> <path fill="#ffffff" d="M8.03 46.224s58.025-23.29 78.178-31.53c7.69-3.287 33.88-13.765 33.88-13.765s12.072-4.573 11.05 6.573c-.341 4.572-3.018 20.67-5.696 38.055-4.04 24.624-8.372 51.535-8.372 51.535s-.682 7.573-6.377 8.859c-5.695 1.333-15.09-4.573-16.794-5.906-1.363-1-25.167-15.765-33.88-22.957-2.337-1.953-5.014-5.906.34-10.526C72.433 55.75 86.842 42.27 95.604 33.745c4.04-3.953 8.032-13.145-8.714-1.953C63.086 47.891 39.574 62.99 39.574 62.99s-5.355 3.287-15.43.334c-10.078-2.954-21.81-6.907-21.81-6.907s-8.032-4.906 5.696-10.193"></path> </g> </svg></a>
+<div class="t" style="--x:570;--y:4475.5;--w:252;--h:64"><h2 style="font-size:calc(35*var(--u)); line-height:normal"><span style="font-size:calc(35*var(--u))"><span class="f"><span style="color:#FFFFFF"><span style="letter-spacing:0.01em">©2025 ployball</span></span></span></span></h2></div>
+</div>
+</main>
+
+<main class="layout m">
+<div class="strip" style="--y:0;--h:77;background:rgb(112, 99, 83)"></div>
+<div class="strip" style="--y:77;--h:528;background:rgb(112, 99, 83)"></div>
+<div class="strip" id="m-what-is-it" style="--y:605.1;--h:141;background:rgb(255, 255, 255)"></div>
+<div class="strip" id="m-history" style="--y:746.3;--h:669;background:rgb(24, 173, 79)"></div>
+<div class="strip" id="m-play-to-earn" style="--y:1415.5;--h:269;background:rgb(255, 255, 255)"></div>
+<div class="strip" id="m-bet-on-tournaments" style="--y:1684.5;--h:211;background:rgb(24, 173, 79)"></div>
+<div class="strip" id="m-crypto-game" style="--y:1895.4;--h:353;background:rgb(24, 173, 79)"></div>
+<div class="strip" id="m-community" style="--y:2248.4;--h:256;background:rgb(255, 255, 255)"></div>
+<div class="strip" id="m-social-links" style="--y:2504.5;--h:110;background:rgb(24, 173, 79)"></div>
+<div class="strip" style="--y:2614.5;--h:40;background:rgb(24, 173, 79)"></div>
+<div class="stage">
+<button class="burger" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="menu"><i></i><i></i><i></i></button>
+<div class="i" style="--x:-112;--y:239;--w:278;--h:117;transform:matrix(-0.533656, 0.845702, -0.845702, -0.533656, 0, 0)"><img src="assets/confetti-blue-278x117.webp" alt="" loading="eager"></div>
+<div class="i" style="--x:-112;--y:112;--w:278;--h:117;transform:matrix(-0.533656, 0.845702, -0.845702, -0.533656, 0, 0)"><img src="assets/confetti-blue-278x117.webp" alt="" loading="eager"></div>
+<div class="i" style="--x:133;--y:152;--w:316;--h:98;transform:matrix(0, -1, 1, 0, 0, 0)"><img src="assets/confetti-red-316x98.webp" alt="" loading="eager"></div>
+<div class="i" style="--x:189;--y:180;--w:371;--h:354"><img src="assets/fans-red-371x354.webp" alt="" loading="eager"></div>
+<div class="t" style="--x:42;--y:189.9;--w:218;--h:32"><h2 style="font-size:calc(28*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="font-size:calc(28*var(--u))"><span style="color:#FFFFFF"><span class="f"><span style="letter-spacing:0.01em">Play. Bet. Earn.</span></span></span></span></h2></div>
+<div class="i" style="--x:-82;--y:250;--w:271;--h:285"><img src="assets/fans-blue-271x285.webp" alt="" loading="eager"></div>
+<div class="i" style="--x:65;--y:124;--w:235;--h:66"><img src="assets/logo-ployball-235x66.webp" alt="PloyBall" loading="eager"></div>
+<div class="i" style="--x:115;--y:546;--w:90;--h:39"><a href="https://play.ployball.fun/"><img src="assets/play-button-90x39.webp" alt="Play" loading="eager"></a></div>
+<div class="i" style="--x:0;--y:-7;--w:86;--h:104"><img src="assets/board-86x104.webp" alt="" loading="eager"></div>
+<div class="t" style="--x:82;--y:599;--w:190;--h:67"><h2 style="font-size:calc(36*var(--u)); line-height:normal"><span style="color:#000000"><span style="font-size:calc(36*var(--u))"><span class="f"><span style="letter-spacing:0.01em">WHAT IS IT?</span></span></span></span></h2></div>
+<div class="t" style="--x:-12;--y:667.1;--w:312;--h:59"><h2 style="font-size:calc(17*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#000000"><span style="font-size:calc(17*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Showing Gameplay and explain main rules (shortly) with link to detailed rules. </span><br/> <span style="letter-spacing:0.01em">Probably player for the video explainer.</span></span></span></span></h2></div>
+<div class="i" style="--x:21;--y:614;--w:37;--h:60"><img src="assets/flag-37x60.webp" alt="" loading="eager"></div>
+<div class="t" style="--x:21;--y:741.1;--w:280;--h:67"><h2 style="font-size:calc(36*var(--u)); line-height:normal"><span style="color:#FFFFFF"><span style="font-size:calc(36*var(--u))"><span class="f"><span style="letter-spacing:0.01em"> History of the game</span></span></span></span></h2></div>
+<div class="t" style="--x:-6;--y:793;--w:300;--h:44"><h2 style="font-size:calc(19*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#FFFFFF"><span style="font-size:calc(19*var(--u))"><span class="f"><span style="letter-spacing:0.01em">recreation of old game from 2013 year, but now fully onchain</span></span></span></span></h2></div>
+<div class="i" style="--x:34;--y:854.9;--w:52;--h:48"><img src="assets/avatar-frame-52x48.webp" alt="" loading="eager"></div>
+<div class="i" style="--x:37;--y:857.9;--w:45;--h:42"><img src="assets/avatar-45x42.webp" alt="" loading="eager"></div>
+<div class="t" style="--x:99;--y:899.9;--w:100;--h:29"><h2 style="font-size:calc(16*var(--u)); line-height:normal"><span style="color:#FFFFFF"><span style="font-size:calc(16*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Read more on  </span></span></span></span></h2></div>
+<div class="t" style="--x:101;--y:843.9;--w:70;--h:37"><h2 style="font-size:calc(20*var(--u)); line-height:normal"><span style="font-size:calc(20*var(--u))"><span style="color:#FFFFFF"><span class="f"><span style="letter-spacing:0.01em">Creator</span></span></span></span></h2></div>
+<div class="t" style="--x:100;--y:869.9;--w:172;--h:34"><h2 style="font-size:calc(18*var(--u)); line-height:normal"><span style="font-size:calc(18*var(--u))"><span style="color:#FFFFFF"><span class="f"><span style="letter-spacing:0.01em">NeverKnower.base.eth</span></span></span></span></h2></div>
+<a class="soc" href="https://x.com/neverknower_dev" target="_blank" rel="noopener" aria-label="X" style="--x:124;--y:928.9;--w:36;--h:34;--iw:29"><svg aria-hidden="true" viewBox="0 0 50 50" xmlns="http://www.w3.org/2000/svg"> <g> <path d="m6.92 6 14.217 20.727L6.229 44h3.177l13.139-15.223L32.986 44H43L28.123 22.313 42.203 6h-3.176l-12.31 14.262L16.934 6z"></path> </g> </svg></a>
+<a class="soc" href="https://t.me/neverknower_builds" target="_blank" rel="noopener" aria-label="Telegram" style="--x:172;--y:928.9;--w:36;--h:34;--iw:29"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"> <g> <path stroke-width="50" stroke="#ffffff" d="M96.138 367.217S368.879 255.625 463.47 216.334c36.258-15.717 159.229-66.013 159.229-66.013s56.754-22 52.025 31.433c-1.579 22.005-14.192 99.017-26.804 182.317-18.917 117.879-39.413 246.754-39.413 246.754s-3.15 36.15-29.95 42.438c-26.804 6.287-70.946-22.005-78.829-28.292-6.304-4.717-118.237-75.442-159.225-110.017-11.037-9.429-23.65-28.291 1.575-50.296 56.754-51.862 124.546-116.304 165.534-157.166 18.916-18.863 37.837-62.871-40.988-9.433-111.933 77.012-222.292 149.312-222.292 149.312s-25.22 15.717-72.516 1.571-102.475-33.004-102.475-33.004-37.834-23.579 26.804-48.721z" fill="none"></path> </g> </svg></a>
+<div class="t" style="--x:-27;--y:971.9;--w:328;--h:138"><h2 style="font-size:calc(17*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#000000"><span style="font-size:calc(17*var(--u))"><span class="f"><span style="letter-spacing:0.01em">"What's the story of this game? I played this game like 13-15 years ago. I really liked it, played for few months in a row.. and then game stopped working. Forever. <br/> So, I thought - why not to build it from the memories, but now fully onchain? So it will live forever.</span></span></span></span></h2></div>
+<div class="i" style="--x:126;--y:1115.8;--w:70;--h:70"><img src="assets/trophy-70x70.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:-4;--y:1185.7;--w:297;--h:158"><h2 style="font-size:calc(17*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#FFFFFF"><span style="font-size:calc(17*var(--u))"><span class="f"><span style="letter-spacing:0.01em">"I liked to combination of need to think and choose strategy. So it depends on your skills, but there is a room for randomness, so you have a chance even against much stronger opponent! Like in real football game.<br/> Everything can happen within just 1 game!"</span></span></span></span></h2></div>
+<div class="i" style="--x:200;--y:1335.5;--w:65;--h:60"><img src="assets/ball-65x60.webp" alt="" loading="lazy"></div>
+<div class="i" style="--x:16;--y:1379.5;--w:70;--h:70"><img src="assets/money-70x70.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:-24;--y:1488.5;--w:335;--h:36"><h2 style="font-size:calc(20*var(--u)); line-height:0.9em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#18AD4F"><span style="font-size:calc(20*var(--u))"><span style="text-shadow:#ffffff calc(3*var(--u)) calc(3*var(--u)) calc(0*var(--u)), rgba(0, 0, 0, 0.2) calc(6*var(--u)) calc(6*var(--u)) calc(0*var(--u))"><span style="font-weight:bold"><span class="f"><span style="letter-spacing:0.01em"> get real $ for winning tournaments ad being top player in rating</span></span></span></span></span></span></h2></div>
+<div class="t" style="--x:72;--y:1432.5;--w:193;--h:67"><h2 style="font-size:calc(36*var(--u)); line-height:normal"><span style="color:#706353"><span style="font-size:calc(36*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Play-to-earn</span></span></span></span></h2></div>
+<div class="i" style="--x:258;--y:1453.5;--w:37;--h:37;transform:matrix(0.46859, -0.883416, 0.883416, 0.46859, 0, 0)"><img src="assets/money-37x37.webp" alt="" loading="lazy"></div>
+<div class="i" style="--x:20;--y:1549.5;--w:280;--h:135"><img src="assets/players-280x135.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:30;--y:1678.5;--w:280;--h:67"><h2 style="font-size:calc(36*var(--u)); line-height:normal"><span style="color:#FFFFFF"><span style="font-size:calc(36*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Bet on tournaments</span></span></span></span></h2></div>
+<div class="t" style="--x:-24;--y:1737.5;--w:333;--h:136"><h2 style="font-size:calc(20*var(--u)); line-height:0.8em; margin-left:calc(40*var(--u)); text-align:center"><span style="color:#212121"><span style="font-size:calc(19*var(--u))"><span class="f">Wanna make x10 or x20?</span></span></span><br/> <span style="font-size:calc(17*var(--u))"><span style="color:#FFFFFF"><span class="f">Chessball is a good chance to. Make a bet on any player on a tournament. The ealier stage you are betting - the more you can get. <br/> And remember, it's onchain game, so you're not only guessing - you can analyze any player, his style, luckiness and make decision based on analysis. </span></span></span><span style="font-size:calc(20*var(--u))"><span style="color:#FFFFFF"><span class="f"> </span></span></span></h2></div>
+<div class="t" style="--x:75;--y:1882.5;--w:173;--h:67"><h2 style="font-size:calc(36*var(--u)); line-height:normal"><span style="color:#000000"><span style="font-size:calc(36*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Crypto game</span></span></span></span></h2></div>
+<div class="t" style="--x:-23;--y:1938.4;--w:328;--h:79"><h2 style="font-size:calc(17*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="font-size:calc(17*var(--u))"><span style="color:#FFFFFF"><span class="f"> it's not just game, it's crypto game. Deployed on Base. What does it means ? This game will life forever (comparing to 2014 version). Everybody can be a part of a team</span></span></span></h2></div>
+<div class="i" style="--x:0;--y:2045.3;--w:319;--h:175"><img src="assets/laptop-319x175.webp" alt="" loading="lazy"></div>
+<div class="video" style="--x:0;--y:2032.3;--w:319;--h:180"><video src="assets/gameplay.mp4" poster="assets/video-poster-319x180.webp" preload="none" playsinline></video><button class="play" aria-label="Play video"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28.5" fill="none" stroke="#fff" stroke-width="3"/><path d="M24 19.5 41 30 24 40.5z" fill="#fff"/></svg></button></div>
+<div class="t" style="--x:84;--y:2236.3;--w:168;--h:67"><h2 style="font-size:calc(36*var(--u)); line-height:normal"><span style="color:#000000"><span style="font-size:calc(36*var(--u))"><span class="f"><span style="letter-spacing:0.01em"> Community</span></span></span></span></h2></div>
+<div class="i" style="--x:46;--y:2289.3;--w:57;--h:23"><img src="assets/dash-57x23.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:-21;--y:2323.4;--w:320;--h:118"><h2 style="font-size:calc(17*var(--u)); line-height:1.1em; margin-left:calc(40*var(--u)); text-align:center"><span style="font-size:calc(17*var(--u))"><span style="color:#000000"><span class="f"> it's not just a game, it's community. Everybody who loves football, chess (thinking) and innovation meet here. You can participate in voting, make changes to game and decide when it would move further. Just buy </span></span><span style="color:#347344"><span class="f">$ploy</span></span><span style="color:#706353"><span class="f">ball</span></span><span style="color:#8B0000"><span class="f"> </span></span><span style="color:#000000"><span class="f">and you're in. </span></span></span></h2></div>
+<div class="i" style="--x:183;--y:2450.5;--w:83;--h:34"><img src="assets/dash-83x34.webp" alt="" loading="lazy"></div>
+<div class="t" style="--x:87;--y:2493.5;--w:159;--h:67"><h2 style="font-size:calc(36*var(--u)); line-height:normal"><span style="color:#FFFFFF"><span style="font-size:calc(36*var(--u))"><span class="f"><span style="letter-spacing:0.01em">Social links</span></span></span></span></h2></div>
+<a class="soc" href="https://x.com/ployball_fun" target="_blank" rel="noopener" aria-label="X" style="--x:123;--y:2560.5;--w:36;--h:34;--iw:29"><svg aria-hidden="true" viewBox="0 0 50 50" xmlns="http://www.w3.org/2000/svg"> <g> <path d="m6.92 6 14.217 20.727L6.229 44h3.177l13.139-15.223L32.986 44H43L28.123 22.313 42.203 6h-3.176l-12.31 14.262L16.934 6z"></path> </g> </svg></a>
+<a class="soc" href="https://t.me/ployball" target="_blank" rel="noopener" aria-label="Telegram" style="--x:171;--y:2560.5;--w:36;--h:34;--iw:29"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"> <g> <path stroke-width="50" stroke="#ffffff" d="M96.138 367.217S368.879 255.625 463.47 216.334c36.258-15.717 159.229-66.013 159.229-66.013s56.754-22 52.025 31.433c-1.579 22.005-14.192 99.017-26.804 182.317-18.917 117.879-39.413 246.754-39.413 246.754s-3.15 36.15-29.95 42.438c-26.804 6.287-70.946-22.005-78.829-28.292-6.304-4.717-118.237-75.442-159.225-110.017-11.037-9.429-23.65-28.291 1.575-50.296 56.754-51.862 124.546-116.304 165.534-157.166 18.916-18.863 37.837-62.871-40.988-9.433-111.933 77.012-222.292 149.312-222.292 149.312s-25.22 15.717-72.516 1.571-102.475-33.004-102.475-33.004-37.834-23.579 26.804-48.721z" fill="none"></path> </g> </svg></a>
+<div class="t" style="--x:96;--y:2614.5;--w:130;--h:34"><h2 style="font-size:calc(18*var(--u)); line-height:normal"><span style="font-size:calc(18*var(--u))"><span class="f"><span style="color:#FFFFFF"><span style="letter-spacing:0.01em">©2025 ployball</span></span></span></span></h2></div>
+</div>
+<nav class="menu" id="menu" aria-label="Main">
+<div class="col">
+<button class="close" type="button" aria-label="Close navigation menu"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M2 2 20 20M20 2 2 20" stroke="#000" stroke-width="2.6"/></svg></button>
+<a href="#m-what-is-it" style="--y:98"> What is it?</a>
+<a href="#m-history" style="--y:158">History of the game </a>
+<a href="#m-bet-on-tournaments" style="--y:213">Bet on tournaments</a>
+<a href="#m-social-links" style="--y:269">Social links</a>
+<a href="#m-play-to-earn" style="--y:325">Play-to-earn</a>
+<a href="#m-crypto-game" style="--y:382">Crypto game</a>
+<a href="#m-community" style="--y:434">Community</a>
+</div>
+</nav>
+</main>
+
+<script>
+  // Gameplay video: play on click, like the Wix video player.
+  document.querySelectorAll('.video').forEach(function (box) {
+    var v = box.querySelector('video');
+    box.querySelector('.play').addEventListener('click', function () {
+      box.classList.add('playing');
+      v.controls = true;
+      v.play();
+    });
+  });
+  // Mobile menu: opens as a modal overlay; keyboard focus moves into it and stays there until it closes.
+  var root = document.documentElement, burger = document.querySelector('.burger');
+  var menu = document.querySelector('.menu'), closeBtn = menu.querySelector('.close');
+  function isOpen() { return root.classList.contains('menu-open'); }
+  function setMenu(open, returnFocus) {
+    root.classList.toggle('menu-open', open);
+    burger.setAttribute('aria-expanded', String(open));
+    if (open) closeBtn.focus();
+    else if (returnFocus) burger.focus();
+  }
+  burger.addEventListener('click', function () { setMenu(true); });
+  closeBtn.addEventListener('click', function () { setMenu(false, true); });
+  menu.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', function () { setMenu(false); }); });
+  document.addEventListener('keydown', function (e) {
+    if (!isOpen()) return;
+    if (e.key === 'Escape') { e.preventDefault(); setMenu(false, true); return; }
+    if (e.key !== 'Tab') return;
+    var items = menu.querySelectorAll('button, a[href]');
+    var first = items[0], last = items[items.length - 1];
+    if (!menu.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+  // Close the menu (and drop its scroll lock) when the screen widens to the desktop layout.
+  var mobileQuery = window.matchMedia('(max-width: 767px)');
+  function onLayoutChange(e) { if (!e.matches) setMenu(false); }
+  if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', onLayoutChange);
+  else mobileQuery.addListener(onLayoutChange);
+</script>
+</body>
+</html>
