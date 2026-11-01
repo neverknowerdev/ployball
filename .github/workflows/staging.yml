@@ -18,7 +18,7 @@
 # Comment and dispatch triggers use this file from main, so they work once it
 # is merged.
 name: Staging
-run-name: Staging PR #${{ inputs.pr || github.event.issue.number || github.event.pull_request.number }}
+run-name: "Staging PR #${{ inputs.pr || github.event.issue.number || github.event.pull_request.number }}"
 
 on:
   workflow_dispatch:
