@@ -557,3 +557,125 @@ fn a_surrender_while_randomness_is_in_flight_drops_the_turn() {
     assert_eq!(game.turns_played, 0);
     assert!(state::with(|s| games::turns(s, game_id, 1, 1)).is_empty());
 }
+
+fn queue_len() -> usize {
+    state::with(|s| s.queue.len() as usize)
+}
+
+#[test]
+fn stale_queue_entry_is_ignored_without_expire() {
+    let (a, b, _, _) = setup_two_teams();
+    let ttl = state::with(|s| s.settings().request_ttl_secs) * SECOND;
+    state::with_mut(|s| lobby::join_queue(s, a.session, T0)).unwrap();
+    assert!(state::with(|s| lobby::lobby(s, a.session, T0 + ttl - 1)).unwrap().in_queue);
+    assert!(!state::with(|s| lobby::lobby(s, a.session, T0 + ttl)).unwrap().in_queue);
+    // B joins after the TTL: A's stale entry is not matched and gets removed.
+    assert_eq!(state::with_mut(|s| lobby::join_queue(s, b.session, T0 + ttl)).unwrap(), None);
+    assert_eq!(queue_len(), 1);
+    assert!(state::with(|s| lobby::lobby(s, b.session, T0 + ttl)).unwrap().in_queue);
+}
+
+#[test]
+fn expired_request_is_invisible_and_unacceptable_without_expire() {
+    let (a, b, _, tb) = setup_two_teams();
+    let ttl = state::with(|s| s.settings().request_ttl_secs) * SECOND;
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    assert_eq!(state::with(|s| lobby::lobby(s, b.session, T0 + ttl - 1)).unwrap().incoming.len(), 1);
+    let l = state::with(|s| lobby::lobby(s, b.session, T0 + ttl)).unwrap();
+    assert!(l.incoming.is_empty());
+    assert!(state::with(|s| lobby::lobby(s, a.session, T0 + ttl)).unwrap().outgoing.is_empty());
+    assert!(state::with_mut(|s| lobby::accept_request(s, b.session, T0 + ttl, req.id)).is_err());
+    // The stale outgoing pointer never blocks a new invite.
+    let again = state::with_mut(|s| lobby::create_request(s, a.session, T0 + ttl, tb));
+    assert!(again.is_ok());
+}
+
+#[test]
+fn housekeeping_purges_expired_records() {
+    let (a, _b, _, tb) = setup_two_teams();
+    state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let c = Wallet::new(9);
+    c.sign_in(8453, T0);
+    state::with_mut(|s| lobby::join_queue(s, a.session, T0)).ok();
+    state::with_mut(|s| s.queue.insert(777, T0));
+    let later = T0 + 4 * DAY_SECS * SECOND;
+    assert!(state::with(|s| s.requests.len()) > 0 && state::with(|s| s.sessions.len()) > 0 && queue_len() > 0);
+    state::with_mut(|s| crate::purge_expired(s, later));
+    assert_eq!(state::with(|s| s.requests.len()), 0);
+    assert_eq!(state::with(|s| s.sessions.len()), 0);
+    assert_eq!(queue_len(), 0);
+}
+
+#[test]
+fn housekeeping_interval_setting() {
+    assert_eq!(Settings::default().housekeeping_secs(), 86_400);
+    let set = |secs| state::with_mut(|s| crate::apply_settings(s, SettingsUpdate { housekeeping_interval_secs: Some(secs), ..Default::default() }));
+    assert!(set(3_599).is_err());
+    assert!(set(7 * 86_400 + 1).is_err());
+    assert_eq!(set(3_600).unwrap().housekeeping_secs(), 3_600);
+    assert_eq!(state::with(|s| s.settings().housekeeping_secs()), 3_600);
+    // A later update that leaves it unset keeps it.
+    assert_eq!(state::with_mut(|s| crate::apply_settings(s, SettingsUpdate::default())).unwrap().housekeeping_interval_secs, Some(3_600));
+}
+
+#[test]
+fn old_settings_bytes_decode_with_no_interval() {
+    #[derive(candid::CandidType)]
+    struct OldSettings {
+        default_session_ttl_secs: u64,
+        min_session_ttl_secs: u64,
+        max_session_ttl_secs: u64,
+        sign_in_ttl_secs: u64,
+        allowed_domains: Vec<String>,
+        chains: Vec<ChainConfig>,
+        move_timeout_secs: u64,
+        max_turns: u32,
+        request_ttl_secs: u64,
+        game_modes: Vec<GameModePolicy>,
+        admins: Vec<Principal>,
+    }
+    let d = Settings::default();
+    let old = OldSettings {
+        default_session_ttl_secs: d.default_session_ttl_secs,
+        min_session_ttl_secs: d.min_session_ttl_secs,
+        max_session_ttl_secs: d.max_session_ttl_secs,
+        sign_in_ttl_secs: d.sign_in_ttl_secs,
+        allowed_domains: d.allowed_domains.clone(),
+        chains: d.chains.clone(),
+        move_timeout_secs: d.move_timeout_secs,
+        max_turns: d.max_turns,
+        request_ttl_secs: d.request_ttl_secs,
+        game_modes: d.game_modes.clone(),
+        admins: d.admins.clone(),
+    };
+    let bytes = candid::encode_one(&old).unwrap();
+    let decoded: Settings = candid::decode_one(&bytes).unwrap();
+    assert_eq!(decoded, d);
+    assert_eq!(decoded.housekeeping_interval_secs, None);
+}
+
+#[test]
+fn entropy_mixing_is_deterministic_and_changes_the_pool() {
+    let pool = || state::with(|s| s.meta().entropy);
+    state::with_mut(|s| s.mix_entropy(&[1, 2, 3]));
+    let first = pool();
+    assert_eq!(first.len(), 32);
+    state::with_mut(|s| s.mix_entropy(&[1, 2, 3]));
+    assert_ne!(pool(), first);
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(&first);
+    h.update([9u8]);
+    let expect = h.finalize().to_vec();
+    state::with_mut(|s| s.update_meta(|m| m.entropy = first.clone()));
+    state::with_mut(|s| s.mix_entropy(&[9]));
+    assert_eq!(pool(), expect);
+}
+
+#[test]
+fn resolution_retry_backoff() {
+    let delays: Vec<u64> = (0..).map_while(crate::retry_delay).collect();
+    assert_eq!(&delays[..5], &[5, 15, 60, 300, 300]);
+    let total: u64 = delays.iter().sum();
+    assert!((3_600..3_600 + 300).contains(&total));
+}
