@@ -13,6 +13,7 @@ import {
 import { availableCells, ballHolder, FrameKind, loadEngine, modesFor, newGameBoardFor, planMove, previewBoard, replayTurn, samePos, team, validateMoves, type Frame } from '@/lib/engine';
 import { useSession } from '@/app/session';
 import { ChainBadge } from '@/app/components/ChainBadge';
+import { isMuted, playSound, setMuted } from '@/lib/sounds';
 import GameTipsModal from './GameTipsModal';
 import { AuthModal } from '@/app/components/AuthModal';
 
@@ -101,6 +102,7 @@ export default function GamePage() {
     const [now, setNow] = useState(Date.now());
     const [resultOpen, setResultOpen] = useState(false);
     const [lastClashes, setLastClashes] = useState<Clash[]>([]);
+    const [soundOff, setSoundOff] = useState(false);
 
     const version = useRef<bigint>(-1n);
     const turnsSeen = useRef<number>(-1);
@@ -130,6 +132,7 @@ export default function GamePage() {
                     setAnimBoard(f.board);
                     if (f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2) {
                         toast.success(`🎉 Goal!`);
+                        playSound('goal');
                         await new Promise((r) => setTimeout(r, 1200));
                     } else {
                         await new Promise((r) => setTimeout(r, FRAME_MS));
@@ -216,7 +219,10 @@ export default function GamePage() {
                 // was lost while waiting: don't leave the waiting popup up.
                 setSubmission((s) => (s === GameSubmissionState.WAITING_FOR_OPPONENT ? GameSubmissionState.IDLE : s));
             }
-            if (wasActive.current === true && g.status !== GameStatus.Active) setResultOpen(true);
+            if (wasActive.current === true && g.status !== GameStatus.Active) {
+                setResultOpen(true);
+                playSound('game-end');
+            }
             wasActive.current = g.status === GameStatus.Active;
             setGame(g);
             setError(null);
@@ -280,6 +286,12 @@ export default function GamePage() {
     }, [params]);
 
     const mySide = game?.my_side;
+    useEffect(() => setSoundOff(isMuted()), []);
+    const toggleSound = () => {
+        setMuted(!soundOff);
+        setSoundOff(!soundOff);
+    };
+
     const active = game?.status === GameStatus.Active;
     const latest = currentHistoryIndex >= history.length - 1;
     const canPlan = !!game && active && !!mySide && submission === GameSubmissionState.IDLE && latest && !animating.current;
@@ -360,6 +372,7 @@ export default function GamePage() {
             await ensureSignedIn();
             const turn = game.turns_played + 1;
             const r = ok(await api().commit_moves(game.id, turn, planned));
+            playSound('move');
             clearSelection();
             // A poll may have loaded this turn's result while the call was in
             // flight; then the turn is over and there is nothing to wait for.
@@ -577,7 +590,18 @@ export default function GamePage() {
                         </div>
                     )}
                     {/* How to Play Button - Above Field, Aligned with Field Right Edge */}
-                    <div className="flex justify-end mb-1" style={{ maxWidth: '800px', margin: '0 auto' }}>
+                    <div className="flex justify-end gap-1 mb-1" style={{ maxWidth: '800px', margin: '0 auto' }}>
+                        <button
+                            onClick={toggleSound}
+                            aria-label={soundOff ? 'Unmute sounds' : 'Mute sounds'}
+                            title={soundOff ? 'Unmute sounds' : 'Mute sounds'}
+                            className="flex items-center text-xs bg-white bg-opacity-90 hover:bg-opacity-100 text-gray-700 hover:text-gray-900 px-2 py-1 rounded shadow-sm transition-all duration-200"
+                        >
+                            <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                                <path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" />
+                                {soundOff ? <path d="M23 9l-6 6M17 9l6 6" /> : <path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14" />}
+                            </svg>
+                        </button>
                         <button
                             onClick={() => setShowTips(!showTips)}
                             className="flex items-center gap-1 text-xs bg-white bg-opacity-90 hover:bg-opacity-100 text-gray-700 hover:text-gray-900 px-2 py-1 rounded shadow-sm transition-all duration-200"
