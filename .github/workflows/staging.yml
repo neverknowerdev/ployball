@@ -1,20 +1,40 @@
 # Shared staging for pull requests at https://staging.ployball.fun.
 #
+# Started by hand, two ways:
+#   - comment `/staging` on a PR (people with write access only), or
+#   - Actions -> Staging -> Run workflow with the PR number (also what Claude
+#     uses, through the workflow_dispatch API).
+#
 # The job starts a local ICP network (PocketIC, no mainnet canisters, no
 # cycles), deploys both canisters, runs the bot smoke test, and serves the app
 # on staging.ployball.fun through a Cloudflare tunnel for STAGING_HOURS.
-# There is one staging: the latest push to any PR takes it over, and closing
-# that PR stops it. Re-run the job to bring a PR back. Every run starts with an
-# empty game, since state lives only in the job.
+# There is one staging: a new start for any PR replaces the running one, and
+# closing that PR stops it. Every run starts with an empty game, since state
+# lives only in the job.
 #
 # Setup: repo secret CLOUDFLARE_API_TOKEN with "Account: Cloudflare Tunnel:
-# Edit", "Zone: Zone: Read" and "Zone: DNS: Edit" on ployball.fun. The first run creates the
-# `ployball-staging` tunnel and the staging DNS record.
+# Edit", "Zone: Zone: Read" and "Zone: DNS: Edit" on ployball.fun. The first
+# run creates the `ployball-staging` tunnel and the staging DNS record.
+# Comment and dispatch triggers use this file from main, so they work once it
+# is merged.
 name: Staging
+run-name: Staging PR #${{ inputs.pr || github.event.issue.number || github.event.pull_request.number }}
 
 on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
+      hours:
+        description: Hours to keep staging up
+        required: false
+        default: '3'
+  issue_comment:
+    types: [created]
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [closed]
 
 permissions:
   contents: read
@@ -22,26 +42,45 @@ permissions:
   deployments: write
 
 env:
-  STAGING_HOURS: '3'
+  STAGING_HOURS: ${{ inputs.hours || '3' }}
   STAGING_HOST: staging.ployball.fun
-  PR: ${{ github.event.pull_request.number }}
-  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
 jobs:
   staging:
     name: Staging environment
-    # Only branches of this repo: a fork's code would get a public URL.
-    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/staging') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 300
     concurrency:
-      # One staging: a newer push from any PR replaces the running one.
+      # One staging: a newer start for any PR replaces the running one.
       group: staging
       cancel-in-progress: true
     defaults:
       run:
         working-directory: v2
     steps:
+      - name: Find the pull request
+        uses: actions/github-script@v7
+        env:
+          PR_INPUT: ${{ inputs.pr || github.event.issue.number }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(process.env.PR_INPUT) });
+            if (pr.state !== 'open') throw new Error(`PR #${pr.number} is ${pr.state}.`);
+            // Only branches of this repo: a fork's code would get a public URL.
+            if (pr.head.repo?.full_name !== `${owner}/${repo}`) throw new Error(`PR #${pr.number} comes from a fork.`);
+            core.exportVariable('PR', String(pr.number));
+            core.exportVariable('HEAD_SHA', pr.head.sha);
+            core.exportVariable('LABELS', pr.labels.map(l => l.name).join(','));
+            if (context.eventName === 'issue_comment') {
+              await github.rest.reactions.createForIssueComment({ owner, repo, comment_id: context.payload.comment.id, content: 'rocket' });
+            }
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.HEAD_SHA }}
@@ -49,12 +88,10 @@ jobs:
 
       - name: Version
         id: version
-        env:
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           v=$(./scripts/version.sh --labels "$LABELS" --pr "$PR" --sha "$HEAD_SHA")
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "Version: $v" >> "$GITHUB_STEP_SUMMARY"
+          echo "Version: $v (PR #$PR)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: ./.github/actions/setup-v2
 
@@ -116,11 +153,12 @@ jobs:
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             const body = [
               '<!-- ployball-staging -->',
+              `<!-- run:${context.runId} -->`,
               `### Staging: https://${process.env.STAGING_HOST}`,
               '',
               `Version \`${process.env.VERSION}\` on a local ICP network (no mainnet canisters). ` +
-              `Up until about ${until.toISOString().slice(11, 16)} UTC, or until another PR push takes staging over; ` +
-              `[re-run the job](${run}) to bring it back. Each run starts with an empty game.`,
+              `Up until about ${until.toISOString().slice(11, 16)} UTC, or until staging is started for another PR. ` +
+              `Comment \`/staging\` to start it again. Each run starts with an empty game. [Run log](${run})`,
             ].join('\n');
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr });
             const mine = comments.find(c => c.body?.startsWith('<!-- ployball-staging -->'));
@@ -146,36 +184,36 @@ jobs:
               owner, repo, deployment_id: Number(process.env.DEPLOYMENT_ID), state: 'inactive',
             });
             const pr = Number(process.env.PR);
-            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr });
             const mine = comments.find(c => c.body?.startsWith('<!-- ployball-staging -->'));
             // A newer run may already have posted its own link; only replace ours.
-            if (mine && mine.body.includes(context.runId.toString())) {
+            if (mine && mine.body.includes(`<!-- run:${context.runId} -->`)) {
               await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body: [
                 '<!-- ployball-staging -->',
                 '### Staging stopped for this PR',
                 '',
-                `It timed out, the PR closed, or another PR took staging over. [Re-run the job](${run}) to bring it back for another ${process.env.STAGING_HOURS} hours.`,
+                `It timed out, the PR closed, or staging was started for another PR. Comment \`/staging\` to start it again.`,
               ].join('\n') });
             }
 
   stop:
     name: Stop staging for a closed PR
-    if: github.event.action == 'closed'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       actions: write
     steps:
-      - name: Cancel this PR's running staging job
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.event.pull_request.head.ref }}
-        run: |
-          for status in in_progress queued; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/staging.yml/runs?event=pull_request&status=$status&branch=$BRANCH" \
-              --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id" |
-              while read -r id; do
-                echo "Cancelling run $id"
-                gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel" || true
-              done
-          done
+      - name: Cancel the staging run if it serves this PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const title = `Staging PR #${context.payload.pull_request.number}`;
+            for (const status of ['in_progress', 'queued']) {
+              const { data } = await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: 'staging.yml', status });
+              for (const run of data.workflow_runs) {
+                if (run.id === context.runId || run.event === 'pull_request' || run.display_title !== title) continue;
+                core.info(`Cancelling run ${run.id}`);
+                await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
+              }
+            }

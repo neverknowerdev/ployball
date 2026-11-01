@@ -199,7 +199,7 @@ Three workflows live in `.github/workflows/`:
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
 | `ci.yml` | every PR and push to main | Rust tests, canister wasm build, frontend typecheck and build |
-| `staging.yml` | every push to a PR | Deploys the PR to a local ICP network on the runner and serves it at https://staging.ployball.fun |
+| `staging.yml` | on demand: a `/staging` comment on a PR, or Run workflow with a PR number | Deploys the PR to a local ICP network on the runner and serves it at https://staging.ployball.fun |
 | `release.yml` | every merge to main that touches `v2/` | Tags a release, deploys preview, then waits for approval to deploy production |
 
 ### Versions
@@ -210,14 +210,14 @@ The version is baked in at build time (`PLOYBALL_VERSION` for the backend, `NEXT
 
 ### Staging
 
-There is one staging environment, shared by all PRs. The latest push to any PR takes it over, and closing that PR stops it. The job:
+There is one staging environment, shared by all PRs. Start it by commenting `/staging` on a PR (people with write access only), or from Actions → Staging → Run workflow with the PR number and optional hours. Claude starts it the same way, through the workflow_dispatch API. A new start for any PR replaces the running one, and closing that PR stops it. Both triggers read the workflow from main. The job:
 
 1. starts a local ICP network (PocketIC) on the GitHub runner, so no mainnet canisters or cycles are used,
 2. deploys both canisters and runs the bot smoke test,
 3. points staging.ployball.fun at the runner through the `ployball-staging` Cloudflare tunnel (`.github/scripts/staging-tunnel.sh` creates the tunnel and DNS record on first use),
 4. comments the link on the PR and keeps it up for 3 hours (`STAGING_HOURS`).
 
-Every run starts with an empty game, because the state lives only in the job. Re-run the job from the PR comment to bring a PR back. Sign-in on staging accepts any domain and every chain, like the local environment.
+Every run starts with an empty game, because the state lives only in the job. Comment `/staging` again to bring a PR back. Sign-in on staging accepts any domain and every chain, like the local environment.
 
 ### Production approval
 
