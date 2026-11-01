@@ -5,3 +5,6 @@ target/
 .icp/data/mappings/local.ids.json
 node_modules/
 dist/
+
+# Written by deploy-ic.sh --domain for the environment being deployed.
+frontend/public/.well-known/ic-domains

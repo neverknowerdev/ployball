@@ -34,6 +34,10 @@ done
 
 require_tools
 
+# A base64 key stored under ICP_DEPLOYER_PEM (no PEM header) is accepted too.
+if [[ -n "${ICP_DEPLOYER_PEM:-}" && "$ICP_DEPLOYER_PEM" != *"-----BEGIN"* ]]; then
+  ICP_DEPLOYER_PEM_B64="$ICP_DEPLOYER_PEM"; ICP_DEPLOYER_PEM=""
+fi
 if [[ -z "${ICP_DEPLOYER_PEM:-}" && -n "${ICP_DEPLOYER_PEM_B64:-}" ]]; then
   ICP_DEPLOYER_PEM=$(printf '%s' "$ICP_DEPLOYER_PEM_B64" | tr -d ' \n\r' | base64 --decode) \
     || die "ICP_DEPLOYER_PEM_B64 is not valid base64"

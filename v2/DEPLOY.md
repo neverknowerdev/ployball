@@ -72,8 +72,10 @@ How many cycles you need:
 Preview is a real mainnet deployment, but sign-in only accepts **Base Sepolia (84532)** and **Robinhood Chain Testnet (46630)**. Use it to test with real wallets before production.
 
 ```bash
-./scripts/deploy-ic.sh preview
+./scripts/deploy-ic.sh preview --domain preview.ployball.fun
 ```
+
+Preview is live at https://preview.ployball.fun (frontend `p5nce-kaaaa-aaaaa-qhxaq-cai`, backend `puojy-4iaaa-aaaaa-qhxba-cai`). Always pass `--domain preview.ployball.fun` on later deploys, or the custom domain stops being served and accepted for sign-in.
 
 The first run creates the canisters and saves their ids in `v2/.icp/data/mappings/preview.ids.json`. **Commit that file.** Canister ids are public, and it is how later deploys, from any machine, find the same canisters instead of creating new ones. Later runs upgrade the canisters in place and keep all state.
 
@@ -121,15 +123,15 @@ Then do these follow-ups.
    | TXT | `_canister-id.play.ployball.fun` | `<frontend canister id>` |
    | CNAME | `_acme-challenge.play.ployball.fun` | `_acme-challenge.play.ployball.fun.icp2.io` |
 
-   A root domain (no subdomain) needs a provider that supports CNAME flattening or ALIAS records.
+   A root domain (no subdomain) needs a provider that supports CNAME flattening or ALIAS records. On Cloudflare, keep all three records DNS-only (grey cloud), not proxied.
 
 2. Register the domain with the boundary nodes, then check its status:
    ```bash
-   curl -sL -X POST https://icp0.io/custom-domains/v1/play.ployball.fun/validate
-   curl -sL -X POST https://icp0.io/custom-domains/v1/play.ployball.fun
-   curl -sL https://icp0.io/custom-domains/v1/play.ployball.fun      # wait for "registered"
+   curl -sL https://icp.net/custom-domains/v1/play.ployball.fun/validate
+   curl -sL -X POST https://icp.net/custom-domains/v1/play.ployball.fun
+   curl -sL https://icp.net/custom-domains/v1/play.ployball.fun      # wait for "registered"
    ```
-   The current procedure is documented at https://internetcomputer.org/docs/building-apps/frontends/custom-domains/using-custom-domains. Follow that page if it differs from these steps.
+   The current procedure is documented at https://docs.internetcomputer.org/building-apps/frontends/custom-domains/using-custom-domains. Follow that page if it differs from these steps.
 
 ## 6. Letting Claude deploy
 
