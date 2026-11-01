@@ -192,7 +192,56 @@ Settings live in canister state. `init_args` in `icp.yaml` is re-applied on ever
 
 Before upgrading production, test the same build on preview. Stable memory keeps all data across upgrades. If you change a stored type, add only optional fields.
 
-## 9. What this PoC does not do yet
+## 9. GitHub workflows and versions
+
+Three workflows live in `.github/workflows/`:
+
+| Workflow | Runs on | What it does |
+| --- | --- | --- |
+| `ci.yml` | every PR and push to main | Rust tests, canister wasm build, frontend typecheck and build |
+| `staging.yml` | on demand: a `/staging` comment on a PR, or Run workflow with a PR number | Deploys the PR to a local ICP network on the runner and serves it at https://staging.ployball.fun |
+| `release.yml` | every merge to main that touches `v2/` | Tags a date version, deploys preview, then waits for approval to deploy production |
+
+### Versions
+
+Versions are release dates in UTC: `2026.11.01`, and `2026.11.01-2`, `-3` and so on for later releases on the same day. Each release is a tag `v<version>` with a GitHub Release and generated notes. PR builds on staging get `2026.11.01-pr.52+sha.abc1234`, and nothing is tagged for them. `scripts/version.sh` computes the version from the git tags; nothing is committed back.
+
+The version is baked in at build time (`PLOYBALL_VERSION` for the backend, `NEXT_PUBLIC_APP_VERSION` for the frontend). The home page shows it under the main content, and `health` returns it. Local builds show the crate version and `dev`.
+
+### Staging
+
+There is one staging environment, shared by all PRs. Start it by commenting `/staging` on a PR (people with write access only), or from Actions → Staging → Run workflow with the PR number and optional hours. Claude starts it the same way, through the workflow_dispatch API. A new start for any PR replaces the running one, and closing that PR stops it. Both triggers read the workflow from main. The job:
+
+1. starts a local ICP network (PocketIC) on the GitHub runner, so no mainnet canisters or cycles are used,
+2. deploys both canisters and runs the bot smoke test,
+3. points staging.ployball.fun at the runner through the `ployball-staging` Cloudflare tunnel (`.github/scripts/staging-tunnel.sh` creates the tunnel and DNS record on first use),
+4. comments the link on the PR and keeps it up for 3 hours (`STAGING_HOURS`).
+
+Every run starts with an empty game, because the state lives only in the job. Comment `/staging` again to bring a PR back. Sign-in on staging accepts any domain and every chain, like the local environment.
+
+### Production approval
+
+`release.yml` deploys preview automatically, then the production job waits for a reviewer in the `production` GitHub environment. Before upgrading, it snapshots both canisters (`scripts/snapshot-ic.sh production`, keeps the 3 newest). If a newer version is merged while one is waiting, the newer one replaces it. The job refuses to run if the environment has no required reviewer.
+
+To roll back after a bad upgrade, restore the snapshot printed in the job log:
+
+```bash
+icp canister stop backend -e production
+icp canister snapshot restore backend <snapshot id> -e production
+icp canister start backend -e production
+```
+
+### One-time setup
+
+In the repo's Settings:
+
+1. **Secrets and variables → Actions → New repository secret** `CLOUDFLARE_API_TOKEN`. Create the token at https://dash.cloudflare.com/profile/api-tokens with *Account → Cloudflare Tunnel → Edit*, *Zone → Zone → Read* and *Zone → DNS → Edit* for `ployball.fun`.
+2. **Environments → New environment** `preview`, with the secret `ICP_DEPLOYER_PEM_B64` (the deploy identity's PEM, base64-encoded as in section 6).
+3. **Environments → New environment** `production`, with the same secret, **Required reviewers** set to yourself, and *Deployment branches and tags* limited to `main`.
+
+The deploy identity must control the canisters of both environments.
+
+## 10. What this PoC does not do yet
 
 - **Emails are not verified, and there is no password reset.** The canister would need an HTTPS outcall to a mail provider to send a confirmation or reset link. Until then, anyone can register an address they don't own, and a forgotten password can't be recovered. A signed-in player can change their password with `auth_change_password`.
 - **EOA wallets only.** Smart wallets (Coinbase Smart Wallet, Safe) sign with EIP-1271/6492, which the canister cannot check yet, so those users see an "invalid signature" error.
@@ -203,4 +252,3 @@ Before upgrading production, test the same build on preview. Stable memory keeps
 - **No certified queries.** Query answers such as the leaderboard and game views are trusted from one replica. Update calls such as moves and sign-in go through consensus.
 - **The leaderboard scans all teams** on each call. That is fine for thousands of teams; at larger scale it needs a sorted index.
 - **World ID is hooks only.** Verification records and a per-mode policy exist, but every mode is set to off.
-- **Not deployed to ICP mainnet yet.** It has run on a local replica (`deploy-local.sh` and the bot smoke test), but preview and production have never been deployed, so the first `deploy-ic.sh preview` is its first mainnet run.

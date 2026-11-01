@@ -28,7 +28,12 @@ use std::time::Duration;
 use ployball_engine::Move;
 use types::*;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Release version, e.g. `2.1.0` or `2.1.0-pr.52+sha.abc1234`. CI sets
+/// `PLOYBALL_VERSION` at build time; local builds fall back to the crate version.
+pub const VERSION: &str = match option_env!("PLOYBALL_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 const TICK_SECS: u64 = 5;
 /// Refresh the entropy pool every 12 ticks (one minute).
 const ENTROPY_EVERY: u64 = 12;
