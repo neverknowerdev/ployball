@@ -186,7 +186,11 @@ export default function GamePage() {
                 setSubmission(GameSubmissionState.WAITING_FOR_OPPONENT);
                 if (g.my_pending) setPlanned(g.my_pending);
             } else if (g.status !== GameStatus.Active) {
+                // A surrender or timeout claim ends the game without playing
+                // the planned moves.
                 setSubmission(GameSubmissionState.IDLE);
+                setPlanned([]);
+                setSelected(null);
             } else {
                 // Nothing of ours is committed for this turn, e.g. the session
                 // was lost while waiting: don't leave the waiting popup up.
@@ -265,7 +269,7 @@ export default function GamePage() {
         if (!game) return null;
         if (animBoard) return animBoard;
         if (!latest && history[currentHistoryIndex]) return history[currentHistoryIndex].board;
-        return mySide && planned.length ? previewBoard(game.board, mySide, planned) : game.board;
+        return mySide && planned.length && game.status === GameStatus.Active ? previewBoard(game.board, mySide, planned) : game.board;
     }, [game, animBoard, latest, history, currentHistoryIndex, mySide, planned]);
 
     const modes = selected && game && mySide ? modesFor(game.board, mySide, selected.id) : [];
