@@ -108,19 +108,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (async () => setSettings(await api().get_settings()))().catch((e) => setError(`Cannot reach the game server: ${errorText(e)}`));
   }, []);
 
+  // Bumped by every refresh and every accepted sign-in, so a slow refresh
+  // that started earlier never overwrites what came after it.
+  const sessionEpoch = useRef(0);
+
   const refresh = useCallback(async () => {
+    const epoch = ++sessionEpoch.current;
     setTeamLoading(true);
     try {
       const [who, byWallet] = await Promise.all([api().whoami(), address ? api().team_by_wallet(address) : null]);
+      if (epoch !== sessionEpoch.current) return;
       const mine = sessionForWallet(who, address);
       setSession(mine);
       setTeam(mine ? (mine.team ?? null) : byWallet ? (ok(byWallet) ?? null) : null);
       teamFor.current = address;
       setError(null);
     } catch (e) {
-      setError(errorText(e));
+      if (epoch === sessionEpoch.current) setError(errorText(e));
     } finally {
-      setTeamLoading(false);
+      if (epoch === sessionEpoch.current) setTeamLoading(false);
     }
   }, [address]);
 
@@ -129,9 +135,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const accept = useCallback((info: SessionInfo) => {
+    sessionEpoch.current += 1;
     announceSessionChange();
     setSession(info);
     setTeam(info.team ?? null);
+    setTeamLoading(false);
     return info;
   }, []);
 

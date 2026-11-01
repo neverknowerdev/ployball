@@ -8,9 +8,15 @@ import { MoveType, Side, type Board, type Move, type Pos } from '@/lib/backend';
 
 let ready: Promise<unknown> | null = null;
 
-/** Loads the WASM module once; call before any other function here. */
+/**
+ * Loads the WASM module once; call before any other function here. A failed
+ * load is forgotten, so the next call tries again.
+ */
 export function loadEngine(): Promise<unknown> {
-  ready ??= init();
+  ready ??= init().catch((e) => {
+    ready = null;
+    throw e;
+  });
   return ready;
 }
 
