@@ -209,7 +209,12 @@ export default function App() {
         }
         const request = lobby.incoming[0] ?? lobby.outgoing[0] ?? null;
         setGameRequest((current) => (current?.id === request?.id ? current : request));
-        if (request) setIsSearchOpponentModalOpen(false);
+        if (request) {
+          // The invite replaces the search, so stop searching for real too:
+          // otherwise a third player could still be matched with us.
+          setIsSearchOpponentModalOpen(false);
+          if (lobby.in_queue) await api().leave_queue().catch(() => {});
+        }
       } catch (e) {
         console.error('Lobby poll failed:', e);
       }

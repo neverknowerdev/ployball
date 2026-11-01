@@ -138,9 +138,12 @@ export default function GamePage() {
             const from = Math.max(previous, 0);
             const turns: TurnRecord[] = [];
             while (from + turns.length < g.turns_played) {
-                const page = await api().get_turns(gameId, from + turns.length + 1, 50);
+                // Stop at this snapshot's turn: a turn resolved since get_game
+                // is picked up by the next poll, together with its new version.
+                const remaining = g.turns_played - from - turns.length;
+                const page = await api().get_turns(gameId, from + turns.length + 1, Math.min(50, remaining));
                 if (page.length === 0) break;
-                turns.push(...page);
+                turns.push(...page.filter((t) => t.turn <= g.turns_played));
             }
             if (generation !== pollGeneration.current) return;
             version.current = g.version;
