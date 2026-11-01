@@ -102,21 +102,34 @@ export default function GamePage() {
     const pollRunning = useRef<Promise<void> | null>(null);
     const pollAgain = useRef(false);
 
+    const animQueue = useRef<TurnRecord[]>([]);
+
+    // Plays resolved turns one after another. Turns that arrive while one is
+    // playing are queued behind it, so two playbacks never write to the board
+    // at once. A game or session change clears the queue and cuts the current
+    // turn short.
     const animate = useCallback(async (turns: TurnRecord[]) => {
+        animQueue.current.push(...turns);
+        if (animating.current) return;
         animating.current = true;
-        for (const t of turns) {
-            for (const f of t.frames) {
-                setAnimBoard(f.board);
-                if (f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2) {
-                    toast.success(`🎉 Goal!`);
-                    await new Promise((r) => setTimeout(r, 1200));
-                } else {
-                    await new Promise((r) => setTimeout(r, FRAME_MS));
+        try {
+            for (let t = animQueue.current.shift(); t; t = animQueue.current.shift()) {
+                const generation = pollGeneration.current;
+                for (const f of t.frames) {
+                    if (generation !== pollGeneration.current) break;
+                    setAnimBoard(f.board);
+                    if (f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2) {
+                        toast.success(`🎉 Goal!`);
+                        await new Promise((r) => setTimeout(r, 1200));
+                    } else {
+                        await new Promise((r) => setTimeout(r, FRAME_MS));
+                    }
                 }
             }
+        } finally {
+            setAnimBoard(null);
+            animating.current = false;
         }
-        setAnimBoard(null);
-        animating.current = false;
     }, []);
 
     // Polls the canister; replaces v1's Ably game channel.
@@ -213,6 +226,7 @@ export default function GamePage() {
 
     useEffect(() => {
         pollGeneration.current += 1;
+        animQueue.current = [];
         version.current = -1n;
         turnsSeen.current = -1;
         wasActive.current = null;
