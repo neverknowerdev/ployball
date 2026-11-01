@@ -36,6 +36,7 @@ environments:
     canisters: [backend, frontend]
 
   # A canister pair on ICP mainnet that signs in with chain testnets only.
+  # Housekeeping (storage cleanup) runs weekly here, daily on production.
   - name: preview
     network: ic
     canisters: [backend, frontend]
@@ -46,6 +47,7 @@ environments:
             record { chain_id = 84532 : nat64; name = "Base Sepolia"; testnet = true; enabled = true };
             record { chain_id = 46630 : nat64; name = "Robinhood Chain Testnet"; testnet = true; enabled = true };
           };
+          housekeeping_interval_secs = opt (604800 : nat64);
         } })
     settings:
       backend:
@@ -62,6 +64,7 @@ environments:
             record { chain_id = 8453 : nat64; name = "Base"; testnet = false; enabled = true };
             record { chain_id = 4663 : nat64; name = "Robinhood Chain"; testnet = false; enabled = true };
           };
+          housekeeping_interval_secs = opt (86400 : nat64);
         } })
     settings:
       backend:
