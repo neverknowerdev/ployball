@@ -10,12 +10,12 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-/** PBKDF2-HMAC-SHA256(password, "tactiball:" + email, 210 000 rounds), 32 bytes. */
+/** PBKDF2-HMAC-SHA256(password, "ployball:" + email, 210 000 rounds), 32 bytes. */
 export async function passwordKey(email: string, password: string): Promise<Uint8Array> {
   const enc = new TextEncoder();
   const base = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(`tactiball:${normalizeEmail(email)}`), iterations: ROUNDS },
+    { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(`ployball:${normalizeEmail(email)}`), iterations: ROUNDS },
     base,
     256,
   );

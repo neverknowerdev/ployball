@@ -23,7 +23,7 @@ jobs:
       - name: Engine and canister tests
         run: cargo test --locked
       - name: Canister builds for wasm32
-        run: cargo build --locked --release --target wasm32-unknown-unknown -p tactiball_backend
+        run: cargo build --locked --release --target wasm32-unknown-unknown -p ployball_backend
 
   frontend:
     name: Frontend build

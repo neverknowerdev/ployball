@@ -5,10 +5,10 @@ use crate::types::*;
 use crate::{auth, email, eth, games, ledger, lobby, state, teams};
 use candid::Principal;
 use k256::ecdsa::SigningKey;
-use tactiball_engine::{Move, MoveType, Pos, Side};
+use ployball_engine::{Move, MoveType, Pos, Side};
 
 const T0: u64 = 1_791_633_365 * SECOND;
-const DOMAIN: &str = "tactiball.app";
+const DOMAIN: &str = "ployball.fun";
 
 /// What the `commit_moves` endpoint does: commit, and after the second commit
 /// resolve the turn with "fresh" randomness (fixed bytes here).
@@ -75,7 +75,7 @@ fn sign_in_message_is_siwe_and_binds_the_session() {
         auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.to_uppercase().replace("0X", "0x"), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::Login)
     })
     .unwrap();
-    assert!(msg.message.starts_with("tactiball.app wants you to sign in with your Ethereum account:\n0x"));
+    assert!(msg.message.starts_with("ployball.fun wants you to sign in with your Ethereum account:\n0x"));
     assert!(msg.message.contains(&eth::to_checksum(&a.address)));
     assert!(msg.message.contains("Chain ID: 8453\n"));
     assert!(msg.message.contains(&format!("- icp:session:{}", a.session.to_text())));
@@ -117,11 +117,11 @@ fn allowed_domains_are_enforced() {
     let a = Wallet::new(7);
     state::with_mut(|s| {
         let mut v = s.settings();
-        v.allowed_domains = vec!["tactiball.app".into()];
+        v.allowed_domains = vec!["ployball.fun".into()];
         s.settings.set(state::Stored(v));
     });
     let r = |d: &str| state::with_mut(|s| auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.clone(), chain_id: 8453, domain: d.into() }, AuthPurpose::Login));
-    assert!(r("tactiball.app").is_ok());
+    assert!(r("ployball.fun").is_ok());
     assert!(r("evil.example").is_err());
 }
 
@@ -512,7 +512,7 @@ fn candid_interface_is_up_to_date() {
         std::fs::write(path, &did).unwrap();
     }
     let on_disk = std::fs::read_to_string(path).unwrap_or_default();
-    assert_eq!(on_disk.trim(), did.trim(), "backend.did is stale: run `UPDATE_CANDID=1 cargo test -p tactiball_backend candid`");
+    assert_eq!(on_disk.trim(), did.trim(), "backend.did is stale: run `UPDATE_CANDID=1 cargo test -p ployball_backend candid`");
 }
 
 #[test]

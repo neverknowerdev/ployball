@@ -299,7 +299,7 @@ export default function App() {
       {/* Logo - centered on page */}
       <div className="w-full flex justify-center items-center">
         <div className="flex flex-col items-center w-[200px]">
-          <img src="/logo2.png" alt="TactiBall Logo" className="h-42 w-full" />
+          <img src="/logo2.png" alt="PloyBall Logo" className="h-42 w-full" />
         </div>
       </div>
 
@@ -345,7 +345,7 @@ export default function App() {
         {/* Sign-in chains: the canister accepts wallets on Base and Robinhood Chain */}
         {wrongChain && (
           <div className="w-full max-w-md mb-4 bg-blue-50 text-blue-900 rounded-lg border border-blue-200 p-3 text-sm">
-            Your wallet is on {chainName(chainId)}. TactiBall signs you in on {signInChains.map(chainName).join(' or ')}; we&apos;ll ask your wallet to switch when you sign in.
+            Your wallet is on {chainName(chainId)}. PloyBall signs you in on {signInChains.map(chainName).join(' or ')}; we&apos;ll ask your wallet to switch when you sign in.
           </div>
         )}
 

@@ -1,4 +1,4 @@
-# TactiBall
+# PloyBall
 
 A turn-based football strategy game. All game logic runs in one Rust canister on the Internet Computer, and the web app is served from an ICP asset canister. Players sign in with email and password or with a wallet on Base or Robinhood Chain.
 

@@ -12,7 +12,7 @@ import { createActor, type Backend } from '@/lib/bindings/backend';
 
 export * from '@/lib/bindings/backend';
 
-const SESSION_KEY = 'tactiball.sessionKey';
+const SESSION_KEY = 'ployball.sessionKey';
 
 type Env = { 'PUBLIC_CANISTER_ID:backend'?: string };
 

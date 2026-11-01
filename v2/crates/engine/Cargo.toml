@@ -1,6 +1,6 @@
 [package]
-name = "tactiball_engine"
-description = "TactiBall game engine and ELO rating: pure Rust, no IC dependencies"
+name = "ployball_engine"
+description = "PloyBall game engine and ELO rating: pure Rust, no IC dependencies"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

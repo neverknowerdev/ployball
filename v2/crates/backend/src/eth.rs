@@ -103,8 +103,8 @@ mod tests {
     fn recovers_a_viem_personal_sign_signature() {
         // Produced by viem `privateKeyToAccount("0x07…07").signMessage({ message })`.
         let address = "0x4a62316623ad457F02cDC5D997deD67a383EC569";
-        let message = format!("tactiball.app wants you to sign in with your Ethereum account:\n{address}\n\nhello");
-        let sig = "0x8c354272a10175cf7d7be6a1d0e5248017ceac994cb5e9e6890e62c5e7ccd5d521e4c80edc82108c0bb1361098cf49e97a42bbb7d8d8a6d692db2bae82b304571b";
+        let message = format!("ployball.fun wants you to sign in with your Ethereum account:\n{address}\n\nhello");
+        let sig = "0xc45bb53ebd9d96c0264577f8b9490678777d462a1df33e37e5399f6d36be96fc41370978fabe9e6a6be43a53e60f79ec9db9a4d4a240a1ba633f69728bf2c0b21b";
         assert_eq!(recover_personal_sign(&message, sig).unwrap(), address.to_ascii_lowercase());
         assert!(recover_personal_sign("other", sig).unwrap() != address.to_ascii_lowercase());
     }

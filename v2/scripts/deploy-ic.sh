@@ -10,7 +10,7 @@
 # each by default); later runs upgrade them and keep all state.
 #
 # Headless use (a cloud session or CI): set ICP_DEPLOYER_PEM to the deploy
-# identity's PEM and it is imported as `tactiball-ci` and used.
+# identity's PEM and it is imported as `ployball-ci` and used.
 # Mainnet canister ids are public and live in .icp/data/mappings/<env>.ids.json,
 # which is committed, so a fresh checkout upgrades the same canisters instead of
 # creating new ones.
@@ -34,10 +34,10 @@ done
 require_tools
 
 if [[ -n "${ICP_DEPLOYER_PEM:-}" ]]; then
-  if ! icp identity list 2>/dev/null | grep -qw tactiball-ci; then
-    icp identity import tactiball-ci --from-pem <(printf '%s\n' "$ICP_DEPLOYER_PEM") --storage plaintext >/dev/null
+  if ! icp identity list 2>/dev/null | grep -qw ployball-ci; then
+    icp identity import ployball-ci --from-pem <(printf '%s\n' "$ICP_DEPLOYER_PEM") --storage plaintext >/dev/null
   fi
-  icp identity default tactiball-ci >/dev/null
+  icp identity default ployball-ci >/dev/null
 fi
 
 echo "Identity:  $(icp identity default) ($(icp identity principal))"

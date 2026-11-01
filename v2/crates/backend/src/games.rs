@@ -6,7 +6,7 @@ use crate::state::{Stored, Store};
 use crate::types::*;
 use candid::Principal;
 use sha2::{Digest, Sha256};
-use tactiball_engine::{new_game_board, rating, resolve_turn, validate_moves, Move, Side};
+use ployball_engine::{new_game_board, rating, resolve_turn, validate_moves, Move, Side};
 
 fn game_team(s: &Store, team_id: TeamId) -> GameTeam {
     let t = s.team(team_id).expect("team exists");

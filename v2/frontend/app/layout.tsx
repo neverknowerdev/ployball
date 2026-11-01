@@ -13,7 +13,7 @@ export const viewport: Viewport = {
 export async function generateMetadata(): Promise<Metadata> {
   const URL = process.env.NEXT_PUBLIC_URL;
   return {
-    title: process.env.NEXT_PUBLIC_ONCHAINKIT_PROJECT_NAME || "TactiBall",
+    title: process.env.NEXT_PUBLIC_ONCHAINKIT_PROJECT_NAME || "PloyBall",
     description:
       process.env.NEXT_PUBLIC_APP_DESCRIPTION || "Tactical football, played on the Internet Computer",
     icons: "/icon.png",

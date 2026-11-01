@@ -212,7 +212,7 @@ export function AuthModal({ isOpen, initialMode = "login", onClose, onDone }: Au
 
     const input = "w-full px-3 py-2 border border-gray-300 rounded-lg text-black focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent";
     const spinner = <span className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></span>;
-    const title = linking ? "Add email login" : step === "wallet" ? "Crypto wallet" : signUp ? "Create an account" : "Sign in to TactiBall";
+    const title = linking ? "Add email login" : step === "wallet" ? "Crypto wallet" : signUp ? "Create an account" : "Sign in to PloyBall";
     const canGoBack = step === "wallet";
 
     return (

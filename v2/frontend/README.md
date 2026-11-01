@@ -1,4 +1,4 @@
-# TactiBall v2 frontend
+# PloyBall v2 frontend
 
 The v1 Next.js app, exported as static files (`out/`) and served by the ICP
 asset canister. It has no server of its own:

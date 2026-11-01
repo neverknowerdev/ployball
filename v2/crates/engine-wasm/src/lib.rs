@@ -1,4 +1,4 @@
-//! The TactiBall engine for the browser.
+//! The PloyBall engine for the browser.
 //!
 //! Values cross the boundary as plain JS objects with the same shape as the
 //! canister's Candid types in the generated TS bindings: `Board`, `Move` and
@@ -6,7 +6,7 @@
 //! `"Team1"` or `"Run"`. A missing `ball_owner` is `undefined`.
 
 use serde::Serialize;
-use tactiball_engine::{self as engine, Board, Move, MoveType, Pos, Side};
+use ployball_engine::{self as engine, Board, Move, MoveType, Pos, Side};
 use wasm_bindgen::prelude::*;
 
 fn from_js<T: serde::de::DeserializeOwned>(v: JsValue, what: &str) -> Result<T, JsError> {

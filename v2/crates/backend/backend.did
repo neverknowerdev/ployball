@@ -26,7 +26,7 @@ type CommitResult = record {
 };
 type EmailCredentials = record {
   email : text;
-  // PBKDF2-HMAC-SHA256(password, "tactiball:" + lower-cased email,
+  // PBKDF2-HMAC-SHA256(password, "ployball:" + lower-cased email,
   // 210 000 rounds, 32 bytes), computed in the browser.
   password_key : blob;
 };

@@ -21,7 +21,7 @@ use crate::types::*;
 use candid::Principal;
 use sha2::{Digest, Sha256};
 
-pub const STATEMENT: &str = "Sign in to TactiBall. This starts a game session and does not send a transaction or cost gas.";
+pub const STATEMENT: &str = "Sign in to PloyBall. This starts a game session and does not send a transaction or cost gas.";
 
 /// Identity key for an EOA: chain-agnostic, since one key controls the same
 /// address on every EVM chain.
@@ -154,7 +154,7 @@ pub fn prepare(s: &mut Store, caller: Principal, now: Timestamp, req: PrepareSig
     let nonce = make_nonce(s, &caller, now);
     let statement = match purpose {
         AuthPurpose::Login => STATEMENT.to_string(),
-        AuthPurpose::LinkWallet => format!("Link this wallet to your TactiBall account. Signed in on {}.", chain.name),
+        AuthPurpose::LinkWallet => format!("Link this wallet to your PloyBall account. Signed in on {}.", chain.name),
     };
     let message = build_message(&domain, &eth::to_checksum(&address), &statement, req.chain_id, &nonce, now, expires_at, &caller, session_expires_at);
 
@@ -258,7 +258,7 @@ pub fn link_wallet(s: &mut Store, caller: Principal, now: Timestamp, signature: 
     let identity = evm_identity(&pending.address);
     match s.identities.get(&identity) {
         Some(owner) if owner == user.id => return Ok(user),
-        Some(_) => return Err("this wallet already belongs to another TactiBall account".into()),
+        Some(_) => return Err("this wallet already belongs to another PloyBall account".into()),
         None => {}
     }
     s.identities.insert(identity.clone(), user.id);

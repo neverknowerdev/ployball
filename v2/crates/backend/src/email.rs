@@ -1,7 +1,7 @@
 //! Email + password accounts, alongside wallet sign-in.
 //!
 //! The browser never sends the password itself. It sends a 32-byte
-//! `password_key` = PBKDF2-HMAC-SHA256(password, "tactiball:" + email,
+//! `password_key` = PBKDF2-HMAC-SHA256(password, "ployball:" + email,
 //! 210 000 rounds), so replicas and node providers that see the call never see
 //! a password the player may reuse elsewhere. The canister then stores only
 //! PBKDF2-HMAC-SHA256(password_key, random salt, `ITERATIONS`).
@@ -66,7 +66,7 @@ fn new_salt(s: &mut Store, caller: &Principal, now: Timestamp) -> Vec<u8> {
         (m.nonce_counter, m.entropy.clone())
     });
     let mut h = Sha256::new();
-    h.update(b"tactiball-email-salt");
+    h.update(b"ployball-email-salt");
     h.update(&entropy);
     h.update(counter.to_be_bytes());
     h.update(now.to_be_bytes());
@@ -146,7 +146,7 @@ pub fn link(s: &mut Store, caller: Principal, now: Timestamp, creds: EmailCreden
     let email = check(&caller, &creds)?;
     let identity = email_identity(&email);
     if let Some(owner) = s.identities.get(&identity) {
-        return Err(if owner == user.id { "this email is already on your account" } else { "this email belongs to another TactiBall account" }.into());
+        return Err(if owner == user.id { "this email is already on your account" } else { "this email belongs to another PloyBall account" }.into());
     }
     if user.identities.iter().any(|i| i.starts_with("email:")) {
         return Err("your account already has an email login".into());

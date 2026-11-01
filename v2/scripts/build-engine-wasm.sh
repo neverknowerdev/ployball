@@ -10,7 +10,7 @@ command -v wasm-bindgen >/dev/null || { echo "wasm-bindgen CLI missing: cargo in
 HAVE=$(wasm-bindgen --version | awk '{print $2}')
 [[ "$HAVE" == "$WANT" ]] || { echo "wasm-bindgen CLI is $HAVE, the crate needs $WANT: cargo install wasm-bindgen-cli --version $WANT --locked --force" >&2; exit 1; }
 
-cargo build -p tactiball_engine_wasm --target wasm32-unknown-unknown --release --locked
-wasm-bindgen target/wasm32-unknown-unknown/release/tactiball_engine_wasm.wasm \
+cargo build -p ployball_engine_wasm --target wasm32-unknown-unknown --release --locked
+wasm-bindgen target/wasm32-unknown-unknown/release/ployball_engine_wasm.wasm \
   --target web --out-dir frontend/lib/engine/pkg --out-name engine
 echo "Engine WASM: $(du -h frontend/lib/engine/pkg/engine_bg.wasm | cut -f1)"

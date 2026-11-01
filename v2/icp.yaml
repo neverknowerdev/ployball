@@ -1,4 +1,4 @@
-# TactiBall v2 on the Internet Computer.
+# PloyBall v2 on the Internet Computer.
 # Docs: https://cli.internetcomputer.org  (install: npm i -g @icp-sdk/icp-cli @icp-sdk/ic-wasm)
 #
 #   icp network start -d && icp deploy          # local
@@ -10,7 +10,7 @@ canisters:
     recipe:
       type: "@dfinity/rust@v3.4.0"
       configuration:
-        package: tactiball_backend
+        package: ployball_backend
         candid: crates/backend/backend.did
         shrink: true
         locked: true
