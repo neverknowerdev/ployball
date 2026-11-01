@@ -34,7 +34,7 @@ fn request_view(s: &Store, r: &GameRequest) -> Option<GameRequestView> {
     })
 }
 
-fn close_request(s: &mut Store, now: Timestamp, id: RequestId, reason: &str) {
+pub fn close_request(s: &mut Store, now: Timestamp, id: RequestId, reason: &str) {
     if let Some(r) = s.request(id) {
         s.requests.remove(&id);
         if let Some(mut from) = s.team(r.from_team) {
@@ -155,7 +155,7 @@ pub fn leave_queue(s: &mut Store, caller: Principal, now: Timestamp) -> Res<()> 
 pub fn lobby(s: &Store, caller: Principal, now: Timestamp) -> Res<Lobby> {
     let user = require_user(s, &caller, now)?;
     let Some(team) = user.team_id.and_then(|t| s.team(t)) else {
-        return Ok(Lobby { incoming: vec![], outgoing: vec![], in_queue: false, active_game: None });
+        return Ok(Lobby { incoming: vec![], outgoing: vec![], in_queue: false, active_game: None, challenge: None });
     };
     let mut incoming = vec![];
     let mut outgoing = vec![];
@@ -166,7 +166,7 @@ pub fn lobby(s: &Store, caller: Principal, now: Timestamp) -> Res<Lobby> {
             outgoing.extend(request_view(s, &r));
         }
     }
-    Ok(Lobby { incoming, outgoing, in_queue: s.queue.contains_key(&team.id), active_game: team.active_game })
+    Ok(Lobby { incoming, outgoing, in_queue: s.queue.contains_key(&team.id), active_game: team.active_game, challenge: crate::challenges::of_team(s, team.id, now) })
 }
 
 /// Timer job: drops expired invites and stale queue entries.
@@ -175,6 +175,7 @@ pub fn expire(s: &mut Store, now: Timestamp) {
     for id in expired {
         close_request(s, now, id, "expired");
     }
+    crate::challenges::expire(s, now);
     let ttl = s.settings().request_ttl_secs * SECOND;
     let stale: Vec<TeamId> = s.queue.iter().filter(|e| e.value() + ttl <= now).map(|e| *e.key()).collect();
     for t in stale {

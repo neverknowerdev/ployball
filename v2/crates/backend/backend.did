@@ -19,6 +19,7 @@ type ChainSyncOverview = record {
   failed : nat64;
   synced : nat64;
 };
+<<<<<<< HEAD
 // A contested ball: both teams have a player on the ball's cell. The result
 // is recorded so a turn can be replayed under any later rules.
 type Clash = record {
@@ -27,6 +28,23 @@ type Clash = record {
   step : nat8;
   winner : Side;
   team1_player : nat8;
+=======
+type ChallengeOpts = record {
+  min_elo : opt nat64;
+  // Listed in `open_challenges`; private ones are reachable only by code.
+  public : bool;
+};
+type ChallengeStatus = variant { Open; Accepted; Cancelled; Expired };
+type ChallengeView = record {
+  status : ChallengeStatus;
+  code : text;
+  host : TeamView;
+  min_elo : opt nat64;
+  public : bool;
+  created_at : nat64;
+  game_id : opt nat64;
+  expires_at : nat64;
+>>>>>>> 595f78b (Add shareable challenge links (open challenge rooms))
 };
 type CommitResult = record {
   // True when this commit completed the turn and it was resolved.
@@ -166,6 +184,8 @@ type Health = record {
 type InitArgs = record { settings : opt SettingsUpdate };
 type Lobby = record {
   incoming : vec GameRequestView;
+  // The caller's team's open share-link challenge, if any.
+  challenge : opt ChallengeView;
   in_queue : bool;
   active_game : opt nat64;
   outgoing : vec GameRequestView;
@@ -188,17 +208,18 @@ type PrepareSignIn = record {
 };
 type Result = variant { Ok : nat64; Err : text };
 type Result_1 = variant { Ok : Settings; Err : text };
-type Result_10 = variant { Ok : opt nat64; Err : text };
-type Result_11 = variant { Ok : Lobby; Err : text };
-type Result_12 = variant { Ok : opt TeamView; Err : text };
+type Result_10 = variant { Ok : TeamView; Err : text };
+type Result_11 = variant { Ok : opt nat64; Err : text };
+type Result_12 = variant { Ok : Lobby; Err : text };
+type Result_13 = variant { Ok : opt TeamView; Err : text };
 type Result_2 = variant { Ok; Err : text };
 type Result_3 = variant { Ok : SessionInfo; Err : text };
 type Result_4 = variant { Ok : User; Err : text };
 type Result_5 = variant { Ok : SignInMessage; Err : text };
 type Result_6 = variant { Ok : GameView; Err : text };
 type Result_7 = variant { Ok : CommitResult; Err : text };
-type Result_8 = variant { Ok : GameRequestView; Err : text };
-type Result_9 = variant { Ok : TeamView; Err : text };
+type Result_8 = variant { Ok : ChallengeView; Err : text };
+type Result_9 = variant { Ok : GameRequestView; Err : text };
 type SessionInfo = record {
   team : opt TeamView;
   user : User;
@@ -312,6 +333,7 @@ type Verification = record {
 type VerificationKind = variant { WorldId };
 type VerificationLevel = variant { Orb; Device };
 service : (opt InitArgs) -> {
+  accept_challenge : (text) -> (Result);
   accept_game_request : (nat64) -> (Result);
   admin_update_settings : (SettingsUpdate) -> (Result_1);
   auth_change_password : (blob, blob) -> (Result_2);
@@ -323,6 +345,7 @@ service : (opt InitArgs) -> {
   auth_login : (text) -> (Result_3);
   auth_prepare : (PrepareSignIn) -> (Result_5);
   auth_prepare_link : (PrepareSignIn) -> (Result_5);
+  cancel_challenge : (text) -> (Result_2);
   cancel_game_request : (nat64) -> (Result_2);
   // Ends the game 3:0 for the caller when they moved in time and the
   // opponent missed the turn deadline. Optional; see `games::claim_timeout_win`.
@@ -330,9 +353,13 @@ service : (opt InitArgs) -> {
   // The second commit of a turn fetches fresh `raw_rand` bytes and resolves
   // the turn with them, so the rolls don't exist until both moves are locked.
   commit_moves : (nat64, nat32, vec Move) -> (Result_7);
-  create_game_request : (nat64) -> (Result_8);
-  create_team : (text, nat16) -> (Result_9);
+  // Creates a share-link challenge. The code comes from `raw_rand`, so it
+  // can't be guessed from other codes or from timing.
+  create_challenge : (ChallengeOpts) -> (Result_8);
+  create_game_request : (nat64) -> (Result_9);
+  create_team : (text, nat16) -> (Result_10);
   game_sync_status : (nat64) -> (vec SyncEntry) query;
+  get_challenge : (text) -> (opt ChallengeView) query;
   get_events : (nat64, nat32) -> (vec Event) query;
   get_game : (nat64) -> (opt GameView) query;
   get_settings : () -> (Settings) query;
@@ -340,12 +367,13 @@ service : (opt InitArgs) -> {
   get_turns : (nat64, nat32, nat32) -> (vec TurnView) query;
   global_stats : () -> (GlobalStats) query;
   health : () -> (Health) query;
-  join_queue : () -> (Result_10);
+  join_queue : () -> (Result_11);
   leaderboard : (nat64, nat64) -> (vec TeamView) query;
   leave_queue : () -> (Result_2);
-  lobby : () -> (Result_11) query;
+  lobby : () -> (Result_12) query;
+  open_challenges : (nat64) -> (vec ChallengeView) query;
   recent_games : (nat32) -> (vec GameSummary) query;
-  rename_team : (text) -> (Result_9);
+  rename_team : (text) -> (Result_10);
   search_teams : (text, nat64) -> (vec TeamView) query;
   set_home_chain : (nat64) -> (Result_4);
   set_session_length : (opt nat64) -> (Result_4);
@@ -354,7 +382,7 @@ service : (opt InitArgs) -> {
   sync_overview : () -> (vec ChainSyncOverview) query;
   // The team of whoever signed in with this wallet, so the app can show it
   // before the player signs a message. `Err` if the address is malformed.
-  team_by_wallet : (text) -> (Result_12) query;
+  team_by_wallet : (text) -> (Result_13) query;
   team_games : (nat64, nat32) -> (vec GameSummary) query;
   whoami : () -> (opt SessionInfo) query;
 }

@@ -2,7 +2,7 @@
 //! Each test runs on its own thread, so each gets a fresh stable memory.
 
 use crate::types::*;
-use crate::{auth, email, eth, games, ledger, lobby, state, teams};
+use crate::{auth, challenges, email, eth, games, ledger, lobby, state, teams};
 use candid::Principal;
 use k256::ecdsa::SigningKey;
 use ployball_engine::{Move, MoveType, Pos, Side};
@@ -661,4 +661,96 @@ fn rename_team_rules() {
     assert!(rename(&c, "Fresh Name").unwrap_err().contains("don't have a team"));
     let stranger = Principal::self_authenticating([99]);
     assert!(state::with_mut(|s| teams::rename_team(s, stranger, T0, "Fresh Name".into())).is_err());
+}
+
+fn rnd(seed: u8) -> Vec<u8> {
+    (0..32u8).map(|i| i.wrapping_mul(7).wrapping_add(seed)).collect()
+}
+
+fn opts(min_elo: Option<u64>, public: bool) -> ChallengeOpts {
+    ChallengeOpts { min_elo, public }
+}
+
+#[test]
+fn challenge_create_get_accept() {
+    let (a, b, ta, tb) = setup_two_teams();
+    let c = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, false), &rnd(1))).unwrap();
+    assert_eq!(c.code.len(), 10);
+    assert_eq!((c.host.id, c.status, c.game_id), (ta, ChallengeStatus::Open, None));
+    let got = state::with(|s| challenges::get(s, &c.code.to_uppercase(), T0)).unwrap();
+    assert_eq!(got.code, c.code);
+    // Private: not listed, but in the host's lobby.
+    assert!(state::with(|s| challenges::open_public(s, T0, 10)).is_empty());
+    assert_eq!(state::with(|s| lobby::lobby(s, a.session, T0)).unwrap().challenge.map(|c| c.code), Some(c.code.clone()));
+
+    let game_id = state::with_mut(|s| challenges::accept(s, b.session, T0 + 5 * SECOND, &c.code)).unwrap();
+    let after = state::with(|s| challenges::get(s, &c.code, T0 + 6 * SECOND)).unwrap();
+    assert_eq!((after.status, after.game_id), (ChallengeStatus::Accepted, Some(game_id)));
+    let g = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!((g.team1.team_id, g.team2.team_id), (ta, tb));
+    assert!(state::with(|s| lobby::lobby(s, a.session, T0 + 6 * SECOND)).unwrap().challenge.is_none());
+    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c.code)).is_err());
+}
+
+#[test]
+fn challenge_public_list_replace_and_cancel() {
+    let (a, b, _, _) = setup_two_teams();
+    let c1 = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(1))).unwrap();
+    assert_eq!(state::with(|s| challenges::open_public(s, T0, 10)).len(), 1);
+    // One open challenge per team: creating another replaces the first.
+    let c2 = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(2))).unwrap();
+    assert_eq!(state::with(|s| challenges::get(s, &c1.code, T0)).unwrap().status, ChallengeStatus::Cancelled);
+    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c1.code)).is_err());
+    assert_eq!(state::with(|s| challenges::open_public(s, T0, 10)).len(), 1);
+    // Only the host cancels.
+    assert!(state::with_mut(|s| challenges::cancel(s, b.session, T0, &c2.code)).is_err());
+    state::with_mut(|s| challenges::cancel(s, a.session, T0, &c2.code)).unwrap();
+    assert_eq!(state::with(|s| challenges::get(s, &c2.code, T0)).unwrap().status, ChallengeStatus::Cancelled);
+    assert!(state::with(|s| challenges::open_public(s, T0, 10)).is_empty());
+    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c2.code)).unwrap_err().contains("cancelled"));
+}
+
+#[test]
+fn challenge_min_elo_and_self_accept() {
+    let (a, b, _, tb) = setup_two_teams();
+    let c = state::with_mut(|s| challenges::create(s, a.session, T0, opts(Some(10_500), false), &rnd(3))).unwrap();
+    assert!(state::with_mut(|s| challenges::accept(s, a.session, T0, &c.code)).unwrap_err().contains("own challenge"));
+    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c.code)).unwrap_err().contains("ELO"));
+    state::with_mut(|s| {
+        let mut t = s.team(tb).unwrap();
+        t.elo = 10_500;
+        s.put_team(t);
+    });
+    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c.code)).is_ok());
+}
+
+#[test]
+fn challenge_expires_and_unknown_codes_are_not_found() {
+    let (a, b, _, _) = setup_two_teams();
+    let c = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(4))).unwrap();
+    for bad in ["", "aaaaaaaaaa", "short", "has spaces!", &"z".repeat(500)] {
+        assert!(state::with(|s| challenges::get(s, bad, T0)).is_none(), "{bad}");
+        assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, bad)).is_err());
+    }
+    let late = T0 + (DAY_SECS + 1) * SECOND;
+    assert_eq!(state::with(|s| challenges::get(s, &c.code, late)).unwrap().status, ChallengeStatus::Expired);
+    assert!(state::with(|s| challenges::open_public(s, late, 10)).is_empty());
+    assert!(state::with_mut(|s| challenges::accept(s, b.session, late, &c.code)).unwrap_err().contains("expired"));
+    state::with_mut(|s| lobby::expire(s, late));
+    assert_eq!(state::with(|s| challenges::get(s, &c.code, late)).unwrap().status, ChallengeStatus::Expired);
+    assert!(state::with(|s| s.challenge_by_team.is_empty()));
+    // Records are purged a day after expiry.
+    state::with_mut(|s| lobby::expire(s, late + DAY_SECS * SECOND));
+    assert!(state::with(|s| challenges::get(s, &c.code, late)).is_none());
+}
+
+#[test]
+fn challenge_is_cancelled_when_host_plays_another_game() {
+    let (a, b, _, _) = setup_two_teams();
+    let c = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(5))).unwrap();
+    state::with_mut(|s| lobby::join_queue(s, a.session, T0)).unwrap();
+    state::with_mut(|s| lobby::join_queue(s, b.session, T0)).unwrap().unwrap();
+    assert_eq!(state::with(|s| challenges::get(s, &c.code, T0)).unwrap().status, ChallengeStatus::Cancelled);
+    // And a team in a game can't open one.
+    assert!(state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(6))).is_err());
 }

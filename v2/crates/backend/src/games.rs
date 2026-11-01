@@ -51,6 +51,7 @@ pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, m
         team.active_game = Some(id);
         s.put_team(team);
         s.queue.remove(&t);
+        crate::challenges::cancel_for_team(s, t);
         s.team_games.insert((t, id), ());
     }
     s.active_games.insert(id, ());

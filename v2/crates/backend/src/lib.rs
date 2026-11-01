@@ -7,6 +7,7 @@
 //! natively.
 
 pub mod auth;
+pub mod challenges;
 pub mod email;
 pub mod eth;
 pub mod games;
@@ -302,6 +303,36 @@ fn join_queue() -> Res<Option<GameId>> {
 #[update]
 fn leave_queue() -> Res<()> {
     state::with_mut(|s| lobby::leave_queue(s, msg_caller(), time()))
+}
+
+// ---------------------------------------------------------------- challenges
+
+/// Creates a share-link challenge. The code comes from `raw_rand`, so it
+/// can't be guessed from other codes or from timing.
+#[update]
+async fn create_challenge(opts: ChallengeOpts) -> Res<ChallengeView> {
+    let bytes = raw_rand().await.ok_or("could not get randomness, try again")?;
+    state::with_mut(|s| challenges::create(s, msg_caller(), time(), opts, &bytes))
+}
+
+#[query]
+fn get_challenge(code: String) -> Option<ChallengeView> {
+    state::with(|s| challenges::get(s, &code, time()))
+}
+
+#[query]
+fn open_challenges(limit: u64) -> Vec<ChallengeView> {
+    state::with(|s| challenges::open_public(s, time(), limit))
+}
+
+#[update]
+fn accept_challenge(code: String) -> Res<GameId> {
+    state::with_mut(|s| challenges::accept(s, msg_caller(), time(), &code))
+}
+
+#[update]
+fn cancel_challenge(code: String) -> Res<()> {
+    state::with_mut(|s| challenges::cancel(s, msg_caller(), time(), &code))
 }
 
 // ---------------------------------------------------------------- games

@@ -69,6 +69,8 @@ const TEAM_GAMES: MemoryId = MemoryId::new(16);
 const EMAILS: MemoryId = MemoryId::new(17);
 const PENDING_AUTHS: MemoryId = MemoryId::new(18);
 const STORED_TURNS: MemoryId = MemoryId::new(19);
+const CHALLENGES: MemoryId = MemoryId::new(20);
+const CHALLENGE_BY_TEAM: MemoryId = MemoryId::new(21);
 
 pub struct Store {
     pub settings: StableCell<Stored<Settings>, Mem>,
@@ -101,6 +103,10 @@ pub struct Store {
     pub team_games: StableBTreeMap<(u64, u64), (), Mem>,
     /// lower-cased email -> password hash and lockout state
     pub emails: StableBTreeMap<String, Stored<EmailCredential>, Mem>,
+    /// share-link challenge code -> challenge
+    pub challenges: StableBTreeMap<String, Stored<Challenge>, Mem>,
+    /// host team id -> code of its (at most one) open challenge
+    pub challenge_by_team: StableBTreeMap<u64, String, Mem>,
 }
 
 thread_local! {
@@ -134,6 +140,8 @@ impl Store {
             nullifiers: StableBTreeMap::init(mem(NULLIFIERS)),
             team_games: StableBTreeMap::init(mem(TEAM_GAMES)),
             emails: StableBTreeMap::init(mem(EMAILS)),
+            challenges: StableBTreeMap::init(mem(CHALLENGES)),
+            challenge_by_team: StableBTreeMap::init(mem(CHALLENGE_BY_TEAM)),
         }
     }
 
