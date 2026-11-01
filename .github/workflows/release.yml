@@ -1,0 +1,154 @@
+# Every merge to main that touches v2/ becomes a release:
+#
+#   1. release     tags vX.Y.Z and publishes a GitHub Release with generated notes.
+#                  The merged PR's `release:major` / `release:minor` label picks
+#                  the bump; otherwise the patch number goes up.
+#   2. preview     deploys that version to preview.ployball.fun automatically.
+#   3. production  waits for approval in the `production` environment, snapshots
+#                  both canisters, then upgrades play.ployball.fun.
+#
+# Only one production deployment waits at a time: when a newer version arrives,
+# it replaces the older pending one, since it already contains those changes.
+#
+# Setup (repo Settings -> Environments):
+#   preview     secret ICP_DEPLOYER_PEM_B64
+#   production  secret ICP_DEPLOYER_PEM_B64, and Required reviewers turned on.
+#               The deploy job refuses to run while no reviewer is required.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'v2/**'
+      - '.github/workflows/release.yml'
+      - '.github/actions/setup-v2/**'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Tag release
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-tag
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
+          if [[ -n "$existing" ]]; then
+            v="${existing#v}"
+            echo "HEAD is already $existing (re-run)."
+          else
+            labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              --jq '[.[0].labels[]?.name] | join(",")' 2>/dev/null || true)
+            v=$(v2/scripts/version.sh --labels "$labels")
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          echo "Version: v$v" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists."
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          fi
+
+  preview:
+    name: Deploy preview
+    needs: release
+    runs-on: ubuntu-latest
+    environment:
+      name: preview
+      url: https://preview.ployball.fun
+    concurrency:
+      group: preview-deploy
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - uses: ./.github/actions/setup-v2
+      - name: Deploy
+        env:
+          ICP_DEPLOYER_PEM_B64: ${{ secrets.ICP_DEPLOYER_PEM_B64 }}
+          PLOYBALL_VERSION: ${{ needs.release.outputs.version }}
+          NEXT_PUBLIC_APP_VERSION: ${{ needs.release.outputs.version }}
+        run: ./scripts/deploy-ic.sh preview --domain preview.ployball.fun --yes
+      - name: Check the live version
+        run: |
+          icp canister call backend health '()' -e preview --query | tee "$RUNNER_TEMP/health.txt"
+          grep -q "\"${{ needs.release.outputs.version }}\"" "$RUNNER_TEMP/health.txt"
+
+  production:
+    name: Deploy production
+    needs: [release, preview]
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://play.ployball.fun
+    concurrency:
+      # The newest version waiting for approval replaces an older waiting one.
+      group: production-deploy
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - name: Require an approval rule
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rules=$(gh api "repos/$GITHUB_REPOSITORY/environments/production" \
+            --jq '[.protection_rules[]?.type] | join(",")')
+          [[ ",$rules," == *",required_reviewers,"* ]] || {
+            echo "::error::The production environment has no required reviewers. Turn them on in Settings -> Environments -> production before deploying."
+            exit 1
+          }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - uses: ./.github/actions/setup-v2
+      - name: Import the deploy identity
+        env:
+          ICP_DEPLOYER_PEM_B64: ${{ secrets.ICP_DEPLOYER_PEM_B64 }}
+        run: |
+          printf '%s' "$ICP_DEPLOYER_PEM_B64" | tr -d ' \n\r' | base64 --decode > "$RUNNER_TEMP/deployer.pem"
+          icp identity import ployball-ci --from-pem "$RUNNER_TEMP/deployer.pem" --storage plaintext >/dev/null
+          icp identity default ployball-ci
+          rm "$RUNNER_TEMP/deployer.pem"
+      - name: Snapshot both canisters
+        run: ./scripts/snapshot-ic.sh production
+      - name: Deploy
+        env:
+          PLOYBALL_VERSION: ${{ needs.release.outputs.version }}
+          NEXT_PUBLIC_APP_VERSION: ${{ needs.release.outputs.version }}
+        run: ./scripts/deploy-ic.sh production --domain play.ployball.fun --yes
+      - name: Check the live version
+        run: |
+          icp canister call backend health '()' -e production --query | tee "$RUNNER_TEMP/health.txt"
+          grep -q "\"${{ needs.release.outputs.version }}\"" "$RUNNER_TEMP/health.txt"

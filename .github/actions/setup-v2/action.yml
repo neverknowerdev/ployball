@@ -1,0 +1,27 @@
+name: Set up v2 toolchain
+description: Rust + wasm32, the pinned wasm-bindgen CLI, Node 22 and icp-cli, for building and deploying v2/.
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-unknown
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: v2
+    - name: Read the pinned wasm-bindgen version
+      id: wb
+      shell: bash
+      working-directory: v2
+      run: echo "version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' crates/engine-wasm/Cargo.toml)" >> "$GITHUB_OUTPUT"
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: wasm-bindgen@${{ steps.wb.outputs.version }}
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: v2/frontend/package-lock.json
+    - name: Install icp-cli
+      shell: bash
+      run: npm i -g @icp-sdk/icp-cli@1.8.0 @icp-sdk/ic-wasm@0.11.1
