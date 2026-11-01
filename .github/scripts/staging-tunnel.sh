@@ -13,6 +13,10 @@ HOST="${STAGING_HOST:-staging.ployball.fun}"
 ZONE_NAME="${HOST#*.}"
 TUNNEL_NAME="ployball-staging"
 API=https://api.cloudflare.com/client/v4
+[[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || {
+  echo "::error::CLOUDFLARE_API_TOKEN is not set. Add it as a repository secret (see v2/DEPLOY.md section 9)." >&2
+  exit 1
+}
 
 cf() { # method path [json]
   local out
