@@ -174,6 +174,10 @@ export default function GamePage() {
                 if (g.my_pending) setPlanned(g.my_pending);
             } else if (g.status !== GameStatus.Active) {
                 setSubmission(GameSubmissionState.IDLE);
+            } else {
+                // Nothing of ours is committed for this turn, e.g. the session
+                // was lost while waiting: don't leave the waiting popup up.
+                setSubmission((s) => (s === GameSubmissionState.WAITING_FOR_OPPONENT ? GameSubmissionState.IDLE : s));
             }
             if (wasActive.current === true && g.status !== GameStatus.Active) setResultOpen(true);
             wasActive.current = g.status === GameStatus.Active;
@@ -311,9 +315,14 @@ export default function GamePage() {
         setSubmission(GameSubmissionState.COMMITTING);
         try {
             await ensureSignedIn();
-            const r = ok(await api().commit_moves(game.id, game.turns_played + 1, planned));
+            const turn = game.turns_played + 1;
+            const r = ok(await api().commit_moves(game.id, turn, planned));
             clearSelection();
-            setSubmission(r.resolved ? GameSubmissionState.IDLE : GameSubmissionState.WAITING_FOR_OPPONENT);
+            // A poll may have loaded this turn's result while the call was in
+            // flight; then the turn is over and there is nothing to wait for.
+            if (turnsSeen.current < turn) {
+                setSubmission(r.resolved ? GameSubmissionState.IDLE : GameSubmissionState.WAITING_FOR_OPPONENT);
+            }
             await fetchGameData();
         } catch (err) {
             toast.error(`Failed to commit move: ${errorText(err)}`);
