@@ -105,6 +105,9 @@ test('link visitor signs up, creates a team inline, joins; start request can be 
     await guest.getByRole('button', { name: 'Not now' }).click();
     await expect(guest.getByTestId('start-confirm')).toHaveCount(0);
     await expect(host.getByTestId('start-waiting')).toHaveCount(0, { timeout: 15_000 });
+    // Declined is not timed out: no notice on either side.
+    await expect(host.getByTestId('start-timed-out')).toHaveCount(0);
+    await expect(guest.getByTestId('start-timed-out')).toHaveCount(0);
 
     // The guest asks and nobody answers: after the request window both see it lapse.
     await guest.getByTestId('start-game').click();

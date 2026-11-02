@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { toast } from 'react-toastify';
-import { api, errorText, LobbyStatus, ok, type HeadToHead, type LobbyView, type TeamView } from '@/lib/backend';
+import { api, errorText, LobbyStatus, nsToMs, ok, type HeadToHead, type LobbyView, type TeamView } from '@/lib/backend';
 import { gameUrl, lobbyUrl } from '@/lib/routes';
 import { useSession } from '../session';
 import { AuthModal } from '../components/AuthModal';
@@ -30,9 +30,11 @@ export default function LobbyPage() {
 
     const apply = useCallback((l: LobbyView | null) => {
         setLobby(l);
-        // A request that vanished without a game: it timed out (or was declined).
+        // A request that vanished without a game after its deadline timed out.
+        // One that vanished earlier was cancelled or declined: no notice.
         const req = l?.start_request?.expires_at;
-        if (lastRequest.current !== undefined && req === undefined && l?.status === LobbyStatus.Open) setTimedOut(true);
+        const last = lastRequest.current;
+        if (last !== undefined && req === undefined && l?.status === LobbyStatus.Open && nsToMs(last) <= Date.now() + 1500) setTimedOut(true);
         if (req !== undefined) setTimedOut(false);
         lastRequest.current = req;
     }, []);
@@ -132,7 +134,7 @@ export default function LobbyPage() {
         body = <Notice title="Lobby expired" text="Lobbies stay open for 24 hours. Ask for a new link or find another game." />;
     } else if (isHost && !lobby.guest) {
         title = lobby.public ? 'Your lobby' : 'Your private lobby';
-        body = <HostWaiting lobby={lobby} now={now} busy={busy} onClose={close} onRelist={relist} />;
+        body = <HostWaiting lobby={lobby} maxTurns={settings?.max_turns} now={now} busy={busy} onClose={close} onRelist={relist} />;
     } else if (isHost || isGuest) {
         title = 'Lobby';
         body = (
@@ -259,7 +261,7 @@ function Invite({ lobby, now, maxTurns }: { lobby: LobbyView; now: number; maxTu
 }
 
 /** Host waiting for a guest (3 / 3b). */
-function HostWaiting({ lobby, now, busy, onClose, onRelist }: { lobby: LobbyView; now: number; busy: boolean; onClose: () => void; onRelist: () => void }) {
+function HostWaiting({ lobby, maxTurns, now, busy, onClose, onRelist }: { lobby: LobbyView; maxTurns?: number; now: number; busy: boolean; onClose: () => void; onRelist: () => void }) {
     const [copied, setCopied] = useState(false);
     const url = lobbyUrl(lobby.code);
     const copy = async () => {
@@ -295,7 +297,7 @@ function HostWaiting({ lobby, now, busy, onClose, onRelist }: { lobby: LobbyView
                         <TeamLine team={lobby.invited} />
                     </div>
                 )}
-                <Details lobby={lobby} />
+                <Details lobby={lobby} maxTurns={maxTurns} />
             </Card>
             <Card className="mb-4">
                 <Label>Share link</Label>
