@@ -38,8 +38,9 @@ pub const VERSION: &str = match option_env!("PLOYBALL_VERSION") {
 thread_local! {
     /// The housekeeping interval, kept so a settings change can re-arm it.
     static HOUSEKEEPING_TIMER: Cell<Option<ic_cdk_timers::TimerId>> = const { Cell::new(None) };
-    /// Games with a resolution retry chain scheduled (at most one per game).
-    static RETRYING: std::cell::RefCell<std::collections::BTreeSet<GameId>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+    /// Game -> the turn its resolution retry chain is for (at most one chain
+    /// per game). A chain for an older turn never blocks or clears a newer one.
+    static RETRYING: std::cell::RefCell<std::collections::BTreeMap<GameId, u32>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
 // ---------------------------------------------------------------- lifecycle
@@ -127,30 +128,54 @@ fn still_awaiting(game_id: GameId, turn: u32) -> bool {
     state::with(|s| s.game(game_id).is_some_and(|g| games::awaiting_resolution(&g, turn)))
 }
 
-/// Starts a retry chain for `(game_id, turn)` unless one is already scheduled.
+/// Starts a retry chain for `(game_id, turn)` unless one for that turn is
+/// already scheduled. A chain left over from an earlier turn is superseded.
 /// The first attempt runs after `first_delay`, later ones follow `retry_delay`.
 fn schedule_resolution_retry(game_id: GameId, turn: u32, first_delay: Duration) {
-    if RETRYING.with(|r| r.borrow_mut().insert(game_id)) {
+    if RETRYING.with(|r| claim_retry_slot(&mut r.borrow_mut(), game_id, turn)) {
         arm_retry(game_id, turn, 0, first_delay);
     }
 }
 
+/// Records `turn` as the game's retry chain. False if that turn already has one.
+pub fn claim_retry_slot(slots: &mut std::collections::BTreeMap<GameId, u32>, game_id: GameId, turn: u32) -> bool {
+    slots.insert(game_id, turn) != Some(turn)
+}
+
+/// Frees the game's slot only if it still belongs to `turn`.
+pub fn release_retry_slot(slots: &mut std::collections::BTreeMap<GameId, u32>, game_id: GameId, turn: u32) {
+    if slots.get(&game_id) == Some(&turn) {
+        slots.remove(&game_id);
+    }
+}
+
+/// True while `(game_id, turn)` still owns the game's retry slot.
+fn owns_retry(game_id: GameId, turn: u32) -> bool {
+    RETRYING.with(|r| r.borrow().get(&game_id) == Some(&turn))
+}
+
+/// Ends this chain, leaving a newer turn's chain in place.
+fn end_retry(game_id: GameId, turn: u32) {
+    RETRYING.with(|r| release_retry_slot(&mut r.borrow_mut(), game_id, turn));
+}
+
 fn arm_retry(game_id: GameId, turn: u32, attempt: u32, delay: Duration) {
     ic_cdk_timers::set_timer(delay, async move {
+        if !owns_retry(game_id, turn) {
+            return; // superseded by a newer turn's chain
+        }
         if !still_awaiting(game_id, turn) {
-            RETRYING.with(|r| r.borrow_mut().remove(&game_id));
+            end_retry(game_id, turn);
             return;
         }
         if let Fresh::Applied(_) = resolve_with_fresh_randomness(game_id, turn, None).await {
-            RETRYING.with(|r| r.borrow_mut().remove(&game_id));
+            end_retry(game_id, turn);
             return;
         }
         match retry_delay(attempt + 1) {
-            Some(secs) if still_awaiting(game_id, turn) => arm_retry(game_id, turn, attempt + 1, Duration::from_secs(secs)),
-            // Resolved meanwhile, or out of budget: the daily housekeeping covers the rest.
-            _ => {
-                RETRYING.with(|r| r.borrow_mut().remove(&game_id));
-            }
+            Some(secs) if owns_retry(game_id, turn) && still_awaiting(game_id, turn) => arm_retry(game_id, turn, attempt + 1, Duration::from_secs(secs)),
+            // Resolved meanwhile, superseded, or out of budget: housekeeping covers the rest.
+            _ => end_retry(game_id, turn),
         }
     });
 }

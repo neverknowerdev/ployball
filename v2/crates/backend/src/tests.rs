@@ -679,3 +679,18 @@ fn resolution_retry_backoff() {
     let total: u64 = delays.iter().sum();
     assert!((3_600..3_600 + 300).contains(&total));
 }
+
+#[test]
+fn retry_slots_are_per_turn() {
+    use crate::{claim_retry_slot, release_retry_slot};
+    let mut slots = std::collections::BTreeMap::new();
+    assert!(claim_retry_slot(&mut slots, 7, 3));
+    assert!(!claim_retry_slot(&mut slots, 7, 3), "one chain per turn");
+    // Turn 3 resolved, turn 4's randomness failed: a new chain starts.
+    assert!(claim_retry_slot(&mut slots, 7, 4));
+    // The stale turn-3 chain ends without clearing turn 4's slot.
+    release_retry_slot(&mut slots, 7, 3);
+    assert_eq!(slots.get(&7), Some(&4));
+    release_retry_slot(&mut slots, 7, 4);
+    assert!(slots.is_empty());
+}
