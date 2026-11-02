@@ -2,7 +2,7 @@
 //! Each test runs on its own thread, so each gets a fresh stable memory.
 
 use crate::types::*;
-use crate::{auth, challenges, email, eth, games, ledger, lobby, state, teams};
+use crate::{auth, email, eth, games, ledger, lobbies, lobby, state, teams};
 use candid::Principal;
 use k256::ecdsa::SigningKey;
 use ployball_engine::{Move, MoveType, Pos, Side};
@@ -667,90 +667,344 @@ fn rnd(seed: u8) -> Vec<u8> {
     (0..32u8).map(|i| i.wrapping_mul(7).wrapping_add(seed)).collect()
 }
 
-fn opts(min_elo: Option<u64>, public: bool) -> ChallengeOpts {
-    ChallengeOpts { min_elo, public }
+fn public() -> LobbyOpts {
+    LobbyOpts { public: true, ..Default::default() }
 }
 
-#[test]
-fn challenge_create_get_accept() {
-    let (a, b, ta, tb) = setup_two_teams();
-    let c = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, false), &rnd(1))).unwrap();
-    assert_eq!(c.code.len(), 10);
-    assert_eq!((c.host.id, c.status, c.game_id), (ta, ChallengeStatus::Open, None));
-    let got = state::with(|s| challenges::get(s, &c.code.to_uppercase(), T0)).unwrap();
-    assert_eq!(got.code, c.code);
-    // Private: not listed, but in the host's lobby.
-    assert!(state::with(|s| challenges::open_public(s, T0, 10)).is_empty());
-    assert_eq!(state::with(|s| lobby::lobby(s, a.session, T0)).unwrap().challenge.map(|c| c.code), Some(c.code.clone()));
-
-    let game_id = state::with_mut(|s| challenges::accept(s, b.session, T0 + 5 * SECOND, &c.code)).unwrap();
-    let after = state::with(|s| challenges::get(s, &c.code, T0 + 6 * SECOND)).unwrap();
-    assert_eq!((after.status, after.game_id), (ChallengeStatus::Accepted, Some(game_id)));
-    let g = state::with(|s| s.game(game_id)).unwrap();
-    assert_eq!((g.team1.team_id, g.team2.team_id), (ta, tb));
-    assert!(state::with(|s| lobby::lobby(s, a.session, T0 + 6 * SECOND)).unwrap().challenge.is_none());
-    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c.code)).is_err());
+fn third_team(seed: u8, name: &str) -> (Wallet, TeamId) {
+    let c = Wallet::new(seed);
+    c.sign_in(8453, T0);
+    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, name.into(), 3)).unwrap();
+    (c, t.id)
 }
 
-#[test]
-fn challenge_public_list_replace_and_cancel() {
-    let (a, b, _, _) = setup_two_teams();
-    let c1 = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(1))).unwrap();
-    assert_eq!(state::with(|s| challenges::open_public(s, T0, 10)).len(), 1);
-    // One open challenge per team: creating another replaces the first.
-    let c2 = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(2))).unwrap();
-    assert_eq!(state::with(|s| challenges::get(s, &c1.code, T0)).unwrap().status, ChallengeStatus::Cancelled);
-    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c1.code)).is_err());
-    assert_eq!(state::with(|s| challenges::open_public(s, T0, 10)).len(), 1);
-    // Only the host cancels.
-    assert!(state::with_mut(|s| challenges::cancel(s, b.session, T0, &c2.code)).is_err());
-    state::with_mut(|s| challenges::cancel(s, a.session, T0, &c2.code)).unwrap();
-    assert_eq!(state::with(|s| challenges::get(s, &c2.code, T0)).unwrap().status, ChallengeStatus::Cancelled);
-    assert!(state::with(|s| challenges::open_public(s, T0, 10)).is_empty());
-    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c2.code)).unwrap_err().contains("cancelled"));
-}
-
-#[test]
-fn challenge_min_elo_and_self_accept() {
-    let (a, b, _, tb) = setup_two_teams();
-    let c = state::with_mut(|s| challenges::create(s, a.session, T0, opts(Some(10_500), false), &rnd(3))).unwrap();
-    assert!(state::with_mut(|s| challenges::accept(s, a.session, T0, &c.code)).unwrap_err().contains("own challenge"));
-    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c.code)).unwrap_err().contains("ELO"));
+fn set_elo(team: TeamId, elo: u64) {
     state::with_mut(|s| {
-        let mut t = s.team(tb).unwrap();
-        t.elo = 10_500;
+        let mut t = s.team(team).unwrap();
+        t.elo = elo;
         s.put_team(t);
     });
-    assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, &c.code)).is_ok());
 }
 
 #[test]
-fn challenge_expires_and_unknown_codes_are_not_found() {
+fn lobby_join_request_and_confirm_starts_the_game() {
+    let (a, b, ta, tb) = setup_two_teams();
+    let l = state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(1))).unwrap();
+    assert_eq!(l.code.len(), 10);
+    assert_eq!((l.host.id, l.status, l.listed, l.guest.is_none()), (ta, LobbyStatus::Open, true, true));
+    let got = state::with(|s| lobbies::get(s, &l.code.to_uppercase(), T0)).unwrap();
+    assert_eq!(got.code, l.code);
+    assert_eq!(state::with(|s| lobby::lobby(s, a.session, T0)).unwrap().hosting.map(|h| h.code), Some(l.code.clone()));
+    // Nobody to play yet.
+    assert!(state::with_mut(|s| lobbies::start(s, a.session, T0, &l.code)).unwrap_err().contains("opponent"));
+    assert!(state::with_mut(|s| lobbies::join(s, a.session, T0, &l.code)).unwrap_err().contains("own lobby"));
+
+    // Joining takes the seat, does not ask to start, and unlists the lobby.
+    let j = state::with_mut(|s| lobbies::join(s, b.session, T0 + SECOND, &l.code)).unwrap();
+    assert_eq!((j.guest.map(|g| g.id), j.start_request, j.listed), (Some(tb), None, false));
+    assert_eq!(state::with(|s| lobby::lobby(s, b.session, T0)).unwrap().joined.map(|h| h.code), Some(l.code.clone()));
+    assert!(state::with(|s| lobbies::list(s, Principal::anonymous(), T0 + SECOND)).lobbies.is_empty());
+    // Joining twice is fine.
+    state::with_mut(|s| lobbies::join(s, b.session, T0 + SECOND, &l.code)).unwrap();
+
+    // The guest asks; asking again changes nothing; the host confirms.
+    let asked = state::with_mut(|s| lobbies::start(s, b.session, T0 + 2 * SECOND, &l.code)).unwrap();
+    let req = asked.start_request.expect("request");
+    assert_eq!((req.by, req.expires_at), (tb, T0 + 32 * SECOND));
+    let again = state::with_mut(|s| lobbies::start(s, b.session, T0 + 3 * SECOND, &l.code)).unwrap();
+    assert_eq!(again.start_request, Some(req));
+    let started = state::with_mut(|s| lobbies::start(s, a.session, T0 + 4 * SECOND, &l.code)).unwrap();
+    let game_id = started.game_id.expect("game");
+    assert_eq!(started.status, LobbyStatus::Started);
+    let g = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!((g.team1.team_id, g.team2.team_id), (ta, tb));
+    // Both teams are out of the lobby and in the game; the link says Started.
+    let overview = state::with(|s| lobby::lobby(s, a.session, T0 + 5 * SECOND)).unwrap();
+    assert!(overview.hosting.is_none() && overview.active_game == Some(game_id));
+    assert!(state::with(|s| lobby::lobby(s, b.session, T0 + 5 * SECOND)).unwrap().joined.is_none());
+    assert_eq!(state::with(|s| lobbies::get(s, &l.code, T0 + 5 * SECOND)).unwrap().status, LobbyStatus::Started);
+    assert!(state::with_mut(|s| lobbies::start(s, a.session, T0 + 5 * SECOND, &l.code)).unwrap_err().contains("already started"));
+}
+
+#[test]
+fn an_unanswered_start_request_lapses_and_either_side_can_ask_again() {
+    let (a, b, ta, tb) = setup_two_teams();
+    let l = state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(1))).unwrap();
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &l.code)).unwrap();
+    state::with_mut(|s| lobbies::start(s, b.session, T0, &l.code)).unwrap();
+    // 30 s later the request has lapsed: nobody is in a game, both still seated.
+    let late = T0 + 30 * SECOND;
+    let v = state::with(|s| lobbies::get(s, &l.code, late)).unwrap();
+    assert_eq!((v.start_request, v.guest.map(|g| g.id), v.status), (None, Some(tb), LobbyStatus::Open));
+    // The host's "start" now is a new request (by the host), not a confirmation.
+    let v = state::with_mut(|s| lobbies::start(s, a.session, late, &l.code)).unwrap();
+    assert_eq!(v.start_request.map(|r| r.by), Some(ta));
+    assert!(state::with(|s| s.team(ta)).unwrap().active_game.is_none());
+    // "Not now" from the guest clears it; the guest asks, the host confirms.
+    let v = state::with_mut(|s| lobbies::cancel_start(s, b.session, late, &l.code)).unwrap();
+    assert!(v.start_request.is_none());
+    state::with_mut(|s| lobbies::start(s, b.session, late + SECOND, &l.code)).unwrap();
+    assert!(state::with_mut(|s| lobbies::start(s, a.session, late + 2 * SECOND, &l.code)).unwrap().game_id.is_some());
+}
+
+#[test]
+fn start_request_length_is_a_setting() {
     let (a, b, _, _) = setup_two_teams();
-    let c = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(4))).unwrap();
+    state::with_mut(|s| {
+        let mut v = s.settings();
+        v.start_request_secs = Some(12);
+        s.settings.set(state::Stored(v));
+    });
+    let l = state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(1))).unwrap();
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &l.code)).unwrap();
+    let v = state::with_mut(|s| lobbies::start(s, b.session, T0, &l.code)).unwrap();
+    assert_eq!(v.start_request.unwrap().expires_at, T0 + 12 * SECOND);
+}
+
+#[test]
+fn lobby_guest_leaves_and_host_closes() {
+    let (a, b, _, _) = setup_two_teams();
+    let (c, tc) = third_team(11, "Green Owls");
+    let l = state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(1))).unwrap();
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &l.code)).unwrap();
+    assert!(state::with_mut(|s| lobbies::join(s, c.session, T0, &l.code)).unwrap_err().contains("seat"));
+    assert!(state::with_mut(|s| lobbies::start(s, c.session, T0, &l.code)).is_err());
+    assert!(state::with_mut(|s| lobbies::leave(s, a.session, T0, &l.code)).unwrap_err().contains("close"));
+    state::with_mut(|s| lobbies::start(s, b.session, T0, &l.code)).unwrap();
+    state::with_mut(|s| lobbies::leave(s, b.session, T0, &l.code)).unwrap();
+    let v = state::with(|s| lobbies::get(s, &l.code, T0)).unwrap();
+    assert!(v.guest.is_none() && v.start_request.is_none() && v.listed);
+    assert!(state::with(|s| s.lobby_by_guest.is_empty()));
+    // The seat is free again.
+    assert_eq!(state::with_mut(|s| lobbies::join(s, c.session, T0, &l.code)).unwrap().guest.map(|g| g.id), Some(tc));
+    // Only the host closes; the guest's seat goes with it.
+    assert!(state::with_mut(|s| lobbies::close(s, c.session, T0, &l.code)).is_err());
+    state::with_mut(|s| lobbies::close(s, a.session, T0, &l.code)).unwrap();
+    assert_eq!(state::with(|s| lobbies::get(s, &l.code, T0)).unwrap().status, LobbyStatus::Closed);
+    assert!(state::with(|s| lobby::lobby(s, c.session, T0)).unwrap().joined.is_none());
+    assert!(state::with_mut(|s| lobbies::join(s, b.session, T0, &l.code)).unwrap_err().contains("closed"));
+}
+
+#[test]
+fn private_lobbies_invites_and_elo_ranges() {
+    let (a, b, _ta, tb) = setup_two_teams();
+    let (c, tc) = third_team(11, "Green Owls");
+    // Invite: private, shows up under the invited team's invites only.
+    let inv = state::with_mut(|s| lobbies::create(s, a.session, T0, LobbyOpts { public: true, invited_team: Some(tb), ..Default::default() }, &rnd(1))).unwrap();
+    assert!(!inv.public && !inv.listed);
+    assert_eq!(inv.invited.as_ref().map(|t| t.id), Some(tb));
+    let for_b = state::with(|s| lobbies::list(s, b.session, T0));
+    assert_eq!((for_b.lobbies.len(), for_b.invites.len()), (0, 1));
+    let for_c = state::with(|s| lobbies::list(s, c.session, T0));
+    assert_eq!((for_c.lobbies.len(), for_c.invites.len()), (0, 0));
+    assert!(state::with_mut(|s| lobbies::join(s, c.session, T0, &inv.code)).unwrap_err().contains("invited"));
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &inv.code)).unwrap();
+    // Inviting yourself or a missing team fails; min above max fails.
+    assert!(state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { invited_team: Some(tb), ..Default::default() }, &rnd(2))).is_err());
+    assert!(state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { invited_team: Some(999), ..Default::default() }, &rnd(2))).is_err());
+    assert!(state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { min_elo: Some(200), max_elo: Some(100), ..Default::default() }, &rnd(2))).is_err());
+
+    // ELO range: C (10000 = 100.00) is below a 105.00 minimum, then fits.
+    let ranged = state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { public: true, min_elo: Some(10_500), max_elo: Some(12_000), ..Default::default() }, &rnd(3))).unwrap();
+    assert!(state::with_mut(|s| lobbies::join(s, c.session, T0, &ranged.code)).unwrap_err().contains("ELO"));
+    set_elo(tc, 12_500);
+    assert!(state::with_mut(|s| lobbies::join(s, c.session, T0, &ranged.code)).unwrap_err().contains("ELO"));
+    set_elo(tc, 11_000);
+    assert_eq!(state::with_mut(|s| lobbies::join(s, c.session, T0, &ranged.code)).unwrap().guest.map(|t| t.id), Some(tc));
+    // B now hosts one lobby and sits in A's: both are in B's overview.
+    let o = state::with(|s| lobby::lobby(s, b.session, T0)).unwrap();
+    assert_eq!((o.hosting.map(|l| l.code), o.joined.map(|l| l.code)), (Some(ranged.code), Some(inv.code)));
+}
+
+#[test]
+fn browse_is_newest_first_and_unlists_after_the_listing_window() {
+    let (a, b, _, _) = setup_two_teams();
+    let (c, _) = third_team(11, "Green Owls");
+    let la = state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(1))).unwrap();
+    let lb = state::with_mut(|s| lobbies::create(s, b.session, T0 + 60 * SECOND, public(), &rnd(2))).unwrap();
+    let list = state::with(|s| lobbies::list(s, c.session, T0 + 61 * SECOND)).lobbies;
+    assert_eq!(list.iter().map(|l| l.code.clone()).collect::<Vec<_>>(), vec![lb.code.clone(), la.code.clone()]);
+    // Your own lobby is not in your list.
+    assert_eq!(state::with(|s| lobbies::list(s, a.session, T0 + 61 * SECOND)).lobbies.len(), 1);
+    // After 30 min A's lobby leaves Browse but still works by link.
+    let t = T0 + 30 * 60 * SECOND;
+    let list = state::with(|s| lobbies::list(s, c.session, t)).lobbies;
+    assert_eq!(list.iter().map(|l| l.code.clone()).collect::<Vec<_>>(), vec![lb.code.clone()]);
+    let v = state::with(|s| lobbies::get(s, &la.code, t)).unwrap();
+    assert!(!v.listed && v.status == LobbyStatus::Open);
+    // Quick match skips unlisted lobbies: it picks B's.
+    match state::with_mut(|s| lobbies::quick_match(s, c.session, t, &rnd(9))).unwrap() {
+        QuickMatch::Joined(l) => assert_eq!(l.code, lb.code),
+        other => panic!("{other:?}"),
+    }
+    // Only the host relists; private lobbies can't be listed.
+    assert!(state::with_mut(|s| lobbies::relist(s, b.session, t, &la.code)).is_err());
+    let v = state::with_mut(|s| lobbies::relist(s, a.session, t, &la.code)).unwrap();
+    assert!(v.listed && v.listed_until == t + 30 * 60 * SECOND);
+    let p = state::with_mut(|s| lobbies::create(s, a.session, t, LobbyOpts::default(), &rnd(3))).unwrap();
+    assert!(state::with_mut(|s| lobbies::relist(s, a.session, t, &p.code)).unwrap_err().contains("private"));
+    // The new lobby replaced A's old one.
+    assert_eq!(state::with(|s| lobbies::get(s, &la.code, t)).unwrap().status, LobbyStatus::Closed);
+}
+
+#[test]
+fn quick_match_joins_the_closest_elo_or_opens_a_lobby() {
+    let (a, b, ta, tb) = setup_two_teams();
+    let (c, tc) = third_team(11, "Green Owls");
+    set_elo(ta, 9_000);
+    set_elo(tb, 10_400);
+    // Nothing open: C gets its own public lobby, and asking again returns it.
+    let own = match state::with_mut(|s| lobbies::quick_match(s, c.session, T0, &rnd(1))).unwrap() {
+        QuickMatch::Created(l) => l,
+        other => panic!("{other:?}"),
+    };
+    assert!(own.public && own.host.id == tc);
+    match state::with_mut(|s| lobbies::quick_match(s, c.session, T0, &rnd(2))).unwrap() {
+        QuickMatch::Created(l) => assert_eq!(l.code, own.code),
+        other => panic!("{other:?}"),
+    }
+    // A opens one too; B (104.00) is closer to C (100.00) than to A (90.00).
+    state::with_mut(|s| lobbies::create(s, a.session, T0 + SECOND, public(), &rnd(3))).unwrap();
+    match state::with_mut(|s| lobbies::quick_match(s, b.session, T0 + 2 * SECOND, &rnd(4))).unwrap() {
+        QuickMatch::Joined(l) => {
+            assert_eq!(l.code, own.code);
+            assert_eq!(l.start_request.map(|r| r.by), Some(tb));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn starting_a_game_closes_the_teams_other_lobbies() {
+    let (a, b, _, tb) = setup_two_teams();
+    let (c, _) = third_team(11, "Green Owls");
+    let la = state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(1))).unwrap();
+    let lc = state::with_mut(|s| lobbies::create(s, c.session, T0, public(), &rnd(2))).unwrap();
+    // B sits in C's lobby, then plays A: C's lobby gets its seat back; A's is Started.
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &lc.code)).unwrap();
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &la.code)).unwrap();
+    // Joining A's lobby gave up the seat in C's; going back gives up A's.
+    assert!(state::with(|s| lobbies::get(s, &lc.code, T0)).unwrap().guest.is_none());
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &lc.code)).unwrap();
+    assert!(state::with(|s| lobbies::get(s, &la.code, T0)).unwrap().guest.is_none());
+    // B (seated in C's lobby) opens its own; A joins it and the game starts.
+    let lb = state::with_mut(|s| lobbies::create(s, b.session, T0, public(), &rnd(3))).unwrap();
+    state::with_mut(|s| lobbies::join(s, a.session, T0, &lb.code)).unwrap();
+    state::with_mut(|s| lobbies::start(s, a.session, T0, &lb.code)).unwrap();
+    assert!(state::with_mut(|s| lobbies::start(s, b.session, T0, &lb.code)).unwrap().game_id.is_some());
+    // A's own lobby closed, B's seat in C's lobby is free again.
+    assert_eq!(state::with(|s| lobbies::get(s, &la.code, T0)).unwrap().status, LobbyStatus::Closed);
+    assert!(state::with(|s| lobbies::get(s, &lc.code, T0)).unwrap().guest.is_none());
+    assert!(state::with(|s| s.lobby_by_host.get(&tb)).is_none());
+    // A team in a game can't open, join or quick-match.
+    assert!(state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(6))).is_err());
+    assert!(state::with_mut(|s| lobbies::join(s, a.session, T0, &lc.code)).is_err());
+    assert!(state::with_mut(|s| lobbies::quick_match(s, a.session, T0, &rnd(7))).is_err());
+}
+
+#[test]
+fn lobby_expiry_unknown_codes_and_purge() {
+    let (a, b, _, _) = setup_two_teams();
+    let l = state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(4))).unwrap();
     for bad in ["", "aaaaaaaaaa", "short", "has spaces!", &"z".repeat(500)] {
-        assert!(state::with(|s| challenges::get(s, bad, T0)).is_none(), "{bad}");
-        assert!(state::with_mut(|s| challenges::accept(s, b.session, T0, bad)).is_err());
+        assert!(state::with(|s| lobbies::get(s, bad, T0)).is_none(), "{bad}");
+        assert!(state::with_mut(|s| lobbies::join(s, b.session, T0, bad)).is_err());
     }
     let late = T0 + (DAY_SECS + 1) * SECOND;
-    assert_eq!(state::with(|s| challenges::get(s, &c.code, late)).unwrap().status, ChallengeStatus::Expired);
-    assert!(state::with(|s| challenges::open_public(s, late, 10)).is_empty());
-    assert!(state::with_mut(|s| challenges::accept(s, b.session, late, &c.code)).unwrap_err().contains("expired"));
+    assert_eq!(state::with(|s| lobbies::get(s, &l.code, late)).unwrap().status, LobbyStatus::Expired);
+    assert!(state::with(|s| lobbies::list(s, b.session, late)).lobbies.is_empty());
+    assert!(state::with_mut(|s| lobbies::join(s, b.session, late, &l.code)).unwrap_err().contains("expired"));
+    assert!(state::with(|s| lobby::lobby(s, a.session, late)).unwrap().hosting.is_none());
     state::with_mut(|s| lobby::expire(s, late));
-    assert_eq!(state::with(|s| challenges::get(s, &c.code, late)).unwrap().status, ChallengeStatus::Expired);
-    assert!(state::with(|s| s.challenge_by_team.is_empty()));
+    assert_eq!(state::with(|s| lobbies::get(s, &l.code, late)).unwrap().status, LobbyStatus::Expired);
+    assert!(state::with(|s| s.lobby_by_host.is_empty()));
     // Records are purged a day after expiry.
     state::with_mut(|s| lobby::expire(s, late + DAY_SECS * SECOND));
-    assert!(state::with(|s| challenges::get(s, &c.code, late)).is_none());
+    assert!(state::with(|s| lobbies::get(s, &l.code, late)).is_none());
+}
+
+/// Plays a game between A and B to the end with fixed moves; returns its id.
+fn play_out(a: &Wallet, b: &Wallet, now: u64, a_hosts: bool) -> GameId {
+    let (host, guest) = if a_hosts { (a, b) } else { (b, a) };
+    let l = state::with_mut(|s| lobbies::create(s, host.session, now, public(), &rnd((now / SECOND) as u8))).unwrap();
+    state::with_mut(|s| lobbies::join(s, guest.session, now, &l.code)).unwrap();
+    state::with_mut(|s| lobbies::start(s, guest.session, now, &l.code)).unwrap();
+    let game_id = state::with_mut(|s| lobbies::start(s, host.session, now, &l.code)).unwrap().game_id.unwrap();
+    state::with_mut(|s| games::surrender(s, guest.session, now, game_id)).unwrap();
+    game_id
 }
 
 #[test]
-fn challenge_is_cancelled_when_host_plays_another_game() {
-    let (a, b, _, _) = setup_two_teams();
-    let c = state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(5))).unwrap();
-    state::with_mut(|s| lobby::join_queue(s, a.session, T0)).unwrap();
-    state::with_mut(|s| lobby::join_queue(s, b.session, T0)).unwrap().unwrap();
-    assert_eq!(state::with(|s| challenges::get(s, &c.code, T0)).unwrap().status, ChallengeStatus::Cancelled);
-    // And a team in a game can't open one.
-    assert!(state::with_mut(|s| challenges::create(s, a.session, T0, opts(None, true), &rnd(6))).is_err());
+fn head_to_head_counts_results_from_either_side() {
+    let (a, b, ta, tb) = setup_two_teams();
+    let (c, tc) = third_team(11, "Green Owls");
+    assert_eq!(state::with(|s| lobbies::head_to_head(s, ta, tb)), HeadToHead::default());
+    play_out(&a, &b, T0, true); // B surrenders: A wins
+    play_out(&a, &b, T0 + SECOND, false); // A surrenders: B wins
+    play_out(&a, &b, T0 + 2 * SECOND, true); // A wins
+    play_out(&a, &c, T0 + 3 * SECOND, true); // not between A and B
+    let h = state::with(|s| lobbies::head_to_head(s, ta, tb));
+    assert_eq!((h.played, h.wins, h.draws, h.losses), (3, 2, 0, 1));
+    assert_eq!(h.last, vec![Outcome::Win, Outcome::Loss, Outcome::Win]);
+    let r = state::with(|s| lobbies::head_to_head(s, tb, ta));
+    assert_eq!((r.played, r.wins, r.losses), (3, 1, 2));
+    assert_eq!(state::with(|s| lobbies::head_to_head(s, tc, tb)).played, 0);
+}
+
+#[test]
+fn live_games_hide_quiet_games_and_list_goals() {
+    let (a, b, ta, _) = setup_two_teams();
+    let (c, _) = third_team(11, "Green Owls");
+    let (d, _) = third_team(13, "Gold Bees");
+    let l1 = state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(1))).unwrap();
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &l1.code)).unwrap();
+    state::with_mut(|s| lobbies::start(s, b.session, T0, &l1.code)).unwrap();
+    let g1 = state::with_mut(|s| lobbies::start(s, a.session, T0, &l1.code)).unwrap().game_id.unwrap();
+    let l2 = state::with_mut(|s| lobbies::create(s, c.session, T0 + 60 * SECOND, public(), &rnd(2))).unwrap();
+    state::with_mut(|s| lobbies::join(s, d.session, T0 + 60 * SECOND, &l2.code)).unwrap();
+    state::with_mut(|s| lobbies::start(s, d.session, T0 + 60 * SECOND, &l2.code)).unwrap();
+    let g2 = state::with_mut(|s| lobbies::start(s, c.session, T0 + 60 * SECOND, &l2.code)).unwrap().game_id.unwrap();
+    // Newest move first.
+    let live = state::with(|s| games::live_games(s, T0 + 61 * SECOND, 10));
+    assert_eq!(live.iter().map(|g| g.id).collect::<Vec<_>>(), vec![g2, g1]);
+    assert_eq!((live[1].team1.id, live[1].max_turns, live[1].last_move_at), (ta, 45, T0));
+    assert!(live[1].goals.is_empty());
+    // A goal shows up with its turn.
+    state::with_mut(|s| {
+        s.turns.insert(
+            (g1, 1),
+            state::Stored(StoredTurn { turn: 1, moves1: vec![], moves2: vec![], seed: vec![], clashes: vec![], goal: Some(Side::Team2), resolved_at: T0 }),
+        );
+    });
+    let live = state::with(|s| games::live_games(s, T0 + 61 * SECOND, 10));
+    assert_eq!(live[1].goals, vec![GoalMark { turn: 1, side: Side::Team2 }]);
+    // 15 min without a resolved turn: g1 drops off, g2 (started a minute later) stays.
+    let t = T0 + 15 * 60 * SECOND;
+    assert_eq!(state::with(|s| games::live_games(s, t, 10)).iter().map(|g| g.id).collect::<Vec<_>>(), vec![g2]);
+    // Finished games are never live.
+    state::with_mut(|s| games::surrender(s, d.session, t, g2)).unwrap();
+    assert!(state::with(|s| games::live_games(s, t, 10)).is_empty());
+}
+
+#[test]
+fn team_rank_follows_the_leaderboard_order() {
+    let (_a, _b, ta, tb) = setup_two_teams();
+    let (_c, tc) = third_team(11, "Green Owls");
+    set_elo(tb, 12_000);
+    set_elo(tc, 11_000);
+    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, 0, 10)).iter().map(|t| t.id).collect();
+    assert_eq!(board, vec![tb, tc, ta]);
+    for (i, t) in board.iter().enumerate() {
+        assert_eq!(state::with(|s| teams::rank(s, *t)), Some(i as u64 + 1));
+    }
+    assert_eq!(state::with(|s| teams::rank(s, 999)), None);
+}
+
+#[test]
+fn lobby_settings_are_validated() {
+    let bad = SettingsUpdate { start_request_secs: Some(5), ..Default::default() };
+    assert!(state::with_mut(|s| crate::apply_settings(s, bad)).is_err());
+    let good = SettingsUpdate { start_request_secs: Some(15), lobby_listed_secs: Some(600), live_stale_secs: Some(300), ..Default::default() };
+    let v = state::with_mut(|s| crate::apply_settings(s, good)).unwrap();
+    assert_eq!((v.start_request_secs(), v.lobby_listed_secs(), v.live_stale_secs()), (15, 600, 300));
 }

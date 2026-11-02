@@ -7,11 +7,11 @@
 //! natively.
 
 pub mod auth;
-pub mod challenges;
 pub mod email;
 pub mod eth;
 pub mod games;
 pub mod ledger;
+pub mod lobbies;
 pub mod lobby;
 pub mod state;
 pub mod stats;
@@ -128,11 +128,23 @@ fn apply_settings(s: &mut state::Store, u: SettingsUpdate) -> Res<Settings> {
         ($($f:ident),*) => { $( if let Some(x) = u.$f { v.$f = x; } )* };
     }
     set!(default_session_ttl_secs, min_session_ttl_secs, max_session_ttl_secs, sign_in_ttl_secs, allowed_domains, chains, move_timeout_secs, max_turns, request_ttl_secs, game_modes, admins);
+    if let Some(x) = u.lobby_listed_secs {
+        v.lobby_listed_secs = Some(x);
+    }
+    if let Some(x) = u.start_request_secs {
+        v.start_request_secs = Some(x);
+    }
+    if let Some(x) = u.live_stale_secs {
+        v.live_stale_secs = Some(x);
+    }
     if v.min_session_ttl_secs > v.default_session_ttl_secs || v.default_session_ttl_secs > v.max_session_ttl_secs {
         return Err("session lengths must satisfy min <= default <= max".into());
     }
     if v.move_timeout_secs < 10 || !(1..=200).contains(&v.max_turns) || v.sign_in_ttl_secs < 60 || v.request_ttl_secs < 30 {
         return Err("setting out of range".into());
+    }
+    if !(60..=DAY_SECS).contains(&v.lobby_listed_secs()) || !(10..=600).contains(&v.start_request_secs()) || !(120..=DAY_SECS).contains(&v.live_stale_secs()) {
+        return Err("lobby or live-game setting out of range".into());
     }
     v.allowed_domains = v.allowed_domains.iter().map(|d| d.trim().to_ascii_lowercase()).collect();
     s.settings.set(state::Stored(v.clone()));
@@ -305,34 +317,73 @@ fn leave_queue() -> Res<()> {
     state::with_mut(|s| lobby::leave_queue(s, msg_caller(), time()))
 }
 
-// ---------------------------------------------------------------- challenges
+// ---------------------------------------------------------------- lobbies
 
-/// Creates a share-link challenge. The code comes from `raw_rand`, so it
-/// can't be guessed from other codes or from timing.
+/// Opens a lobby. The code comes from `raw_rand`, so it can't be guessed
+/// from other codes or from timing.
 #[update]
-async fn create_challenge(opts: ChallengeOpts) -> Res<ChallengeView> {
+async fn create_lobby(opts: LobbyOpts) -> Res<LobbyView> {
     let bytes = raw_rand().await.ok_or("could not get randomness, try again")?;
-    state::with_mut(|s| challenges::create(s, msg_caller(), time(), opts, &bytes))
+    state::with_mut(|s| lobbies::create(s, msg_caller(), time(), opts, &bytes))
+}
+
+/// Anyone can read a lobby by its code (the share link).
+#[query]
+fn get_lobby(code: String) -> Option<LobbyView> {
+    state::with(|s| lobbies::get(s, &code, time()))
 }
 
 #[query]
-fn get_challenge(code: String) -> Option<ChallengeView> {
-    state::with(|s| challenges::get(s, &code, time()))
+fn list_lobbies() -> LobbyList {
+    state::with(|s| lobbies::list(s, msg_caller(), time()))
+}
+
+#[update]
+fn join_lobby(code: String) -> Res<LobbyView> {
+    state::with_mut(|s| lobbies::join(s, msg_caller(), time(), &code))
+}
+
+#[update]
+fn leave_lobby(code: String) -> Res<()> {
+    state::with_mut(|s| lobbies::leave(s, msg_caller(), time(), &code))
+}
+
+/// Asks the other player to start, or confirms their request (the game starts).
+#[update]
+fn lobby_start(code: String) -> Res<LobbyView> {
+    state::with_mut(|s| lobbies::start(s, msg_caller(), time(), &code))
+}
+
+#[update]
+fn lobby_cancel_start(code: String) -> Res<LobbyView> {
+    state::with_mut(|s| lobbies::cancel_start(s, msg_caller(), time(), &code))
+}
+
+#[update]
+fn close_lobby(code: String) -> Res<()> {
+    state::with_mut(|s| lobbies::close(s, msg_caller(), time(), &code))
+}
+
+#[update]
+fn relist_lobby(code: String) -> Res<LobbyView> {
+    state::with_mut(|s| lobbies::relist(s, msg_caller(), time(), &code))
+}
+
+/// Joins the best open public lobby and asks to start, or opens the caller's own.
+#[update]
+async fn quick_match() -> Res<QuickMatch> {
+    let bytes = raw_rand().await.ok_or("could not get randomness, try again")?;
+    state::with_mut(|s| lobbies::quick_match(s, msg_caller(), time(), &bytes))
 }
 
 #[query]
-fn open_challenges(limit: u64) -> Vec<ChallengeView> {
-    state::with(|s| challenges::open_public(s, time(), limit))
+fn head_to_head(team_a: TeamId, team_b: TeamId) -> HeadToHead {
+    state::with(|s| lobbies::head_to_head(s, team_a, team_b))
 }
 
-#[update]
-fn accept_challenge(code: String) -> Res<GameId> {
-    state::with_mut(|s| challenges::accept(s, msg_caller(), time(), &code))
-}
-
-#[update]
-fn cancel_challenge(code: String) -> Res<()> {
-    state::with_mut(|s| challenges::cancel(s, msg_caller(), time(), &code))
+#[query]
+fn team_rank(team_id: TeamId) -> Option<u64> {
+    state::with(|s| teams::rank(s, team_id))
 }
 
 // ---------------------------------------------------------------- games
@@ -405,6 +456,11 @@ fn get_turns(game_id: GameId, from_turn: u32, limit: u32) -> Vec<TurnView> {
 #[query]
 fn team_games(team_id: TeamId, limit: u32) -> Vec<GameSummary> {
     state::with(|s| games::team_games(s, team_id, limit))
+}
+
+#[query]
+fn live_games(limit: u32) -> Vec<LiveGame> {
+    state::with(|s| games::live_games(s, time(), limit))
 }
 
 #[query]

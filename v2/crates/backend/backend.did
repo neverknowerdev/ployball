@@ -19,7 +19,6 @@ type ChainSyncOverview = record {
   failed : nat64;
   synced : nat64;
 };
-<<<<<<< HEAD
 // A contested ball: both teams have a player on the ball's cell. The result
 // is recorded so a turn can be replayed under any later rules.
 type Clash = record {
@@ -28,23 +27,6 @@ type Clash = record {
   step : nat8;
   winner : Side;
   team1_player : nat8;
-=======
-type ChallengeOpts = record {
-  min_elo : opt nat64;
-  // Listed in `open_challenges`; private ones are reachable only by code.
-  public : bool;
-};
-type ChallengeStatus = variant { Open; Accepted; Cancelled; Expired };
-type ChallengeView = record {
-  status : ChallengeStatus;
-  code : text;
-  host : TeamView;
-  min_elo : opt nat64;
-  public : bool;
-  created_at : nat64;
-  game_id : opt nat64;
-  expires_at : nat64;
->>>>>>> 595f78b (Add shareable challenge links (open challenge rooms))
 };
 type CommitResult = record {
   // True when this commit completed the turn and it was resolved.
@@ -172,6 +154,16 @@ type GlobalStats = record {
   active_games : nat64;
   teams_by_chain : vec record { text; nat64 };
 };
+type GoalMark = record { side : Side; turn : nat32 };
+// Results between two teams, from the first team's side.
+type HeadToHead = record {
+  played : nat64;
+  // Newest first, at most 5.
+  last : vec Outcome;
+  wins : nat64;
+  losses : nat64;
+  draws : nat64;
+};
 type Health = record {
   time : nat64;
   version : text;
@@ -182,13 +174,73 @@ type Health = record {
 };
 // Init / upgrade argument. Everything is optional so `()` and `(null)` work.
 type InitArgs = record { settings : opt SettingsUpdate };
+// A game in progress for the Live games list.
+type LiveGame = record {
+  id : nat64;
+  // When the last turn resolved (the start, before the first one).
+  last_move_at : nat64;
+  team1 : TeamView;
+  team2 : TeamView;
+  max_turns : nat32;
+  score1 : nat8;
+  score2 : nat8;
+  turns_played : nat32;
+  created_at : nat64;
+  goals : vec GoalMark;
+};
+// The caller's lobby overview, polled by the home page.
 type Lobby = record {
   incoming : vec GameRequestView;
-  // The caller's team's open share-link challenge, if any.
-  challenge : opt ChallengeView;
+  // The open lobby the caller's team sits in as the guest, if any.
+  joined : opt LobbyView;
   in_queue : bool;
   active_game : opt nat64;
   outgoing : vec GameRequestView;
+  // The open lobby the caller's team hosts, if any.
+  hosting : opt LobbyView;
+};
+type LobbyList = record {
+  // Open lobbies that invite the caller's team.
+  invites : vec LobbyView;
+  // Public lobbies with a free seat, newest first.
+  lobbies : vec LobbyView;
+};
+type LobbyOpts = record {
+  // ELO range for guests, stored ×100 like `Team::elo`.
+  min_elo : opt nat64;
+  // Listed in Browse; private lobbies are reachable only by link.
+  public : bool;
+  // Only this team may join. It sees the lobby under Invites.
+  invited_team : opt nat64;
+  max_elo : opt nat64;
+};
+type LobbyStatus = variant {
+  // Both players confirmed; `game_id` is set.
+  Started;
+  Open;
+  // The host closed it, or one of the teams started another game.
+  Closed;
+  // Nobody started a game within the lobby's lifetime (24 h).
+  Expired;
+};
+type LobbyView = record {
+  listed_until : nat64;
+  // Status as of the call: an open lobby past `expires_at` reads `Expired`.
+  status : LobbyStatus;
+  invited : opt TeamView;
+  code : text;
+  host : TeamView;
+  min_elo : opt nat64;
+  public : bool;
+  created_at : nat64;
+  game_id : opt nat64;
+  guest : opt TeamView;
+  // Only while it is still waiting for an answer.
+  start_request : opt StartRequest;
+  max_elo : opt nat64;
+  expires_at : nat64;
+  // In the Browse list right now.
+  listed : bool;
 };
 type Move = record {
   to : Pos;
@@ -206,20 +258,27 @@ type PrepareSignIn = record {
   // 0x-prefixed EVM address of the wallet.
   address : text;
 };
+type QuickMatch = variant {
+  // Took the seat in someone's lobby and asked to start.
+  Joined : LobbyView;
+  // Nothing fitting was open: this is the caller's own public lobby.
+  Created : LobbyView;
+};
 type Result = variant { Ok : nat64; Err : text };
 type Result_1 = variant { Ok : Settings; Err : text };
 type Result_10 = variant { Ok : TeamView; Err : text };
 type Result_11 = variant { Ok : opt nat64; Err : text };
 type Result_12 = variant { Ok : Lobby; Err : text };
-type Result_13 = variant { Ok : opt TeamView; Err : text };
+type Result_13 = variant { Ok : QuickMatch; Err : text };
+type Result_14 = variant { Ok : opt TeamView; Err : text };
 type Result_2 = variant { Ok; Err : text };
 type Result_3 = variant { Ok : SessionInfo; Err : text };
 type Result_4 = variant { Ok : User; Err : text };
 type Result_5 = variant { Ok : SignInMessage; Err : text };
 type Result_6 = variant { Ok : GameView; Err : text };
 type Result_7 = variant { Ok : CommitResult; Err : text };
-type Result_8 = variant { Ok : ChallengeView; Err : text };
-type Result_9 = variant { Ok : GameRequestView; Err : text };
+type Result_8 = variant { Ok : GameRequestView; Err : text };
+type Result_9 = variant { Ok : LobbyView; Err : text };
 type SessionInfo = record {
   team : opt TeamView;
   user : User;
@@ -229,6 +288,9 @@ type SessionInfo = record {
 type Settings = record {
   max_turns : nat32;
   game_modes : vec GameModePolicy;
+  // A game with no resolved turn for this long drops off Live games.
+  // `None` = 15 minutes.
+  live_stale_secs : opt nat64;
   // Time each side has to commit a turn.
   move_timeout_secs : nat64;
   max_session_ttl_secs : nat64;
@@ -237,9 +299,14 @@ type Settings = record {
   default_session_ttl_secs : nat64;
   // Domains (host[:port]) the sign-in message may name. Empty = any, for local dev only.
   allowed_domains : vec text;
+  // How long a "start game" request waits for the other player. `None` = 30 s.
+  start_request_secs : opt nat64;
   // Extra admins besides the canister controllers.
   admins : vec principal;
   chains : vec ChainConfig;
+  // How long a public lobby stays in the Browse list after it opens (or is
+  // listed again). `None` = 30 minutes. The link keeps working after.
+  lobby_listed_secs : opt nat64;
   min_session_ttl_secs : nat64;
   // How long a sign-in message stays valid before it must be signed.
   sign_in_ttl_secs : nat64;
@@ -248,13 +315,16 @@ type Settings = record {
 type SettingsUpdate = record {
   max_turns : opt nat32;
   game_modes : opt vec GameModePolicy;
+  live_stale_secs : opt nat64;
   move_timeout_secs : opt nat64;
   max_session_ttl_secs : opt nat64;
   request_ttl_secs : opt nat64;
   default_session_ttl_secs : opt nat64;
   allowed_domains : opt vec text;
+  start_request_secs : opt nat64;
   admins : opt vec principal;
   chains : opt vec ChainConfig;
+  lobby_listed_secs : opt nat64;
   min_session_ttl_secs : opt nat64;
   sign_in_ttl_secs : opt nat64;
 };
@@ -264,6 +334,8 @@ type SignInMessage = record {
   message : text;
   expires_at : nat64;
 };
+// One player asked to start; the other has until `expires_at` to confirm.
+type StartRequest = record { by : nat64; expires_at : nat64 };
 // One finished game waiting to be written to one home chain.
 type SyncEntry = record {
   chain : text;
@@ -333,7 +405,6 @@ type Verification = record {
 type VerificationKind = variant { WorldId };
 type VerificationLevel = variant { Orb; Device };
 service : (opt InitArgs) -> {
-  accept_challenge : (text) -> (Result);
   accept_game_request : (nat64) -> (Result);
   admin_update_settings : (SettingsUpdate) -> (Result_1);
   auth_change_password : (blob, blob) -> (Result_2);
@@ -345,34 +416,45 @@ service : (opt InitArgs) -> {
   auth_login : (text) -> (Result_3);
   auth_prepare : (PrepareSignIn) -> (Result_5);
   auth_prepare_link : (PrepareSignIn) -> (Result_5);
-  cancel_challenge : (text) -> (Result_2);
   cancel_game_request : (nat64) -> (Result_2);
   // Ends the game 3:0 for the caller when they moved in time and the
   // opponent missed the turn deadline. Optional; see `games::claim_timeout_win`.
   claim_timeout_win : (nat64) -> (Result_6);
+  close_lobby : (text) -> (Result_2);
   // The second commit of a turn fetches fresh `raw_rand` bytes and resolves
   // the turn with them, so the rolls don't exist until both moves are locked.
   commit_moves : (nat64, nat32, vec Move) -> (Result_7);
-  // Creates a share-link challenge. The code comes from `raw_rand`, so it
-  // can't be guessed from other codes or from timing.
-  create_challenge : (ChallengeOpts) -> (Result_8);
-  create_game_request : (nat64) -> (Result_9);
+  create_game_request : (nat64) -> (Result_8);
+  // Opens a lobby. The code comes from `raw_rand`, so it can't be guessed
+  // from other codes or from timing.
+  create_lobby : (LobbyOpts) -> (Result_9);
   create_team : (text, nat16) -> (Result_10);
   game_sync_status : (nat64) -> (vec SyncEntry) query;
-  get_challenge : (text) -> (opt ChallengeView) query;
   get_events : (nat64, nat32) -> (vec Event) query;
   get_game : (nat64) -> (opt GameView) query;
+  // Anyone can read a lobby by its code (the share link).
+  get_lobby : (text) -> (opt LobbyView) query;
   get_settings : () -> (Settings) query;
   get_team : (nat64) -> (opt TeamView) query;
   get_turns : (nat64, nat32, nat32) -> (vec TurnView) query;
   global_stats : () -> (GlobalStats) query;
+  head_to_head : (nat64, nat64) -> (HeadToHead) query;
   health : () -> (Health) query;
+  join_lobby : (text) -> (Result_9);
   join_queue : () -> (Result_11);
   leaderboard : (nat64, nat64) -> (vec TeamView) query;
+  leave_lobby : (text) -> (Result_2);
   leave_queue : () -> (Result_2);
+  list_lobbies : () -> (LobbyList) query;
+  live_games : (nat32) -> (vec LiveGame) query;
   lobby : () -> (Result_12) query;
-  open_challenges : (nat64) -> (vec ChallengeView) query;
+  lobby_cancel_start : (text) -> (Result_9);
+  // Asks the other player to start, or confirms their request (the game starts).
+  lobby_start : (text) -> (Result_9);
+  // Joins the best open public lobby and asks to start, or opens the caller's own.
+  quick_match : () -> (Result_13);
   recent_games : (nat32) -> (vec GameSummary) query;
+  relist_lobby : (text) -> (Result_9);
   rename_team : (text) -> (Result_10);
   search_teams : (text, nat64) -> (vec TeamView) query;
   set_home_chain : (nat64) -> (Result_4);
@@ -382,7 +464,8 @@ service : (opt InitArgs) -> {
   sync_overview : () -> (vec ChainSyncOverview) query;
   // The team of whoever signed in with this wallet, so the app can show it
   // before the player signs a message. `Err` if the address is malformed.
-  team_by_wallet : (text) -> (Result_13) query;
+  team_by_wallet : (text) -> (Result_14) query;
   team_games : (nat64, nat32) -> (vec GameSummary) query;
+  team_rank : (nat64) -> (opt nat64) query;
   whoami : () -> (opt SessionInfo) query;
 }

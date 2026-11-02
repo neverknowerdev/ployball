@@ -78,6 +78,30 @@ pub struct Settings {
     pub game_modes: Vec<GameModePolicy>,
     /// Extra admins besides the canister controllers.
     pub admins: Vec<Principal>,
+    /// How long a public lobby stays in the Browse list after it opens (or is
+    /// listed again). `None` = 30 minutes. The link keeps working after.
+    pub lobby_listed_secs: Option<u64>,
+    /// How long a "start game" request waits for the other player. `None` = 30 s.
+    pub start_request_secs: Option<u64>,
+    /// A game with no resolved turn for this long drops off Live games.
+    /// `None` = 15 minutes.
+    pub live_stale_secs: Option<u64>,
+}
+
+pub const DEFAULT_LOBBY_LISTED_SECS: u64 = 30 * 60;
+pub const DEFAULT_START_REQUEST_SECS: u64 = 30;
+pub const DEFAULT_LIVE_STALE_SECS: u64 = 15 * 60;
+
+impl Settings {
+    pub fn lobby_listed_secs(&self) -> u64 {
+        self.lobby_listed_secs.unwrap_or(DEFAULT_LOBBY_LISTED_SECS)
+    }
+    pub fn start_request_secs(&self) -> u64 {
+        self.start_request_secs.unwrap_or(DEFAULT_START_REQUEST_SECS)
+    }
+    pub fn live_stale_secs(&self) -> u64 {
+        self.live_stale_secs.unwrap_or(DEFAULT_LIVE_STALE_SECS)
+    }
 }
 
 impl Default for Settings {
@@ -97,6 +121,9 @@ impl Default for Settings {
                 GameModePolicy { mode: GameMode::Queue, requires_verification: None },
             ],
             admins: vec![],
+            lobby_listed_secs: None,
+            start_request_secs: None,
+            live_stale_secs: None,
         }
     }
 }
@@ -125,6 +152,9 @@ pub struct SettingsUpdate {
     pub request_ttl_secs: Option<u64>,
     pub game_modes: Option<Vec<GameModePolicy>>,
     pub admins: Option<Vec<Principal>>,
+    pub lobby_listed_secs: Option<u64>,
+    pub start_request_secs: Option<u64>,
+    pub live_stale_secs: Option<u64>,
 }
 
 /// Init / upgrade argument. Everything is optional so `()` and `(null)` work.
@@ -297,54 +327,136 @@ pub struct GameRequestView {
     pub expires_at: Timestamp,
 }
 
+/// The caller's lobby overview, polled by the home page.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
 pub struct Lobby {
     pub incoming: Vec<GameRequestView>,
     pub outgoing: Vec<GameRequestView>,
     pub in_queue: bool,
     pub active_game: Option<GameId>,
-    /// The caller's team's open share-link challenge, if any.
-    pub challenge: Option<ChallengeView>,
+    /// The open lobby the caller's team hosts, if any.
+    pub hosting: Option<LobbyView>,
+    /// The open lobby the caller's team sits in as the guest, if any.
+    pub joined: Option<LobbyView>,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChallengeStatus {
+pub enum LobbyStatus {
     Open,
-    Accepted,
-    Cancelled,
+    /// Both players confirmed; `game_id` is set.
+    Started,
+    /// The host closed it, or one of the teams started another game.
+    Closed,
+    /// Nobody started a game within the lobby's lifetime (24 h).
     Expired,
 }
 
-#[derive(CandidType, Deserialize, Clone, Debug)]
-pub struct ChallengeOpts {
-    pub min_elo: Option<u64>,
-    /// Listed in `open_challenges`; private ones are reachable only by code.
+#[derive(CandidType, Deserialize, Clone, Debug, Default)]
+pub struct LobbyOpts {
+    /// Listed in Browse; private lobbies are reachable only by link.
     pub public: bool,
+    /// ELO range for guests, stored ×100 like `Team::elo`.
+    pub min_elo: Option<u64>,
+    pub max_elo: Option<u64>,
+    /// Only this team may join. It sees the lobby under Invites.
+    pub invited_team: Option<TeamId>,
 }
 
-/// Stored share-link challenge (its own stable map; never reuse another type's layout).
+/// One player asked to start; the other has until `expires_at` to confirm.
+#[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartRequest {
+    pub by: TeamId,
+    pub expires_at: Timestamp,
+}
+
+/// Stored lobby (its own stable map; never reuse another type's layout).
+/// Times are checked when read, no timer changes them.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Challenge {
+pub struct GameLobby {
     pub code: String,
     pub host_team: TeamId,
-    pub min_elo: Option<u64>,
     pub public: bool,
+    pub min_elo: Option<u64>,
+    pub max_elo: Option<u64>,
+    pub invited_team: Option<TeamId>,
+    pub guest_team: Option<TeamId>,
+    pub start_request: Option<StartRequest>,
     pub created_at: Timestamp,
+    /// Shown in Browse until then (public lobbies with a free seat only).
+    pub listed_until: Timestamp,
     pub expires_at: Timestamp,
-    pub status: ChallengeStatus,
+    pub status: LobbyStatus,
     pub game_id: Option<GameId>,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
-pub struct ChallengeView {
+pub struct LobbyView {
     pub code: String,
     pub host: TeamView,
-    pub min_elo: Option<u64>,
+    pub guest: Option<TeamView>,
+    pub invited: Option<TeamView>,
     pub public: bool,
+    pub min_elo: Option<u64>,
+    pub max_elo: Option<u64>,
     pub created_at: Timestamp,
+    pub listed_until: Timestamp,
     pub expires_at: Timestamp,
-    pub status: ChallengeStatus,
+    /// In the Browse list right now.
+    pub listed: bool,
+    /// Status as of the call: an open lobby past `expires_at` reads `Expired`.
+    pub status: LobbyStatus,
     pub game_id: Option<GameId>,
+    /// Only while it is still waiting for an answer.
+    pub start_request: Option<StartRequest>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct LobbyList {
+    /// Public lobbies with a free seat, newest first.
+    pub lobbies: Vec<LobbyView>,
+    /// Open lobbies that invite the caller's team.
+    pub invites: Vec<LobbyView>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub enum QuickMatch {
+    /// Took the seat in someone's lobby and asked to start.
+    Joined(LobbyView),
+    /// Nothing fitting was open: this is the caller's own public lobby.
+    Created(LobbyView),
+}
+
+/// Results between two teams, from the first team's side.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct HeadToHead {
+    pub played: u64,
+    pub wins: u64,
+    pub draws: u64,
+    pub losses: u64,
+    /// Newest first, at most 5.
+    pub last: Vec<Outcome>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct GoalMark {
+    pub turn: u32,
+    pub side: Side,
+}
+
+/// A game in progress for the Live games list.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct LiveGame {
+    pub id: GameId,
+    pub team1: TeamView,
+    pub team2: TeamView,
+    pub score1: u8,
+    pub score2: u8,
+    pub turns_played: u32,
+    pub max_turns: u32,
+    pub created_at: Timestamp,
+    /// When the last turn resolved (the start, before the first one).
+    pub last_move_at: Timestamp,
+    pub goals: Vec<GoalMark>,
 }
 
 // ---------------------------------------------------------------- games

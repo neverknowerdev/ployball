@@ -69,8 +69,9 @@ const TEAM_GAMES: MemoryId = MemoryId::new(16);
 const EMAILS: MemoryId = MemoryId::new(17);
 const PENDING_AUTHS: MemoryId = MemoryId::new(18);
 const STORED_TURNS: MemoryId = MemoryId::new(19);
-const CHALLENGES: MemoryId = MemoryId::new(20);
-const CHALLENGE_BY_TEAM: MemoryId = MemoryId::new(21);
+const LOBBIES: MemoryId = MemoryId::new(20);
+const LOBBY_BY_HOST: MemoryId = MemoryId::new(21);
+const LOBBY_BY_GUEST: MemoryId = MemoryId::new(22);
 
 pub struct Store {
     pub settings: StableCell<Stored<Settings>, Mem>,
@@ -103,10 +104,12 @@ pub struct Store {
     pub team_games: StableBTreeMap<(u64, u64), (), Mem>,
     /// lower-cased email -> password hash and lockout state
     pub emails: StableBTreeMap<String, Stored<EmailCredential>, Mem>,
-    /// share-link challenge code -> challenge
-    pub challenges: StableBTreeMap<String, Stored<Challenge>, Mem>,
-    /// host team id -> code of its (at most one) open challenge
-    pub challenge_by_team: StableBTreeMap<u64, String, Mem>,
+    /// lobby code -> lobby (kept a day past expiry, then purged)
+    pub lobbies: StableBTreeMap<String, Stored<GameLobby>, Mem>,
+    /// host team id -> code of the open lobby it hosts (at most one)
+    pub lobby_by_host: StableBTreeMap<u64, String, Mem>,
+    /// guest team id -> code of the open lobby it sits in (at most one)
+    pub lobby_by_guest: StableBTreeMap<u64, String, Mem>,
 }
 
 thread_local! {
@@ -140,8 +143,9 @@ impl Store {
             nullifiers: StableBTreeMap::init(mem(NULLIFIERS)),
             team_games: StableBTreeMap::init(mem(TEAM_GAMES)),
             emails: StableBTreeMap::init(mem(EMAILS)),
-            challenges: StableBTreeMap::init(mem(CHALLENGES)),
-            challenge_by_team: StableBTreeMap::init(mem(CHALLENGE_BY_TEAM)),
+            lobbies: StableBTreeMap::init(mem(LOBBIES)),
+            lobby_by_host: StableBTreeMap::init(mem(LOBBY_BY_HOST)),
+            lobby_by_guest: StableBTreeMap::init(mem(LOBBY_BY_GUEST)),
         }
     }
 
@@ -182,6 +186,14 @@ impl Store {
 
     pub fn put_game(&mut self, g: Game) {
         self.games.insert(g.id, Stored(g));
+    }
+
+    pub fn lobby(&self, code: &str) -> Option<GameLobby> {
+        self.lobbies.get(&code.to_string()).map(|l| l.0)
+    }
+
+    pub fn put_lobby(&mut self, l: GameLobby) {
+        self.lobbies.insert(l.code.clone(), Stored(l));
     }
 
     pub fn request(&self, id: RequestId) -> Option<GameRequest> {

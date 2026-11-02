@@ -152,6 +152,20 @@ pub fn leaderboard(s: &Store, offset: u64, limit: u64) -> Vec<TeamView> {
     teams.iter().skip(offset as usize).take(limit.min(100) as usize).map(|t| view_of(s, t)).collect()
 }
 
+/// 1-based place on the leaderboard (same order as `leaderboard`).
+pub fn rank(s: &Store, team_id: TeamId) -> Option<u64> {
+    let me = s.team(team_id)?;
+    let ahead = s
+        .teams
+        .values()
+        .filter(|t| {
+            let t = &t.0;
+            (t.elo, t.wins, std::cmp::Reverse(t.id)) > (me.elo, me.wins, std::cmp::Reverse(me.id))
+        })
+        .count() as u64;
+    Some(ahead + 1)
+}
+
 pub fn search(s: &Store, query: &str, limit: u64) -> Vec<TeamView> {
     let q = query.trim().to_lowercase();
     let limit = limit.min(50) as usize;
