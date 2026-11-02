@@ -85,6 +85,15 @@ jobs:
           ref: ${{ env.HEAD_SHA }}
           fetch-depth: 0
 
+      # Staging scripts come from the workflow's own commit (main), not from the
+      # PR: the PR may predate a fix to them, and they handle the Cloudflare token.
+      - name: Check out the staging scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .staging-ci
+          sparse-checkout: .github/scripts
+
       - name: Version
         id: version
         run: |
@@ -117,7 +126,7 @@ jobs:
           curl -fsSL -o "$CLOUDFLARED" \
             https://github.com/cloudflare/cloudflared/releases/download/2025.8.1/cloudflared-linux-amd64
           chmod +x "$CLOUDFLARED"
-          ../.github/scripts/staging-tunnel.sh "$FRONTEND"
+          "$GITHUB_WORKSPACE/.staging-ci/.github/scripts/staging-tunnel.sh" "$FRONTEND"
           url="https://$STAGING_HOST"
           # Wait until the app and the API answer through the tunnel.
           for _ in $(seq 60); do
@@ -127,7 +136,7 @@ jobs:
             fi
             sleep 5
           done
-          tail -n 50 "$RUNNER_TEMP/cloudflared.log"
+          tail -n 50 "$RUNNER_TEMP/cloudflared.log" "$RUNNER_TEMP/staging-proxy.log"
           exit 1
 
       - name: Publish the link
@@ -170,6 +179,7 @@ jobs:
           while (( $(date +%s) < end )); do
             sleep 300
             pgrep -x cloudflared >/dev/null || { echo "tunnel exited"; tail -n 50 "$RUNNER_TEMP/cloudflared.log"; exit 1; }
+            pgrep -f staging-proxy.mjs >/dev/null || { echo "proxy exited"; tail -n 50 "$RUNNER_TEMP/staging-proxy.log"; exit 1; }
             icp network ping >/dev/null || { echo "local network stopped"; exit 1; }
           done
 
