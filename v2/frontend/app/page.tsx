@@ -19,14 +19,11 @@ import {
   WalletDropdown,
   WalletDropdownDisconnect,
 } from "@coinbase/onchainkit/wallet";
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useChainId } from "wagmi";
 import { CreateTeamModal } from "./components/CreateTeamModal";
 import { RenameTeamModal } from "./components/RenameTeamModal";
-import { SearchOpponentModal } from "./components/SearchOpponentModal";
-import { ChallengeModal } from "./components/ChallengeModal";
-import { OpenChallenges } from "./components/OpenChallenges";
-import { GameRequestModal } from "./components/GameRequestModal";
+import { OpenLobbyCard, useMyLobby } from "./components/lobby/OpenLobbyCard";
 import { ChainBadge } from "./components/ChainBadge";
 import { AuthModal, type AuthMode } from "./components/AuthModal";
 import { getName } from "@coinbase/onchainkit/identity";
@@ -36,13 +33,11 @@ import 'react-toastify/dist/ReactToastify.css';
 import React from "react";
 import { Leaderboard } from './components/Leaderboard';
 import { GlobalStats } from './components/GlobalStats';
-import { api, errorText, formatElo, nsToMs, ok, type GameRequestView } from '@/lib/backend';
+import { api, errorText, formatElo, nsToMs, ok } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
 import { chainName, homeChainName } from '@/lib/chains';
 import { gameUrl } from '@/lib/routes';
 import { useSession } from './session';
-
-const LOBBY_POLL_MS = 3000;
 
 export default function App() {
   const { setFrameReady, isFrameReady, context } = useMiniKit();
@@ -57,9 +52,7 @@ export default function App() {
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
   const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
-  const [isSearchOpponentModalOpen, setIsSearchOpponentModalOpen] = useState(false);
-  const [isChallengeModalOpen, setIsChallengeModalOpen] = useState(false);
-  const [gameRequest, setGameRequest] = useState<GameRequestView | null>(null);
+  const { lobby, reload: reloadLobby } = useMyLobby();
   const [username, setUsername] = useState<string | null>(null);
   const error = sessionError;
 
@@ -129,12 +122,8 @@ export default function App() {
       return;
     }
 
-    setIsSearchOpponentModalOpen(true);
+    window.location.href = "/play/";
   }, [teamInfo]);
-
-  const handleCancelSearch = useCallback(() => {
-    setIsSearchOpponentModalOpen(false);
-  }, []);
 
   const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string) => {
     if (!address && !session) {
@@ -208,42 +197,6 @@ export default function App() {
       setFrameReady();
     }
   }, [setFrameReady, isFrameReady]);
-
-  // Lobby: invites for our team, and jump into a game as soon as it starts
-  // (an invite we sent was accepted). Replaces v1's Ably team channel.
-  const knownGame = useRef<bigint | undefined>(undefined);
-  useEffect(() => {
-    if (!session || !teamInfo) return;
-    knownGame.current = teamInfo.active_game;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const lobby = ok(await api().lobby());
-        if (stopped) return;
-        if (lobby.active_game !== undefined && lobby.active_game !== knownGame.current) {
-          window.location.href = gameUrl(lobby.active_game);
-          return;
-        }
-        const request = lobby.incoming[0] ?? lobby.outgoing[0] ?? null;
-        setGameRequest((current) => (current?.id === request?.id ? current : request));
-        if (request) {
-          // The invite replaces the search, so stop searching for real too:
-          // otherwise a third player could still be matched with us.
-          setIsSearchOpponentModalOpen(false);
-          if (lobby.in_queue) await api().leave_queue().catch(() => {});
-        }
-      } catch (e) {
-        console.error('Lobby poll failed:', e);
-      }
-      if (!stopped) timer = setTimeout(poll, LOBBY_POLL_MS);
-    };
-    poll();
-    return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [session, teamInfo?.id, teamInfo?.active_game]);
 
   const signInChains = settings?.chains.filter((c) => c.enabled).map((c) => Number(c.chain_id)) ?? [];
   const wrongChain = isConnected && settings && !signInChains.includes(chainId) && !session;
@@ -515,6 +468,9 @@ export default function App() {
           </div>
         )}
 
+        {/* The team's open lobby: waiting, opponent joined, or unlisted */}
+        <OpenLobbyCard lobby={lobby} onChange={reloadLobby} />
+
         {/* Primary actions next to team block */}
         <div className="w-full max-w-md mt-2 mb-2">
           <div className="flex justify-center mb-6">
@@ -536,14 +492,9 @@ export default function App() {
                   Play Now
                 </button>
                 {!canPlay && <p className="text-xs text-gray-300 mt-2">Sign in to play</p>}
-                {canPlay && teamInfo && (
-                  <button
-                    onClick={() => setIsChallengeModalOpen(true)}
-                    className="mt-3 text-sm text-gray-200 hover:text-white underline"
-                  >
-                    Challenge via link
-                  </button>
-                )}
+                <a href="/live/" className="mt-3 text-sm text-gray-200 hover:text-white underline">
+                  Watch live games
+                </a>
               </div>
             )}
           </div>
@@ -553,8 +504,6 @@ export default function App() {
           </div> */}
         </div>
 
-        {/* Public challenges from share links */}
-        <OpenChallenges className="mb-4" />
 
         {/* Global game stats */}
         <GlobalStats className="mb-2" />
@@ -599,24 +548,6 @@ export default function App() {
         }
       />
 
-      {/* Search Opponent Modal */}
-      <SearchOpponentModal
-        isOpen={isSearchOpponentModalOpen}
-        onClose={() => setIsSearchOpponentModalOpen(false)}
-        onCancel={handleCancelSearch}
-      />
-
-      <ChallengeModal isOpen={isChallengeModalOpen} onClose={() => setIsChallengeModalOpen(false)} />
-
-      {/* Game Request Modal */}
-      {gameRequest && (
-        <GameRequestModal
-          isOpen={true}
-          onClose={() => setGameRequest(null)}
-          request={gameRequest}
-          current_team_id={teamInfo?.id ?? null}
-        />
-      )}
       {/* Toast notifications container */}
       <ToastContainer
         position="top-center"
