@@ -110,9 +110,6 @@ pub fn view(game: &Game, viewer: Option<UserId>) -> GameView {
 /// Per-turn seed from fresh `raw_rand` bytes fetched after both sides
 /// committed, so nobody (not even a node) can know the rolls while moves can
 /// still change. Stored with the turn so it can be replayed and checked.
-/// Bytes of the turn seed kept in `StoredTurn`.
-pub const STORED_SEED_BYTES: usize = 16;
-
 pub fn turn_seed(randomness: &[u8], game_id: GameId, turn: u32) -> Vec<u8> {
     let mut h = Sha256::new();
     h.update(randomness);
@@ -214,9 +211,7 @@ fn resolve(s: &mut Store, game: &mut Game, now: Timestamp, randomness: &[u8]) {
         turn,
         moves1: pack_moves(&m1),
         moves2: pack_moves(&m2),
-        // The clash results are stored, so only a 16-byte prefix of the seed is
-        // kept as a commitment; this keeps the encoded turn in one allocation slot.
-        seed: seed[..STORED_SEED_BYTES].to_vec(),
+        seed,
         clashes: pack_clashes(&outcome.clashes),
         goal: outcome.goal,
         resolved_at: now,

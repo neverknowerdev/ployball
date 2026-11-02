@@ -379,7 +379,7 @@ fn full_game_by_invite_ends_after_max_turns() {
     assert_eq!(views[0].team2_moves, keeper_stays(Side::Team2));
     let stored: Vec<_> = state::with(|s| s.turns.range((game_id, 0)..=(game_id, u32::MAX)).map(|e| e.value().0).collect());
     assert_eq!(stored.len(), 45);
-    assert!(stored.iter().all(|t| candid::encode_one(t).unwrap().len() < 150));
+    assert!(stored.iter().all(|t| candid::encode_one(t).unwrap().len() < 175));
     assert_eq!((game.rules_version, game.formation1, game.formation2), (Some(1), Some(0), Some(0)));
 
     let team_a = state::with(|s| s.team(ta)).unwrap();
@@ -542,7 +542,7 @@ fn a_turn_waits_for_fresh_randomness_after_both_commits() {
     assert!(r.resolved);
     assert_eq!(r.game.turns_played, 1);
     let turn = state::with(|s| games::turns(s, game_id, 1, 1)).remove(0);
-    assert_eq!(turn.seed, games::turn_seed(&[9; 32], game_id, 1)[..games::STORED_SEED_BYTES]);
+    assert_eq!(turn.seed, games::turn_seed(&[9; 32], game_id, 1));
     assert!(state::with(games::games_awaiting_resolution).is_empty());
     // A late retry with other bytes can't resolve the turn again.
     assert!(!state::with_mut(|s| games::resolve_pending(s, None, T0, game_id, 1, &[7; 32])).unwrap().resolved);
@@ -576,14 +576,15 @@ fn a_typical_stored_turn_is_compact() {
         turn: 45,
         moves1: ployball_engine::pack::pack_moves(&m1),
         moves2: ployball_engine::pack::pack_moves(&m2),
-        seed: vec![0xab; games::STORED_SEED_BYTES],
+        seed: vec![0xab; 32],
         clashes: ployball_engine::pack::pack_clashes(&[clash]),
         goal: None,
         resolved_at: T0,
     };
     let len = candid::encode_one(&t).unwrap().len();
     println!("encoded StoredTurn: {len} bytes");
-    assert!(len < 150, "{len}");
+    // The stable map stores values up to ~175 bytes in one allocation slot.
+    assert!(len < 165, "{len}");
 }
 
 #[test]
