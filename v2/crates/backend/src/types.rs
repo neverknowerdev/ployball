@@ -86,8 +86,13 @@ pub struct Settings {
     /// A game with no resolved turn for this long drops off Live games.
     /// `None` = 15 minutes.
     pub live_stale_secs: Option<u64>,
+    /// Half-width of the "Near me" ELO filter when creating a lobby, stored
+    /// ×100 like `Team::elo`. `None` = 2000 (±20.00). A setting so a rating
+    /// rescale only needs a settings update.
+    pub lobby_near_elo: Option<u64>,
 }
 
+pub const DEFAULT_LOBBY_NEAR_ELO: u64 = 2000;
 pub const DEFAULT_LOBBY_LISTED_SECS: u64 = 30 * 60;
 pub const DEFAULT_START_REQUEST_SECS: u64 = 30;
 pub const DEFAULT_LIVE_STALE_SECS: u64 = 15 * 60;
@@ -101,6 +106,9 @@ impl Settings {
     }
     pub fn live_stale_secs(&self) -> u64 {
         self.live_stale_secs.unwrap_or(DEFAULT_LIVE_STALE_SECS)
+    }
+    pub fn lobby_near_elo(&self) -> u64 {
+        self.lobby_near_elo.unwrap_or(DEFAULT_LOBBY_NEAR_ELO)
     }
 }
 
@@ -124,6 +132,7 @@ impl Default for Settings {
             lobby_listed_secs: None,
             start_request_secs: None,
             live_stale_secs: None,
+            lobby_near_elo: None,
         }
     }
 }
@@ -155,6 +164,7 @@ pub struct SettingsUpdate {
     pub lobby_listed_secs: Option<u64>,
     pub start_request_secs: Option<u64>,
     pub live_stale_secs: Option<u64>,
+    pub lobby_near_elo: Option<u64>,
 }
 
 /// Init / upgrade argument. Everything is optional so `()` and `(null)` work.

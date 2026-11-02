@@ -1006,5 +1006,8 @@ fn lobby_settings_are_validated() {
     assert!(state::with_mut(|s| crate::apply_settings(s, bad)).is_err());
     let good = SettingsUpdate { start_request_secs: Some(15), lobby_listed_secs: Some(600), live_stale_secs: Some(300), ..Default::default() };
     let v = state::with_mut(|s| crate::apply_settings(s, good)).unwrap();
-    assert_eq!((v.start_request_secs(), v.lobby_listed_secs(), v.live_stale_secs()), (15, 600, 300));
+    assert_eq!((v.start_request_secs(), v.lobby_listed_secs(), v.live_stale_secs(), v.lobby_near_elo()), (15, 600, 300, 2000));
+    let v = state::with_mut(|s| crate::apply_settings(s, SettingsUpdate { lobby_near_elo: Some(15_000), ..Default::default() })).unwrap();
+    assert_eq!(v.lobby_near_elo(), 15_000);
+    assert!(state::with_mut(|s| crate::apply_settings(s, SettingsUpdate { lobby_near_elo: Some(0), ..Default::default() })).is_err());
 }

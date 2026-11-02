@@ -303,6 +303,10 @@ type Settings = record {
   start_request_secs : opt nat64;
   // Extra admins besides the canister controllers.
   admins : vec principal;
+  // Half-width of the "Near me" ELO filter when creating a lobby, stored
+  // ×100 like `Team::elo`. `None` = 2000 (±20.00). A setting so a rating
+  // rescale only needs a settings update.
+  lobby_near_elo : opt nat64;
   chains : vec ChainConfig;
   // How long a public lobby stays in the Browse list after it opens (or is
   // listed again). `None` = 30 minutes. The link keeps working after.
@@ -323,6 +327,7 @@ type SettingsUpdate = record {
   allowed_domains : opt vec text;
   start_request_secs : opt nat64;
   admins : opt vec principal;
+  lobby_near_elo : opt nat64;
   chains : opt vec ChainConfig;
   lobby_listed_secs : opt nat64;
   min_session_ttl_secs : opt nat64;

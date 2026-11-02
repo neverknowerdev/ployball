@@ -137,13 +137,18 @@ fn apply_settings(s: &mut state::Store, u: SettingsUpdate) -> Res<Settings> {
     if let Some(x) = u.live_stale_secs {
         v.live_stale_secs = Some(x);
     }
+    if let Some(x) = u.lobby_near_elo {
+        v.lobby_near_elo = Some(x);
+    }
     if v.min_session_ttl_secs > v.default_session_ttl_secs || v.default_session_ttl_secs > v.max_session_ttl_secs {
         return Err("session lengths must satisfy min <= default <= max".into());
     }
     if v.move_timeout_secs < 10 || !(1..=200).contains(&v.max_turns) || v.sign_in_ttl_secs < 60 || v.request_ttl_secs < 30 {
         return Err("setting out of range".into());
     }
-    if !(60..=DAY_SECS).contains(&v.lobby_listed_secs()) || !(10..=600).contains(&v.start_request_secs()) || !(120..=DAY_SECS).contains(&v.live_stale_secs()) {
+    if !(60..=DAY_SECS).contains(&v.lobby_listed_secs()) || !(10..=600).contains(&v.start_request_secs()) || !(120..=DAY_SECS).contains(&v.live_stale_secs())
+        || !(1..=1_000_000).contains(&v.lobby_near_elo())
+    {
         return Err("lobby or live-game setting out of range".into());
     }
     v.allowed_domains = v.allowed_domains.iter().map(|d| d.trim().to_ascii_lowercase()).collect();

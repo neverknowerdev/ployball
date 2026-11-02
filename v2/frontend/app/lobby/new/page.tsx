@@ -11,11 +11,13 @@ import { AuthModal } from '../../components/AuthModal';
 import { Button, Card, Crest, Label, Screen } from '../../components/lobby/ui';
 
 type EloFilter = 'any' | 'near' | 'custom';
-/** "Near me": ±20.00 ELO (stored ×100). */
-const NEAR = 2000n;
+/** "Near me" when settings haven't loaded: ±20.00 ELO (stored ×100). */
+const DEFAULT_NEAR = 2000n;
 
 export default function CreateLobbyPage() {
-    const { team, session, isConnected, ensureSignedIn } = useSession();
+    const { team, session, isConnected, settings, ensureSignedIn } = useSession();
+    // The range is a canister setting, so a rating rescale needs no deploy.
+    const NEAR = settings?.lobby_near_elo ?? DEFAULT_NEAR;
     const [isPublic, setIsPublic] = useState(true);
     const [elo, setElo] = useState<EloFilter>('any');
     const [min, setMin] = useState('');
