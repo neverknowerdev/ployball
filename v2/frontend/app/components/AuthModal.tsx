@@ -69,7 +69,7 @@ export function AuthModal({ isOpen, initialMode = "login", onClose, onDone }: Au
     const { connectors, connectAsync } = useConnect();
     const [step, setStep] = useState<Step>("email");
     // Email step only: sign in to an existing account, or create one.
-    const [signUp, setSignUp] = useState(false);
+    const [signUp, setSignUp] = useState(initialMode === "signup");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [confirm, setConfirm] = useState("");

@@ -13,8 +13,14 @@ export async function newPlayer(browser: Browser): Promise<Page> {
 
 /** Fills the email sign-up form in the open auth modal. */
 export async function fillSignUp(page: Page, email = `${uniqueName('p').replace(/\s/g, '')}@e2e.test`) {
+    // The modal may open on sign-in and switch to sign-up right after
+    // mounting, so wait for either form and only switch when still needed.
     const create = page.getByRole('button', { name: 'Create an account' });
-    if (await create.isVisible().catch(() => false)) await create.click();
+    const confirm = page.locator('#confirm');
+    await expect(confirm.or(create)).toBeVisible();
+    await page.waitForTimeout(300);
+    if (!(await confirm.isVisible())) await create.click({ timeout: 5_000 });
+    await expect(confirm).toBeVisible();
     await page.locator('#email').fill(email);
     await page.locator('#password').fill('correct horse battery');
     await page.locator('#confirm').fill('correct horse battery');
