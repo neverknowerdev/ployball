@@ -6,6 +6,11 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Version of the rules a game is played under. Stored with each game so
+/// future rule changes (clash odds, move types, reach) can keep old games
+/// replayable; bump it whenever the rules change.
+pub const RULES_VERSION: u8 = 1;
+
 pub const FIELD_WIDTH: i32 = 15;
 pub const FIELD_HEIGHT: i32 = 11;
 pub const PLAYERS_PER_TEAM: usize = 6;
@@ -109,15 +114,48 @@ pub struct Frame {
     pub board: Board,
 }
 
+/// A contested ball: both teams have a player on the ball's cell. The result
+/// is recorded so a turn can be replayed under any later rules.
+#[cfg_attr(feature = "candid", derive(candid::CandidType))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Clash {
+    /// Index of the resolution step (loop iteration) the clash happened in.
+    pub step: u8,
+    pub team1_player: u8,
+    pub team2_player: u8,
+    pub winner: Side,
+}
+
+/// Where clash results come from.
+pub enum ClashSource<'a> {
+    /// Live play: the tackle rule, otherwise a roll 0..=99 decides.
+    Roll(&'a mut dyn FnMut() -> u8),
+    /// Replay of a stored turn: recorded winners, matched by
+    /// (step, team 1 player, team 2 player). A clash with no record (the rules
+    /// changed since) uses the tackle rule, then goes to the side that held
+    /// the ball before the clash (team 1 when nobody did).
+    Replay(&'a [Clash]),
+}
+
+pub struct ResolveOptions<'a> {
+    pub clashes: ClashSource<'a>,
+    /// Build `TurnOutcome::frames`; live resolution skips them.
+    pub collect_frames: bool,
+    /// Formation ids, used for the kick-off after a goal.
+    pub formation1: u8,
+    pub formation2: u8,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TurnOutcome {
-    /// Every intermediate state; the last one is the new board.
+    /// Every intermediate state; the last one is the new board. Empty when
+    /// frames were not collected.
     pub frames: Vec<Frame>,
     pub board: Board,
     /// The team that scored this turn, if any.
     pub goal: Option<Side>,
-    /// Random rolls (0..=99) consumed by clashes, in order.
-    pub rolls: Vec<u8>,
+    /// Every clash of the turn, in order, with its winner.
+    pub clashes: Vec<Clash>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,30 +178,48 @@ fn err(side: Side, player_id: Option<u8>, message: impl Into<String>) -> MoveErr
     MoveError { side, player_id, message: message.into() }
 }
 
-/// Kick-off positions. The team with the ball has its forward on the centre
-/// spot (8, 5); this mirrors `fillStartPositions` in v1.
-pub fn start_positions(team_with_ball: Side) -> Board {
+/// Number of known formations; ids from `0..FORMATIONS` are defined, any other
+/// id falls back to 0.
+pub const FORMATIONS: u8 = 1;
+
+/// One team's kick-off positions in a formation. The team with the ball has
+/// its forward on the centre spot (8, 5).
+fn formation_positions(side: Side, has_ball: bool, formation: u8) -> Vec<Pos> {
     let p = Pos::new;
-    match team_with_ball {
-        Side::Team1 => Board {
-            team1: vec![p(1, 5), p(4, 2), p(4, 8), p(6, 3), p(6, 7), p(8, 5)],
-            team2: vec![p(15, 5), p(12, 2), p(12, 8), p(10, 2), p(10, 8), p(10, 5)],
-            ball: p(8, 5),
-            ball_owner: Some(Side::Team1),
-        },
-        Side::Team2 => Board {
-            team1: vec![p(1, 5), p(4, 2), p(4, 8), p(6, 2), p(6, 8), p(6, 5)],
-            team2: vec![p(15, 5), p(12, 2), p(12, 8), p(10, 3), p(10, 7), p(8, 5)],
-            ball: p(8, 5),
-            ball_owner: Some(Side::Team2),
-        },
+    // Only formation 0 exists so far; unknown ids use it.
+    let _ = formation;
+    match (side, has_ball) {
+        (Side::Team1, true) => vec![p(1, 5), p(4, 2), p(4, 8), p(6, 3), p(6, 7), p(8, 5)],
+        (Side::Team1, false) => vec![p(1, 5), p(4, 2), p(4, 8), p(6, 2), p(6, 8), p(6, 5)],
+        (Side::Team2, true) => vec![p(15, 5), p(12, 2), p(12, 8), p(10, 3), p(10, 7), p(8, 5)],
+        (Side::Team2, false) => vec![p(15, 5), p(12, 2), p(12, 8), p(10, 2), p(10, 8), p(10, 5)],
     }
+}
+
+/// Kick-off positions with each team's formation. This mirrors
+/// `fillStartPositions` in v1 for formation 0.
+pub fn start_positions_for(team_with_ball: Side, formation1: u8, formation2: u8) -> Board {
+    Board {
+        team1: formation_positions(Side::Team1, team_with_ball == Side::Team1, formation1),
+        team2: formation_positions(Side::Team2, team_with_ball == Side::Team2, formation2),
+        ball: Pos::new(8, 5),
+        ball_owner: Some(team_with_ball),
+    }
+}
+
+/// Kick-off positions in the default formation.
+pub fn start_positions(team_with_ball: Side) -> Board {
+    start_positions_for(team_with_ball, 0, 0)
 }
 
 /// A new game starts with team 1 (the side that sent the invite) on the ball,
 /// as in the v1 contract.
+pub fn new_game_board_for(formation1: u8, formation2: u8) -> Board {
+    start_positions_for(Side::Team1, formation1, formation2)
+}
+
 pub fn new_game_board() -> Board {
-    start_positions(Side::Team1)
+    new_game_board_for(0, 0)
 }
 
 pub fn is_in_gates(x: i32, y: i32) -> bool {
@@ -347,14 +403,12 @@ enum PathKey {
 
 /// Resolves one simultaneous turn. Moves must already be validated.
 ///
-/// `next_roll` supplies random numbers 0..=99 for clashes; the backend derives
-/// them from the IC's `raw_rand` so any turn can be replayed from its seed.
-pub fn resolve_turn(
-    board: &Board,
-    team1_moves: &[Move],
-    team2_moves: &[Move],
-    next_roll: &mut dyn FnMut() -> u8,
-) -> TurnOutcome {
+/// Clash results come from `options.clashes`: live play rolls (the backend
+/// derives the rolls from the IC's `raw_rand`), a replay reuses the recorded
+/// winners. A replay does not validate the moves either.
+pub fn resolve_turn(board: &Board, team1_moves: &[Move], team2_moves: &[Move], mut options: ResolveOptions<'_>) -> TurnOutcome {
+    let collect = options.collect_frames;
+    let (f1, f2) = (options.formation1, options.formation2);
     let mut b = board.clone();
     // v1 `restoreState`: the player standing on the ball holds it.
     let mut holder: Option<(Side, u8)> = ball_holder(&b);
@@ -376,8 +430,8 @@ pub fn resolve_turn(
         paths.iter().find(|(k, _, _)| *k == PathKey::Player(side, id)).map(|(_, _, t)| *t)
     };
 
-    let mut frames = Vec::new();
-    let mut rolls = Vec::new();
+    let mut frames: Vec<Frame> = Vec::new();
+    let mut clashes: Vec<Clash> = Vec::new();
     let mut goal = None;
     let mut ball_path_active = true;
 
@@ -412,14 +466,18 @@ pub fn resolve_turn(
 
                     if let Some(gate) = gate_at(cell) {
                         let scorer = gate.other();
-                        frames.push(Frame {
-                            kind: if scorer == Side::Team1 { FrameKind::GoalTeam1 } else { FrameKind::GoalTeam2 },
-                            board: b.clone(),
-                        });
+                        if collect {
+                            frames.push(Frame {
+                                kind: if scorer == Side::Team1 { FrameKind::GoalTeam1 } else { FrameKind::GoalTeam2 },
+                                board: b.clone(),
+                            });
+                        }
                         goal = Some(scorer);
                         // The team that conceded kicks off.
-                        b = start_positions(gate);
-                        frames.push(Frame { kind: FrameKind::StartPositions, board: b.clone() });
+                        b = start_positions_for(gate, f1, f2);
+                        if collect {
+                            frames.push(Frame { kind: FrameKind::StartPositions, board: b.clone() });
+                        }
                         break 'steps;
                     }
                 }
@@ -434,19 +492,30 @@ pub fn resolve_turn(
                 (Some(p1), Some(p2)) => {
                     let m1 = move_type_of(&paths, Side::Team1, p1);
                     let m2 = move_type_of(&paths, Side::Team2, p2);
-                    let winner = if holder == Some((Side::Team1, p1)) && m2 == Some(MoveType::Tackle) {
-                        Side::Team2
+                    let step = i as u8;
+                    let tackle_rule = if holder == Some((Side::Team1, p1)) && m2 == Some(MoveType::Tackle) {
+                        Some(Side::Team2)
                     } else if holder == Some((Side::Team2, p2)) && m1 == Some(MoveType::Tackle) {
-                        Side::Team1
+                        Some(Side::Team1)
                     } else {
-                        let roll = next_roll() % 100;
-                        rolls.push(roll);
-                        if roll < CLASH_TEAM1_WINS_BELOW {
-                            Side::Team1
-                        } else {
-                            Side::Team2
-                        }
+                        None
                     };
+                    let winner = match &mut options.clashes {
+                        ClashSource::Roll(next_roll) => tackle_rule.unwrap_or_else(|| {
+                            if next_roll() % 100 < CLASH_TEAM1_WINS_BELOW {
+                                Side::Team1
+                            } else {
+                                Side::Team2
+                            }
+                        }),
+                        ClashSource::Replay(recorded) => recorded
+                            .iter()
+                            .find(|c| c.step == step && c.team1_player == p1 && c.team2_player == p2)
+                            .map(|c| c.winner)
+                            .or(tackle_rule)
+                            .unwrap_or_else(|| holder.map_or(Side::Team1, |(side, _)| side)),
+                    };
+                    clashes.push(Clash { step, team1_player: p1, team2_player: p2, winner });
                     holder = Some(match winner {
                         Side::Team1 => (Side::Team1, p1),
                         Side::Team2 => (Side::Team2, p2),
@@ -472,15 +541,16 @@ pub fn resolve_turn(
             }
         }
 
-        frames.push(Frame { kind: FrameKind::Move, board: b.clone() });
+        if collect {
+            frames.push(Frame { kind: FrameKind::Move, board: b.clone() });
+        }
     }
 
-    if frames.is_empty() {
+    if collect && frames.is_empty() {
         // Every player tackled in place: nothing moves, but the turn still counts.
         frames.push(Frame { kind: FrameKind::Move, board: b.clone() });
     }
-    let board = frames.last().map(|f| f.board.clone()).unwrap_or(b);
-    TurnOutcome { frames, board, goal, rolls }
+    TurnOutcome { frames, board: b, goal, clashes }
 }
 
 #[cfg(test)]
@@ -489,6 +559,14 @@ mod tests {
 
     fn mv(player_id: u8, move_type: MoveType, from: (u8, u8), to: (u8, u8)) -> Move {
         Move { player_id, move_type, from: Pos::new(from.0, from.1), to: Pos::new(to.0, to.1) }
+    }
+
+    fn live(roll: &mut dyn FnMut() -> u8) -> ResolveOptions<'_> {
+        ResolveOptions { clashes: ClashSource::Roll(roll), collect_frames: true, formation1: 0, formation2: 0 }
+    }
+
+    fn replay(clashes: &[Clash], collect_frames: bool) -> ResolveOptions<'_> {
+        ResolveOptions { clashes: ClashSource::Replay(clashes), collect_frames, formation1: 0, formation2: 0 }
     }
 
     fn no_rolls() -> impl FnMut() -> u8 {
@@ -537,7 +615,7 @@ mod tests {
     #[test]
     fn run_with_ball_carries_it() {
         let b = new_game_board();
-        let out = resolve_turn(&b, &[mv(5, MoveType::Run, (8, 5), (8, 3))], &[mv(1, MoveType::Run, (12, 2), (11, 2))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(5, MoveType::Run, (8, 5), (8, 3))], &[mv(1, MoveType::Run, (12, 2), (11, 2))], live(&mut no_rolls()));
         assert_eq!(out.board.ball, Pos::new(8, 3));
         assert_eq!(out.board.team1[5], Pos::new(8, 3));
         assert_eq!(out.board.ball_owner, Some(Side::Team1));
@@ -548,7 +626,7 @@ mod tests {
     #[test]
     fn pass_to_open_cell_leaves_loose_ball_owned_by_passer_team() {
         let b = new_game_board();
-        let out = resolve_turn(&b, &[mv(5, MoveType::Pass, (8, 5), (8, 2))], &[mv(1, MoveType::Run, (12, 2), (11, 2))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(5, MoveType::Pass, (8, 5), (8, 2))], &[mv(1, MoveType::Run, (12, 2), (11, 2))], live(&mut no_rolls()));
         assert_eq!(out.board.ball, Pos::new(8, 2));
         assert_eq!(out.board.ball_owner, Some(Side::Team1));
     }
@@ -557,7 +635,7 @@ mod tests {
     fn interception_stops_the_ball() {
         let b = new_game_board();
         // Team 2 forward at (10,5) runs to (9,5); team 1 passes along the row through (9,5) to (11,5).
-        let out = resolve_turn(&b, &[mv(5, MoveType::Pass, (8, 5), (11, 5))], &[mv(5, MoveType::Run, (10, 5), (9, 5))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(5, MoveType::Pass, (8, 5), (11, 5))], &[mv(5, MoveType::Run, (10, 5), (9, 5))], live(&mut no_rolls()));
         assert_eq!(out.board.ball, Pos::new(9, 5));
         assert_eq!(out.board.ball_owner, Some(Side::Team2));
     }
@@ -566,9 +644,9 @@ mod tests {
     fn tackle_on_ball_carrier_always_wins() {
         let mut b = new_game_board();
         b.team2[5] = Pos::new(9, 4);
-        let out = resolve_turn(&b, &[mv(5, MoveType::Run, (8, 5), (9, 5))], &[mv(5, MoveType::Tackle, (9, 4), (9, 5))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(5, MoveType::Run, (8, 5), (9, 5))], &[mv(5, MoveType::Tackle, (9, 4), (9, 5))], live(&mut no_rolls()));
         assert_eq!(out.board.ball_owner, Some(Side::Team2));
-        assert!(out.rolls.is_empty());
+        assert_eq!(out.clashes, vec![Clash { step: 0, team1_player: 5, team2_player: 5, winner: Side::Team2 }]);
     }
 
     #[test]
@@ -582,21 +660,23 @@ mod tests {
         let t1 = [mv(5, MoveType::Run, (8, 5), (9, 5))];
         let t2 = [mv(5, MoveType::Run, (10, 5), (9, 5))];
         // Both reach the resting ball at once: the roll decides.
-        let out = resolve_turn(&b, &t1, &t2, &mut || 10);
-        assert_eq!(out.rolls, vec![10]);
+        let out = resolve_turn(&b, &t1, &t2, live(&mut || 10));
+        assert_eq!(out.clashes.len(), 1);
+        assert_eq!(out.clashes[0].winner, Side::Team1);
         assert_eq!(out.board.ball_owner, Some(Side::Team1));
         assert_eq!(ball_holder(&out.board), Some((Side::Team1, 5)));
-        let out = resolve_turn(&b, &t1, &t2, &mut || 77);
+        let out = resolve_turn(&b, &t1, &t2, live(&mut || 77));
         assert_eq!(ball_holder(&out.board), Some((Side::Team2, 5)));
 
         // Carrier vs runner: the roll decides.
         let b = new_game_board();
         let t1 = [mv(5, MoveType::Run, (8, 5), (9, 5))];
         let t2 = [mv(5, MoveType::Run, (10, 5), (9, 5))];
-        let out = resolve_turn(&b, &t1, &t2, &mut || 10);
-        assert_eq!(out.rolls, vec![10]);
+        let out = resolve_turn(&b, &t1, &t2, live(&mut || 10));
+        assert_eq!(out.clashes.len(), 1);
+        assert_eq!(out.clashes[0].winner, Side::Team1);
         assert_eq!(out.board.ball_owner, Some(Side::Team1));
-        let out = resolve_turn(&b, &t1, &t2, &mut || 77);
+        let out = resolve_turn(&b, &t1, &t2, live(&mut || 77));
         assert_eq!(out.board.ball_owner, Some(Side::Team2));
     }
 
@@ -604,7 +684,7 @@ mod tests {
     fn clash_winner_keeps_the_ball_next_turn() {
         // From kickoff both forwards run to (9,5); team 1 wins the roll.
         let b = new_game_board();
-        let out = resolve_turn(&b, &[mv(5, MoveType::Run, (8, 5), (9, 5))], &[mv(5, MoveType::Run, (10, 5), (9, 5))], &mut || 10);
+        let out = resolve_turn(&b, &[mv(5, MoveType::Run, (8, 5), (9, 5))], &[mv(5, MoveType::Run, (10, 5), (9, 5))], live(&mut || 10));
         let b = out.board;
         assert_eq!(b.ball_owner, Some(Side::Team1));
         assert_eq!(ball_holder(&b), Some((Side::Team1, 5)));
@@ -612,7 +692,7 @@ mod tests {
         assert!(validate_moves(&b, Side::Team1, &[mv(5, MoveType::Pass, (9, 5), (9, 3))]).is_ok());
         assert!(validate_moves(&b, Side::Team2, &[mv(5, MoveType::Pass, (9, 5), (9, 7))]).is_err());
         // Keepers tackling in place don't hand the ball to team 2.
-        let out = resolve_turn(&b, &[mv(0, MoveType::Tackle, (1, 5), (1, 5))], &[mv(0, MoveType::Tackle, (15, 5), (15, 5))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(0, MoveType::Tackle, (1, 5), (1, 5))], &[mv(0, MoveType::Tackle, (15, 5), (15, 5))], live(&mut no_rolls()));
         assert_eq!(out.board.ball_owner, Some(Side::Team1));
         assert_eq!(ball_holder(&out.board), Some((Side::Team1, 5)));
     }
@@ -621,12 +701,12 @@ mod tests {
     fn reaching_a_resting_ball_takes_possession() {
         // Team 1 passes to the empty (9,5).
         let b = new_game_board();
-        let out = resolve_turn(&b, &[mv(5, MoveType::Pass, (8, 5), (9, 5))], &[mv(0, MoveType::Tackle, (15, 5), (15, 5))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(5, MoveType::Pass, (8, 5), (9, 5))], &[mv(0, MoveType::Tackle, (15, 5), (15, 5))], live(&mut no_rolls()));
         let b = out.board;
         assert_eq!(b.ball, Pos::new(9, 5));
         assert_eq!(ball_holder(&b), None);
         // Team 2's forward runs onto it while team 1's keeper waits.
-        let out = resolve_turn(&b, &[mv(0, MoveType::Tackle, (1, 5), (1, 5))], &[mv(5, MoveType::Run, (10, 5), (9, 5))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(0, MoveType::Tackle, (1, 5), (1, 5))], &[mv(5, MoveType::Run, (10, 5), (9, 5))], live(&mut no_rolls()));
         let b = out.board;
         assert_eq!(b.ball_owner, Some(Side::Team2));
         assert_eq!(ball_holder(&b), Some((Side::Team2, 5)));
@@ -639,7 +719,7 @@ mod tests {
         b.team1[5] = Pos::new(13, 5);
         b.ball = Pos::new(13, 5);
         b.team2[0] = Pos::new(15, 2); // keeper out of the way
-        let out = resolve_turn(&b, &[mv(5, MoveType::Shot, (13, 5), (16, 5))], &[mv(0, MoveType::Run, (15, 2), (15, 1))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(5, MoveType::Shot, (13, 5), (16, 5))], &[mv(0, MoveType::Run, (15, 2), (15, 1))], live(&mut no_rolls()));
         assert_eq!(out.goal, Some(Side::Team1));
         assert_eq!(out.board, start_positions(Side::Team2));
         let kinds: Vec<_> = out.frames.iter().map(|f| f.kind).collect();
@@ -651,7 +731,7 @@ mod tests {
         let mut b = new_game_board();
         b.team1[5] = Pos::new(13, 5);
         b.ball = Pos::new(13, 5);
-        let out = resolve_turn(&b, &[mv(5, MoveType::Shot, (13, 5), (16, 5))], &[mv(0, MoveType::Tackle, (15, 5), (15, 5))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(5, MoveType::Shot, (13, 5), (16, 5))], &[mv(0, MoveType::Tackle, (15, 5), (15, 5))], live(&mut no_rolls()));
         assert_eq!(out.goal, None);
         assert_eq!(out.board.ball, Pos::new(15, 5));
         assert_eq!(out.board.ball_owner, Some(Side::Team2));
@@ -660,7 +740,7 @@ mod tests {
     #[test]
     fn tackles_in_place_still_produce_a_frame() {
         let b = new_game_board();
-        let out = resolve_turn(&b, &[mv(0, MoveType::Tackle, (1, 5), (1, 5))], &[mv(0, MoveType::Tackle, (15, 5), (15, 5))], &mut no_rolls());
+        let out = resolve_turn(&b, &[mv(0, MoveType::Tackle, (1, 5), (1, 5))], &[mv(0, MoveType::Tackle, (15, 5), (15, 5))], live(&mut no_rolls()));
         assert_eq!(out.frames.len(), 1);
         assert_eq!(out.board, b);
     }
@@ -675,5 +755,69 @@ mod tests {
         assert!(!cells.iter().any(|c| c.x == 0));
         let tackle = available_cells(&b, Side::Team1, 0, MoveType::Tackle);
         assert!(tackle.contains(&Pos::new(1, 5)));
+    }
+
+    #[test]
+    fn replay_reproduces_a_live_turn_with_and_without_frames() {
+        let b = new_game_board();
+        let t1 = [mv(5, MoveType::Run, (8, 5), (9, 5)), mv(1, MoveType::Run, (4, 2), (5, 2))];
+        let t2 = [mv(5, MoveType::Run, (10, 5), (9, 5))];
+        for roll in [10u8, 77] {
+            let live_out = resolve_turn(&b, &t1, &t2, live(&mut || roll));
+            assert_eq!(live_out.clashes.len(), 1);
+            let with_frames = resolve_turn(&b, &t1, &t2, replay(&live_out.clashes, true));
+            assert_eq!(with_frames.board, live_out.board);
+            assert_eq!(with_frames.goal, live_out.goal);
+            assert_eq!(with_frames.frames, live_out.frames);
+            assert_eq!(with_frames.clashes, live_out.clashes);
+            let no_frames = resolve_turn(&b, &t1, &t2, replay(&live_out.clashes, false));
+            assert!(no_frames.frames.is_empty());
+            assert_eq!(no_frames.board, live_out.board);
+            assert_eq!(no_frames.goal, live_out.goal);
+        }
+        // Frames off in live mode gives the same board too.
+        let off = resolve_turn(&b, &t1, &t2, ResolveOptions { clashes: ClashSource::Roll(&mut || 10), collect_frames: false, formation1: 0, formation2: 0 });
+        assert!(off.frames.is_empty());
+        assert_eq!(off.board, resolve_turn(&b, &t1, &t2, live(&mut || 10)).board);
+    }
+
+    #[test]
+    fn replay_ignores_the_current_odds_and_falls_back_without_a_record() {
+        let b = new_game_board();
+        let t1 = [mv(5, MoveType::Run, (8, 5), (9, 5))];
+        let t2 = [mv(5, MoveType::Run, (10, 5), (9, 5))];
+        // Recorded as won by team 2 although a roll of 10 would give team 1.
+        let recorded = [Clash { step: 0, team1_player: 5, team2_player: 5, winner: Side::Team2 }];
+        let out = resolve_turn(&b, &t1, &t2, replay(&recorded, true));
+        assert_eq!(out.board.ball_owner, Some(Side::Team2));
+        assert_eq!(out.clashes, recorded.to_vec());
+        // No matching record: the ball holder before the clash (team 1) keeps it.
+        let out = resolve_turn(&b, &t1, &t2, replay(&[], true));
+        assert_eq!(out.board.ball_owner, Some(Side::Team1));
+        assert_eq!(out.clashes[0].winner, Side::Team1);
+        // A record for another step does not match.
+        let other = [Clash { step: 1, team1_player: 5, team2_player: 5, winner: Side::Team2 }];
+        assert_eq!(resolve_turn(&b, &t1, &t2, replay(&other, false)).board.ball_owner, Some(Side::Team1));
+        // Tackle on the holder is decided by the rule when nothing is recorded.
+        let mut b = new_game_board();
+        b.team2[5] = Pos::new(9, 4);
+        let out = resolve_turn(&b, &[mv(5, MoveType::Run, (8, 5), (9, 5))], &[mv(5, MoveType::Tackle, (9, 4), (9, 5))], replay(&[], false));
+        assert_eq!(out.board.ball_owner, Some(Side::Team2));
+    }
+
+    #[test]
+    fn replay_after_a_goal_uses_the_formations() {
+        let mut b = new_game_board();
+        b.team1[5] = Pos::new(13, 5);
+        b.ball = Pos::new(13, 5);
+        b.team2[0] = Pos::new(15, 2);
+        let t1 = [mv(5, MoveType::Shot, (13, 5), (16, 5))];
+        let t2 = [mv(0, MoveType::Run, (15, 2), (15, 1))];
+        let out = resolve_turn(&b, &t1, &t2, replay(&[], true));
+        assert_eq!(out.goal, Some(Side::Team1));
+        assert_eq!(out.board, start_positions_for(Side::Team2, 0, 0));
+        // Unknown formation ids fall back to formation 0.
+        assert_eq!(start_positions_for(Side::Team1, 9, 200), start_positions(Side::Team1));
+        assert_eq!(new_game_board_for(0, 0), new_game_board());
     }
 }

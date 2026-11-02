@@ -57,7 +57,9 @@ const TEAMS: MemoryId = MemoryId::new(6);
 const TEAM_NAMES: MemoryId = MemoryId::new(7);
 const REQUESTS: MemoryId = MemoryId::new(8);
 const GAMES: MemoryId = MemoryId::new(9);
-const TURNS: MemoryId = MemoryId::new(10);
+/// Legacy turn records (`TurnRecord`, with frames); cleared on upgrade and
+/// replaced by `STORED_TURNS`. Never reuse this id.
+const LEGACY_TURNS: MemoryId = MemoryId::new(10);
 const ACTIVE_GAMES: MemoryId = MemoryId::new(11);
 const QUEUE: MemoryId = MemoryId::new(12);
 const EVENTS: MemoryId = MemoryId::new(13);
@@ -66,6 +68,7 @@ const NULLIFIERS: MemoryId = MemoryId::new(15);
 const TEAM_GAMES: MemoryId = MemoryId::new(16);
 const EMAILS: MemoryId = MemoryId::new(17);
 const PENDING_AUTHS: MemoryId = MemoryId::new(18);
+const STORED_TURNS: MemoryId = MemoryId::new(19);
 
 pub struct Store {
     pub settings: StableCell<Stored<Settings>, Mem>,
@@ -83,8 +86,10 @@ pub struct Store {
     pub team_names: StableBTreeMap<String, u64, Mem>,
     pub requests: StableBTreeMap<u64, Stored<GameRequest>, Mem>,
     pub games: StableBTreeMap<u64, Stored<Game>, Mem>,
-    /// (game id, turn) -> turn record
-    pub turns: StableBTreeMap<(u64, u32), Stored<TurnRecord>, Mem>,
+    /// (game id, turn) -> legacy turn record; cleared on upgrade
+    pub legacy_turns: StableBTreeMap<(u64, u32), Stored<TurnRecord>, Mem>,
+    /// (game id, turn) -> compact turn record
+    pub turns: StableBTreeMap<(u64, u32), Stored<StoredTurn>, Mem>,
     pub active_games: StableBTreeMap<u64, (), Mem>,
     /// team id -> time it joined the quick-match queue
     pub queue: StableBTreeMap<u64, u64, Mem>,
@@ -120,7 +125,8 @@ impl Store {
             team_names: StableBTreeMap::init(mem(TEAM_NAMES)),
             requests: StableBTreeMap::init(mem(REQUESTS)),
             games: StableBTreeMap::init(mem(GAMES)),
-            turns: StableBTreeMap::init(mem(TURNS)),
+            legacy_turns: StableBTreeMap::init(mem(LEGACY_TURNS)),
+            turns: StableBTreeMap::init(mem(STORED_TURNS)),
             active_games: StableBTreeMap::init(mem(ACTIVE_GAMES)),
             queue: StableBTreeMap::init(mem(QUEUE)),
             events: StableBTreeMap::init(mem(EVENTS)),

@@ -4,7 +4,7 @@
 // canister will accept.
 
 import init, * as wasm from './pkg/engine';
-import { MoveType, Side, type Board, type Move, type Pos } from '@/lib/backend';
+import { MoveType, Side, type Board, type Clash, type Move, type Pos } from '@/lib/backend';
 
 let ready: Promise<unknown> | null = null;
 
@@ -23,9 +23,45 @@ export function loadEngine(): Promise<unknown> {
 export const FIELD_WIDTH = 15;
 export const FIELD_HEIGHT = 11;
 
-/** Every game kicks off from this board (team 1 on the ball). */
+/** The default kick-off board (formation 0 for both, team 1 on the ball). */
 export function newGameBoard(): Board {
   return wasm.newGameBoard();
+}
+
+/** The kick-off board of a game with these formation ids. */
+export function newGameBoardFor(formation1: number, formation2: number): Board {
+  return wasm.newGameBoardFor(formation1, formation2);
+}
+
+/** What a replay frame shows. Not part of the canister API: frames only exist in the browser. */
+export enum FrameKind {
+  StartPositions = 'StartPositions',
+  Move = 'Move',
+  /** Team 1 scored. */
+  GoalTeam1 = 'GoalTeam1',
+  /** Team 2 scored. */
+  GoalTeam2 = 'GoalTeam2',
+}
+
+/** One rendered step of a turn, used to animate it. */
+export interface Frame {
+  kind: FrameKind;
+  board: Board;
+}
+
+export interface ReplayedTurn {
+  frames: Frame[];
+  board: Board;
+  goal?: Side;
+  clashes: Clash[];
+}
+
+/**
+ * Replays a resolved turn from the board it started on, using the recorded
+ * clash results, and returns the animation frames and the board after it.
+ */
+export function replayTurn(board: Board, team1Moves: Move[], team2Moves: Move[], clashes: Clash[], formation1 = 0, formation2 = 0): ReplayedTurn {
+  return wasm.replayTurn(board, team1Moves, team2Moves, clashes, formation1, formation2);
 }
 
 export const samePos = (a: Pos, b: Pos) => a.x === b.x && a.y === b.y;

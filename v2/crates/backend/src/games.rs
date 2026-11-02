@@ -6,7 +6,8 @@ use crate::state::{Stored, Store};
 use crate::types::*;
 use candid::Principal;
 use sha2::{Digest, Sha256};
-use ployball_engine::{new_game_board, rating, resolve_turn, validate_moves, Move, Side};
+use ployball_engine::pack::{pack_clashes, pack_moves, unpack_clashes, unpack_moves};
+use ployball_engine::{new_game_board_for, rating, resolve_turn, validate_moves, Board, ClashSource, Move, ResolveOptions, Side, RULES_VERSION};
 
 fn game_team(s: &Store, team_id: TeamId) -> GameTeam {
     let t = s.team(team_id).expect("team exists");
@@ -32,7 +33,7 @@ pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, m
         score2: 0,
         turns_played: 0,
         max_turns: settings.max_turns,
-        board: new_game_board(),
+        board: new_game_board_for(0, 0),
         pending1: None,
         pending2: None,
         created_at: now,
@@ -41,6 +42,9 @@ pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, m
         finished_at: None,
         version: 1,
         history_hash: vec![0; 32],
+        rules_version: Some(RULES_VERSION),
+        formation1: Some(0),
+        formation2: Some(0),
     };
     for t in [team1, team2] {
         let mut team = s.team(t).expect("team exists");
@@ -97,12 +101,18 @@ pub fn view(game: &Game, viewer: Option<UserId>) -> GameView {
         turn_deadline: deadline(game),
         finished_at: game.finished_at,
         version: game.version,
+        rules_version: game.rules_version(),
+        formation1: game.formations().0,
+        formation2: game.formations().1,
     }
 }
 
 /// Per-turn seed from fresh `raw_rand` bytes fetched after both sides
 /// committed, so nobody (not even a node) can know the rolls while moves can
 /// still change. Stored with the turn so it can be replayed and checked.
+/// Bytes of the turn seed kept in `StoredTurn`.
+pub const STORED_SEED_BYTES: usize = 16;
+
 pub fn turn_seed(randomness: &[u8], game_id: GameId, turn: u32) -> Vec<u8> {
     let mut h = Sha256::new();
     h.update(randomness);
@@ -188,7 +198,9 @@ fn resolve(s: &mut Store, game: &mut Game, now: Timestamp, randomness: &[u8]) {
     let m1 = game.pending1.take().unwrap_or_default();
     let m2 = game.pending2.take().unwrap_or_default();
     let seed = turn_seed(randomness, game.id, turn);
-    let outcome = resolve_turn(&game.board, &m1, &m2, &mut roller(seed.clone()));
+    let mut roll = roller(seed.clone());
+    let (formation1, formation2) = game.formations();
+    let outcome = resolve_turn(&game.board, &m1, &m2, ResolveOptions { clashes: ClashSource::Roll(&mut roll), collect_frames: false, formation1, formation2 });
 
     match outcome.goal {
         Some(Side::Team1) => game.score1 += 1,
@@ -198,20 +210,18 @@ fn resolve(s: &mut Store, game: &mut Game, now: Timestamp, randomness: &[u8]) {
     if outcome.goal.is_some() {
         s.update_meta(|m| m.total_goals += 1);
     }
-    let record = TurnRecord {
+    let record = StoredTurn {
         turn,
-        team1_moves: m1,
-        team2_moves: m2,
-        seed,
-        rolls: outcome.rolls,
-        frames: outcome.frames,
+        moves1: pack_moves(&m1),
+        moves2: pack_moves(&m2),
+        // The clash results are stored, so only a 16-byte prefix of the seed is
+        // kept as a commitment; this keeps the encoded turn in one allocation slot.
+        seed: seed[..STORED_SEED_BYTES].to_vec(),
+        clashes: pack_clashes(&outcome.clashes),
         goal: outcome.goal,
         resolved_at: now,
     };
-    let mut h = Sha256::new();
-    h.update(&game.history_hash);
-    h.update(candid::encode_one(&record).expect("encode turn"));
-    game.history_hash = h.finalize().to_vec();
+    chain_history_hash(game, &record);
     s.turns.insert((game.id, turn), Stored(record));
 
     game.board = outcome.board;
@@ -223,6 +233,14 @@ fn resolve(s: &mut Store, game: &mut Game, now: Timestamp, randomness: &[u8]) {
     if game.turns_played >= game.max_turns {
         finish(s, game, now, GameStatus::Finished, None);
     }
+}
+
+/// Extends the game's sha256 history chain with the encoded turn.
+fn chain_history_hash(game: &mut Game, record: &StoredTurn) {
+    let mut h = Sha256::new();
+    h.update(&game.history_hash);
+    h.update(candid::encode_one(record).expect("encode turn"));
+    game.history_hash = h.finalize().to_vec();
 }
 
 /// Lets a player who moved in time claim a technical 3:0 win once the turn
@@ -334,8 +352,46 @@ pub fn surrender(s: &mut Store, caller: Principal, now: Timestamp, game_id: Game
     Ok(view(&game, Some(user.id)))
 }
 
-pub fn turns(s: &Store, game_id: GameId, from_turn: u32, limit: u32) -> Vec<TurnRecord> {
-    s.turns.range((game_id, from_turn.max(1))..=(game_id, u32::MAX)).take(limit.min(50) as usize).map(|e| e.value().0).collect()
+/// Resolved turns `from_turn..` (at most `limit`, capped at 50) with the
+/// moves' `from` cells restored. The `from` cells come from replaying the game
+/// from its kick-off (no frames), which is cheap and free in a query.
+pub fn turns(s: &Store, game_id: GameId, from_turn: u32, limit: u32) -> Vec<TurnView> {
+    let Some(game) = s.game(game_id) else { return Vec::new() };
+    let from_turn = from_turn.max(1);
+    let limit = limit.min(50) as usize;
+    let (formation1, formation2) = game.formations();
+    let mut board = new_game_board_for(formation1, formation2);
+    let mut out = Vec::new();
+    for entry in s.turns.range((game_id, 1)..=(game_id, u32::MAX)) {
+        let t = entry.value().0;
+        let Some(view) = replay_turn(&mut board, &t, formation1, formation2) else { break };
+        if t.turn >= from_turn {
+            out.push(view);
+            if out.len() >= limit {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Replays one stored turn on `board`, which becomes the board after it.
+/// `None` when the stored blobs can't be read.
+fn replay_turn(board: &mut Board, t: &StoredTurn, formation1: u8, formation2: u8) -> Option<TurnView> {
+    let team1_moves = unpack_moves(&t.moves1, board, Side::Team1).ok()?;
+    let team2_moves = unpack_moves(&t.moves2, board, Side::Team2).ok()?;
+    let clashes = unpack_clashes(&t.clashes).ok()?;
+    let outcome = resolve_turn(board, &team1_moves, &team2_moves, ResolveOptions { clashes: ClashSource::Replay(&clashes), collect_frames: false, formation1, formation2 });
+    *board = outcome.board;
+    Some(TurnView { turn: t.turn, team1_moves, team2_moves, seed: t.seed.clone(), clashes, goal: t.goal, resolved_at: t.resolved_at })
+}
+
+/// Drops the legacy turn records (frames and rolls, MemoryId 10). Their
+/// history is not converted: the owner accepted losing it. Idempotent.
+pub fn clear_legacy_turns(s: &mut Store) {
+    if !s.legacy_turns.is_empty() {
+        s.legacy_turns.clear_new();
+    }
 }
 
 pub fn summary(g: &Game) -> GameSummary {

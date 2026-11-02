@@ -7,6 +7,7 @@
 //! port of `contracts/vendor/Elo.sol` + `ChessBallGame._updateEloRatings`.
 
 pub mod engine;
+pub mod pack;
 pub mod planning;
 pub mod rating;
 

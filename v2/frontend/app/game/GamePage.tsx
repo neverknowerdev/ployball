@@ -7,10 +7,10 @@ import 'react-toastify/dist/ReactToastify.css';
 import './game.css';
 import {
     api, errorText, formatElo, nsToMs, ok,
-    FrameKind, GameStatus, MoveType, Side,
-    type Board, type GameView, type Move, type Pos, type TurnRecord,
+    GameStatus, MoveType, Side,
+    type Board, type Clash, type GameView, type Move, type Pos, type TurnView,
 } from '@/lib/backend';
-import { availableCells, ballHolder, loadEngine, modesFor, newGameBoard, planMove, previewBoard, samePos, team, validateMoves } from '@/lib/engine';
+import { availableCells, ballHolder, FrameKind, loadEngine, modesFor, newGameBoardFor, planMove, previewBoard, replayTurn, samePos, team, validateMoves, type Frame } from '@/lib/engine';
 import { useSession } from '@/app/session';
 import { ChainBadge } from '@/app/components/ChainBadge';
 import GameTipsModal from './GameTipsModal';
@@ -57,8 +57,16 @@ interface HistoryState {
 const sideClass = (side: Side | undefined) => (side === Side.Team1 ? 'team1' : side === Side.Team2 ? 'team2' : '');
 const modeClass = (mode: MoveType | undefined) => (mode ? mode.toLowerCase() : '');
 
+/** A resolved turn replayed in the browser: the stored moves and clash
+ * results run through the engine give the frames to animate. */
+interface PlayedTurn {
+    turn: number;
+    frames: Frame[];
+    clashes: Clash[];
+}
+
 /** History entries for a turn: a goal shows the goal and the kick-off after it. */
-function historyOf(turn: TurnRecord): HistoryState[] {
+function historyOf(turn: PlayedTurn): HistoryState[] {
     const goalAt = turn.frames.findIndex((f) => f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2);
     const last = turn.frames[turn.frames.length - 1];
     if (goalAt >= 0) {
@@ -92,7 +100,7 @@ export default function GamePage() {
     const [isDebugMode, setIsDebugMode] = useState(false);
     const [now, setNow] = useState(Date.now());
     const [resultOpen, setResultOpen] = useState(false);
-    const [lastRolls, setLastRolls] = useState<number[]>([]);
+    const [lastClashes, setLastClashes] = useState<Clash[]>([]);
 
     const version = useRef<bigint>(-1n);
     const turnsSeen = useRef<number>(-1);
@@ -102,13 +110,15 @@ export default function GamePage() {
     const pollRunning = useRef<Promise<void> | null>(null);
     const pollAgain = useRef(false);
 
-    const animQueue = useRef<TurnRecord[]>([]);
+    const animQueue = useRef<PlayedTurn[]>([]);
+    // The board after the last replayed turn: the next turn replays from it.
+    const replayBoard = useRef<Board | null>(null);
 
     // Plays resolved turns one after another. Turns that arrive while one is
     // playing are queued behind it, so two playbacks never write to the board
     // at once. A game or session change clears the queue and cuts the current
     // turn short.
-    const animate = useCallback(async (turns: TurnRecord[]) => {
+    const animate = useCallback(async (turns: PlayedTurn[]) => {
         animQueue.current.push(...turns);
         if (animating.current) return;
         animating.current = true;
@@ -145,36 +155,46 @@ export default function GamePage() {
             if (!g) throw new Error('Game not found');
             if (g.version === version.current) return;
             const previous = turnsSeen.current;
-            // Load every new turn (from kick-off on the first load) before
+            // Without a replay board (first load) start from kick-off.
+            const fullLoad = previous < 0 || replayBoard.current === null;
+            // Load every new turn (from kick-off on a full load) before
             // moving the cursors, so a failed get_turns is retried on the next
             // poll instead of skipped.
-            const from = Math.max(previous, 0);
-            const turns: TurnRecord[] = [];
-            while (from + turns.length < g.turns_played) {
+            const from = fullLoad ? 0 : previous;
+            const fetched: TurnView[] = [];
+            while (from + fetched.length < g.turns_played) {
                 // Stop at this snapshot's turn: a turn resolved since get_game
                 // is picked up by the next poll, together with its new version.
-                const remaining = g.turns_played - from - turns.length;
-                const page = await api().get_turns(gameId, from + turns.length + 1, Math.min(50, remaining));
+                const remaining = g.turns_played - from - fetched.length;
+                const page = await api().get_turns(gameId, from + fetched.length + 1, Math.min(50, remaining));
                 if (page.length === 0) break;
-                turns.push(...page.filter((t) => t.turn <= g.turns_played));
+                fetched.push(...page.filter((t) => t.turn <= g.turns_played));
             }
             if (generation !== pollGeneration.current) return;
+            // Replay in order: each turn starts from the board the previous one ended on.
+            let board = fullLoad ? newGameBoardFor(g.formation1, g.formation2) : replayBoard.current!;
+            const turns: PlayedTurn[] = fetched.map((t) => {
+                const r = replayTurn(board, t.team1_moves, t.team2_moves, t.clashes, g.formation1, g.formation2);
+                board = r.board;
+                return { turn: t.turn, frames: r.frames, clashes: t.clashes };
+            });
+            replayBoard.current = board;
             version.current = g.version;
             turnsSeen.current = g.turns_played;
 
-            if (previous < 0) {
-                const start: HistoryState = { board: newGameBoard(), kind: FrameKind.StartPositions, turn: 0 };
+            if (fullLoad) {
+                const start: HistoryState = { board: newGameBoardFor(g.formation1, g.formation2), kind: FrameKind.StartPositions, turn: 0 };
                 const all = [start, ...turns.flatMap(historyOf)];
                 setHistory(all);
                 setCurrentHistoryIndex(all.length - 1);
-                setLastRolls(turns.length ? [...turns[turns.length - 1].rolls] : []);
+                setLastClashes(turns.length ? turns[turns.length - 1].clashes : []);
             } else if (g.turns_played > previous) {
                 setHistory((h) => {
                     const all = [...h, ...turns.flatMap(historyOf)];
                     setCurrentHistoryIndex(all.length - 1);
                     return all;
                 });
-                setLastRolls(turns.length ? [...turns[turns.length - 1].rolls] : []);
+                setLastClashes(turns.length ? turns[turns.length - 1].clashes : []);
                 setPlanned([]);
                 setSelected(null);
                 setSubmission(GameSubmissionState.IDLE);
@@ -233,6 +253,7 @@ export default function GamePage() {
         animQueue.current = [];
         version.current = -1n;
         turnsSeen.current = -1;
+        replayBoard.current = null;
         wasActive.current = null;
         // A plan from before the reset may belong to a turn that has since
         // resolved; the refetch restores moves we actually committed.
@@ -539,7 +560,7 @@ export default function GamePage() {
                             {active && (
                                 <div className="text-xs text-gray-600 mt-2">
                                     {game.team1.name}: {game.committed1 ? '✅ ready' : '🤔 thinking'} · {game.team2.name}: {game.committed2 ? '✅ ready' : '🤔 thinking'}
-                                    {lastRolls.length > 0 && <> · last move had {lastRolls.length} contested ball{lastRolls.length === 1 ? '' : 's'}</>}
+                                    {lastClashes.length > 0 && <> · last move had {lastClashes.length} contested ball{lastClashes.length === 1 ? '' : 's'} (won by {lastClashes.map((c) => (c.winner === Side.Team1 ? game.team1.name : game.team2.name)).join(', ')})</>}
                                 </div>
                             )}
                         </div>

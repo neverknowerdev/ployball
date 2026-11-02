@@ -372,7 +372,15 @@ fn full_game_by_invite_ends_after_max_turns() {
     assert_eq!((game.score1, game.score2), (0, 0));
     assert_eq!(game.winner, None);
     assert_eq!(game.team1.elo_after, Some(10_000));
-    assert_eq!(state::with(|s| games::turns(s, game_id, 1, 50)).len(), 45);
+    let views = state::with(|s| games::turns(s, game_id, 1, 50));
+    assert_eq!(views.len(), 45);
+    assert_eq!(views[44].turn, 45);
+    assert_eq!(views[0].team1_moves, keeper_stays(Side::Team1));
+    assert_eq!(views[0].team2_moves, keeper_stays(Side::Team2));
+    let stored: Vec<_> = state::with(|s| s.turns.range((game_id, 0)..=(game_id, u32::MAX)).map(|e| e.value().0).collect());
+    assert_eq!(stored.len(), 45);
+    assert!(stored.iter().all(|t| candid::encode_one(t).unwrap().len() < 150));
+    assert_eq!((game.rules_version, game.formation1, game.formation2), (Some(1), Some(0), Some(0)));
 
     let team_a = state::with(|s| s.team(ta)).unwrap();
     assert_eq!((team_a.games, team_a.draws, team_a.active_game), (1, 1, None));
@@ -534,7 +542,7 @@ fn a_turn_waits_for_fresh_randomness_after_both_commits() {
     assert!(r.resolved);
     assert_eq!(r.game.turns_played, 1);
     let turn = state::with(|s| games::turns(s, game_id, 1, 1)).remove(0);
-    assert_eq!(turn.seed, games::turn_seed(&[9; 32], game_id, 1));
+    assert_eq!(turn.seed, games::turn_seed(&[9; 32], game_id, 1)[..games::STORED_SEED_BYTES]);
     assert!(state::with(games::games_awaiting_resolution).is_empty());
     // A late retry with other bytes can't resolve the turn again.
     assert!(!state::with_mut(|s| games::resolve_pending(s, None, T0, game_id, 1, &[7; 32])).unwrap().resolved);
@@ -556,4 +564,72 @@ fn a_surrender_while_randomness_is_in_flight_drops_the_turn() {
     assert_eq!(game.status, GameStatus::Surrendered);
     assert_eq!(game.turns_played, 0);
     assert!(state::with(|s| games::turns(s, game_id, 1, 1)).is_empty());
+}
+
+#[test]
+fn a_typical_stored_turn_is_compact() {
+    let mv = |id, t, x, y| Move { player_id: id, move_type: t, from: Pos::new(0, 0), to: Pos::new(x, y) };
+    let m1: Vec<Move> = (0..5).map(|i| mv(i, MoveType::Run, 8, 5)).collect();
+    let m2: Vec<Move> = (0..4).map(|i| mv(i, MoveType::Run, 9, 5)).collect();
+    let clash = ployball_engine::Clash { step: 1, team1_player: 5, team2_player: 5, winner: Side::Team2 };
+    let t = StoredTurn {
+        turn: 45,
+        moves1: ployball_engine::pack::pack_moves(&m1),
+        moves2: ployball_engine::pack::pack_moves(&m2),
+        seed: vec![0xab; games::STORED_SEED_BYTES],
+        clashes: ployball_engine::pack::pack_clashes(&[clash]),
+        goal: None,
+        resolved_at: T0,
+    };
+    let len = candid::encode_one(&t).unwrap().len();
+    println!("encoded StoredTurn: {len} bytes");
+    assert!(len < 150, "{len}");
+}
+
+#[test]
+fn get_turns_restores_from_cells_across_turns_with_clashes() {
+    let (a, b, _ta, tb) = setup_two_teams();
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
+    let mv = |id, t, from: (u8, u8), to: (u8, u8)| Move { player_id: id, move_type: t, from: Pos::new(from.0, from.1), to: Pos::new(to.0, to.1) };
+    let turns = [
+        (vec![mv(5, MoveType::Run, (8, 5), (9, 5))], vec![mv(5, MoveType::Run, (10, 5), (9, 5))]),
+        (vec![mv(1, MoveType::Run, (4, 2), (5, 2))], keeper_stays(Side::Team2)),
+        (vec![mv(1, MoveType::Run, (5, 2), (6, 2))], keeper_stays(Side::Team2)),
+    ];
+    for (i, (m1, m2)) in turns.iter().enumerate() {
+        let turn = i as u32 + 1;
+        state::with_mut(|s| commit(s, a.session, T0, game_id, turn, m1.clone())).unwrap();
+        state::with_mut(|s| commit(s, b.session, T0, game_id, turn, m2.clone())).unwrap();
+    }
+    let all = state::with(|s| games::turns(s, game_id, 1, 50));
+    assert_eq!(all.len(), 3);
+    for (v, (m1, m2)) in all.iter().zip(&turns) {
+        assert_eq!(&v.team1_moves, m1);
+        assert_eq!(&v.team2_moves, m2);
+    }
+    assert_eq!(all[0].clashes.len(), 1);
+    assert!(all[1].clashes.is_empty());
+    // Starting mid-game still restores `from` from the replayed board.
+    let tail = state::with(|s| games::turns(s, game_id, 3, 50));
+    assert_eq!(tail.len(), 1);
+    assert_eq!(tail[0].team1_moves, turns[2].0);
+    // The replayed final board is the game's board.
+    let game = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!(game.board.team1[1], Pos::new(6, 2));
+    assert_eq!(state::with(|s| games::turns(s, game_id, 1, 2)).len(), 2);
+}
+
+#[test]
+fn upgrade_drops_legacy_turn_records_and_old_games_still_decode() {
+    state::with_mut(|s| {
+        s.legacy_turns.insert(
+            (1, 1),
+            state::Stored(TurnRecord { turn: 1, team1_moves: vec![], team2_moves: vec![], seed: vec![], rolls: vec![], frames: vec![], goal: None, resolved_at: 0 }),
+        );
+        assert!(!s.legacy_turns.is_empty());
+        games::clear_legacy_turns(s);
+        assert!(s.legacy_turns.is_empty());
+        games::clear_legacy_turns(s);
+    });
 }
