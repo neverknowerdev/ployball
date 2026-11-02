@@ -278,7 +278,10 @@ pub fn leave(s: &mut Store, caller: Principal, now: Timestamp, code: &str) -> Re
     if l.host_team == mine.id {
         return Err("you host this lobby: close it instead".into());
     }
-    if l.guest_team == Some(mine.id) {
+    // Only this lobby's seat: a stale Leave for an old lobby must not
+    // release the seat the team holds somewhere else now.
+    let seated_here = s.lobby_by_guest.get(&mine.id).is_some_and(|k| Some(k) == normalize(code));
+    if l.guest_team == Some(mine.id) && seated_here {
         leave_seat(s, mine.id, now);
     }
     Ok(())
@@ -392,8 +395,18 @@ pub fn quick_match(s: &mut Store, caller: Principal, now: Timestamp, random: &[u
         join(s, caller, now, &l.code)?;
         return Ok(QuickMatch::Joined(start(s, caller, now, &l.code)?));
     }
-    if let Some(own) = hosted_by(s, mine.id, now) {
-        return Ok(QuickMatch::Created(view(s, &own, now).expect("team exists")));
+    // Keep the caller's own lobby only if others can find it (or someone
+    // already sits in it). An unlisted public one is listed again; a private
+    // one is replaced by a public lobby below.
+    if let Some(mut own) = hosted_by(s, mine.id, now) {
+        if own.guest_team.is_some() || is_listed(&own, now) {
+            return Ok(QuickMatch::Created(view(s, &own, now).expect("team exists")));
+        }
+        if own.public && own.invited_team.is_none() {
+            own.listed_until = now + s.settings().lobby_listed_secs() * SECOND;
+            s.put_lobby(own.clone());
+            return Ok(QuickMatch::Created(view(s, &own, now).expect("team exists")));
+        }
     }
     Ok(QuickMatch::Created(create(s, caller, now, LobbyOpts { public: true, ..Default::default() }, random)?))
 }

@@ -19,7 +19,8 @@ export default function LivePage() {
     const [games, setGames] = useState<LiveGame[] | null>(null);
     const [pending, setPending] = useState<LiveGame[]>([]);
     const [error, setError] = useState<string | null>(null);
-    const [selected, setSelected] = useState<LiveGame | null>(null);
+    // By id, so the open sheet follows each poll; a game that ends or goes quiet closes it.
+    const [selectedId, setSelectedId] = useState<bigint | null>(null);
     const order = useRef<bigint[] | null>(null);
     const now = useNow();
 
@@ -55,6 +56,8 @@ export default function LivePage() {
         };
     }, []);
 
+    const selected = selectedId === null ? undefined : [...(games ?? []), ...pending].find((g) => g.id === selectedId);
+
     const showNew = () => {
         const merged = [...(games ?? []), ...pending].sort(byLatestMove);
         order.current = merged.map((g) => g.id);
@@ -84,10 +87,10 @@ export default function LivePage() {
             )}
             <div className="space-y-3" data-testid="live-list">
                 {games?.map((g) => (
-                    <LiveCard key={String(g.id)} game={g} now={now} onOpen={() => setSelected(g)} />
+                    <LiveCard key={String(g.id)} game={g} now={now} onOpen={() => setSelectedId(g.id)} />
                 ))}
             </div>
-            <Sheet open={selected !== null} onClose={() => setSelected(null)} title="Live game" testId="live-info">
+            <Sheet open={selected !== undefined} onClose={() => setSelectedId(null)} title="Live game" testId="live-info">
                 {selected && <LiveInfo game={selected} now={now} />}
             </Sheet>
         </Screen>

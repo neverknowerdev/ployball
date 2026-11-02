@@ -1011,3 +1011,36 @@ fn lobby_settings_are_validated() {
     assert_eq!(v.lobby_near_elo(), 15_000);
     assert!(state::with_mut(|s| crate::apply_settings(s, SettingsUpdate { lobby_near_elo: Some(0), ..Default::default() })).is_err());
 }
+
+#[test]
+fn quick_match_never_parks_you_in_a_hidden_lobby() {
+    let (a, _b, _, _) = setup_two_teams();
+    // A private lobby is replaced by a public one.
+    let private = state::with_mut(|s| lobbies::create(s, a.session, T0, LobbyOpts::default(), &rnd(1))).unwrap();
+    let got = match state::with_mut(|s| lobbies::quick_match(s, a.session, T0, &rnd(2))).unwrap() {
+        QuickMatch::Created(l) => l,
+        other => panic!("{other:?}"),
+    };
+    assert!(got.code != private.code && got.public && got.listed);
+    // A public lobby past its listing window is listed again.
+    let late = T0 + 31 * 60 * SECOND;
+    assert!(!state::with(|s| lobbies::get(s, &got.code, late)).unwrap().listed);
+    match state::with_mut(|s| lobbies::quick_match(s, a.session, late, &rnd(3))).unwrap() {
+        QuickMatch::Created(l) => assert!(l.code == got.code && l.listed),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_stale_leave_does_not_free_the_seat_in_another_lobby() {
+    let (a, b, _, tb) = setup_two_teams();
+    let (c, _) = third_team(11, "Green Owls");
+    let old = state::with_mut(|s| lobbies::create(s, a.session, T0, public(), &rnd(1))).unwrap();
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &old.code)).unwrap();
+    state::with_mut(|s| lobbies::close(s, a.session, T0, &old.code)).unwrap();
+    let new = state::with_mut(|s| lobbies::create(s, c.session, T0, public(), &rnd(2))).unwrap();
+    state::with_mut(|s| lobbies::join(s, b.session, T0, &new.code)).unwrap();
+    // Leave with the old code (e.g. from a stale tab): B keeps the new seat.
+    state::with_mut(|s| lobbies::leave(s, b.session, T0, &old.code)).unwrap();
+    assert_eq!(state::with(|s| lobbies::get(s, &new.code, T0)).unwrap().guest.map(|g| g.id), Some(tb));
+}
