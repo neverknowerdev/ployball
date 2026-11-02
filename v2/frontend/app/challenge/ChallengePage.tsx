@@ -11,7 +11,6 @@ import { gameUrl } from '@/lib/routes';
 import { useSession } from '../session';
 import { AuthModal } from '../components/AuthModal';
 import { ChainBadge } from '../components/ChainBadge';
-import '../theme.css';
 
 const POLL_MS = 5000;
 
