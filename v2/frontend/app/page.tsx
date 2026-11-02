@@ -586,7 +586,7 @@ export default function App() {
 
       {/* Sign in / sign up (wallet or email), or add an email login */}
       {/* Build version, set by CI at build time */}
-      <div className="w-full max-w-md mt-6 text-center text-xs text-gray-500">
+      <div className="w-full max-w-md mt-6 text-center text-xs text-white/70">
         v{process.env.NEXT_PUBLIC_APP_VERSION || "dev"}
       </div>
 
