@@ -32,7 +32,8 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({ isOpen, onClose 
         api()
             .lobby()
             .then((r) => {
-                if (!stopped && r.__kind__ === 'Ok') setChallenge(r.Ok.challenge ?? null);
+                // A challenge created while this was loading wins over the older answer.
+                if (!stopped && r.__kind__ === 'Ok') setChallenge((current) => current ?? r.Ok.challenge ?? null);
             })
             .catch(() => {});
         return () => {
