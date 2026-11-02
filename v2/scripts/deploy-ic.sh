@@ -49,7 +49,13 @@ if [[ -n "${ICP_DEPLOYER_PEM:-}" ]]; then
   icp identity default ployball-ci >/dev/null
 fi
 
-echo "Identity:  $(icp identity default) ($(icp identity principal))"
+PRINCIPAL=$(icp identity principal)
+# The anonymous identity can't control any canister; in CI this means the
+# deploy key secret is missing, so stop before the slow build.
+if [[ "$PRINCIPAL" == "2vxsx-fae" ]]; then
+  die "no deploy identity: set ICP_DEPLOYER_PEM_B64 (in CI: the environment secret) or choose an identity with 'icp identity default <name>'"
+fi
+echo "Identity:  $(icp identity default) ($PRINCIPAL)"
 echo "Cycles:    $(icp cycles balance -n ic 2>/dev/null || echo 'unknown')"
 echo "Target:    $ENV on ICP mainnet"
 

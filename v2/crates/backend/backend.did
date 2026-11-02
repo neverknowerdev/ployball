@@ -19,6 +19,15 @@ type ChainSyncOverview = record {
   failed : nat64;
   synced : nat64;
 };
+// A contested ball: both teams have a player on the ball's cell. The result
+// is recorded so a turn can be replayed under any later rules.
+type Clash = record {
+  team2_player : nat8;
+  // Index of the resolution step (loop iteration) the clash happened in.
+  step : nat8;
+  winner : Side;
+  team1_player : nat8;
+};
 type CommitResult = record {
   // True when this commit completed the turn and it was resolved.
   resolved : bool;
@@ -57,16 +66,6 @@ type EventKind = variant {
   UserCreated : record { user_id : nat64; home_chain : text; identity : text };
   WalletLinked : record { user_id : nat64; identity : text };
   GameStarted : record { team1 : nat64; team2 : nat64; game_id : nat64 };
-};
-// One rendered step of a turn, used by the frontend to animate it.
-type Frame = record { kind : FrameKind; board : Board };
-type FrameKind = variant {
-  Move;
-  StartPositions;
-  // Team 1 scored.
-  GoalTeam1;
-  // Team 2 scored.
-  GoalTeam2;
 };
 type GameMode = variant {
   // Direct invite to a chosen team.
@@ -127,6 +126,8 @@ type GameView = record {
   max_turns : nat32;
   // The caller's side in this game, if they play in it.
   my_side : opt Side;
+  formation1 : nat8;
+  formation2 : nat8;
   score1 : nat8;
   score2 : nat8;
   mode : GameMode;
@@ -137,6 +138,7 @@ type GameView = record {
   version : nat64;
   turn_started_at : nat64;
   board : Board;
+  rules_version : nat8;
   committed1 : bool;
   committed2 : bool;
   // The caller's own committed moves for the current turn.
@@ -277,15 +279,15 @@ type TeamView = record {
   active_game : opt nat64;
   draws : nat64;
 };
-type TurnRecord = record {
+// A resolved turn as returned by `get_turns`: moves with their `from` cells
+// restored and the clash results. The browser replays the turn from these.
+type TurnView = record {
   goal : opt Side;
-  // Randomness for this turn (derived from `raw_rand`); clash rolls come from it.
   seed : blob;
   turn : nat32;
+  clashes : vec Clash;
   team1_moves : vec Move;
-  frames : vec Frame;
   team2_moves : vec Move;
-  rolls : blob;
   resolved_at : nat64;
 };
 type User = record {
@@ -341,7 +343,7 @@ service : (opt InitArgs) -> {
   get_game : (nat64) -> (opt GameView) query;
   get_settings : () -> (Settings) query;
   get_team : (nat64) -> (opt TeamView) query;
-  get_turns : (nat64, nat32, nat32) -> (vec TurnRecord) query;
+  get_turns : (nat64, nat32, nat32) -> (vec TurnView) query;
   global_stats : () -> (GlobalStats) query;
   health : () -> (Health) query;
   join_queue : () -> (Result_10);

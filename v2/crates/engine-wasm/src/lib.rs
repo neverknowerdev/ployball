@@ -6,7 +6,7 @@
 //! `"Team1"` or `"Run"`. A missing `ball_owner` is `undefined`.
 
 use serde::Serialize;
-use ployball_engine::{self as engine, Board, Move, MoveType, Pos, Side};
+use ployball_engine::{self as engine, Board, Clash, ClashSource, Move, MoveType, Pos, ResolveOptions, Side};
 use wasm_bindgen::prelude::*;
 
 fn from_js<T: serde::de::DeserializeOwned>(v: JsValue, what: &str) -> Result<T, JsError> {
@@ -31,6 +31,44 @@ pub fn field_height() -> i32 {
 #[wasm_bindgen(js_name = newGameBoard)]
 pub fn new_game_board() -> Result<JsValue, JsError> {
     to_js(&engine::new_game_board())
+}
+
+/// The kick-off board for the given formation ids (unknown ids use formation 0).
+#[wasm_bindgen(js_name = newGameBoardFor)]
+pub fn new_game_board_for(formation1: u8, formation2: u8) -> Result<JsValue, JsError> {
+    to_js(&engine::new_game_board_for(formation1, formation2))
+}
+
+/// Replays a resolved turn from the board it started on and the recorded
+/// clash results (no validation). Returns `{ frames, board, goal, clashes }`;
+/// `formation1`/`formation2` (default 0) decide the kick-off after a goal.
+#[wasm_bindgen(js_name = replayTurn)]
+pub fn replay_turn(
+    board: JsValue,
+    team1_moves: JsValue,
+    team2_moves: JsValue,
+    clashes: JsValue,
+    formation1: Option<u8>,
+    formation2: Option<u8>,
+) -> Result<JsValue, JsError> {
+    #[derive(Serialize)]
+    struct Replayed {
+        frames: Vec<engine::Frame>,
+        board: Board,
+        goal: Option<Side>,
+        clashes: Vec<Clash>,
+    }
+    let board: Board = from_js(board, "board")?;
+    let m1: Vec<Move> = from_js(team1_moves, "team 1 moves")?;
+    let m2: Vec<Move> = from_js(team2_moves, "team 2 moves")?;
+    let recorded: Vec<Clash> = from_js(clashes, "clashes")?;
+    let out = engine::resolve_turn(
+        &board,
+        &m1,
+        &m2,
+        ResolveOptions { clashes: ClashSource::Replay(&recorded), collect_frames: true, formation1: formation1.unwrap_or(0), formation2: formation2.unwrap_or(0) },
+    );
+    to_js(&Replayed { frames: out.frames, board: out.board, goal: out.goal, clashes: out.clashes })
 }
 
 #[wasm_bindgen(js_name = isInGates)]

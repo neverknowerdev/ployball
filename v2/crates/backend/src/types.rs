@@ -2,7 +2,7 @@
 
 use candid::{CandidType, Principal};
 use serde::{Deserialize, Serialize};
-use ployball_engine::{Board, Frame, Move, Side};
+use ployball_engine::{Board, Clash, Frame, Move, Side};
 
 pub type UserId = u64;
 pub type TeamId = u64;
@@ -374,8 +374,59 @@ pub struct Game {
     /// sha256 chain over every resolved turn, for the home-chain ledger.
     #[serde(with = "serde_bytes")]
     pub history_hash: Vec<u8>,
+    /// Rules the game is played under; `None` (stored before this field
+    /// existed) means version 1.
+    pub rules_version: Option<u8>,
+    /// Formation ids of the two teams; `None` means formation 0.
+    pub formation1: Option<u8>,
+    pub formation2: Option<u8>,
 }
 
+impl Game {
+    pub fn rules_version(&self) -> u8 {
+        self.rules_version.unwrap_or(1)
+    }
+
+    pub fn formations(&self) -> (u8, u8) {
+        (self.formation1.unwrap_or(0), self.formation2.unwrap_or(0))
+    }
+}
+
+/// A resolved turn as stored: packed moves and clash results, no frames. See
+/// `ployball_engine::pack` for the blob layouts. The board is replayed from
+/// these, so the record stays valid when the rules change.
+#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct StoredTurn {
+    pub turn: u32,
+    #[serde(with = "serde_bytes")]
+    pub moves1: Vec<u8>,
+    #[serde(with = "serde_bytes")]
+    pub moves2: Vec<u8>,
+    /// First 16 bytes of the turn seed (derived from `raw_rand`); the clash
+    /// results themselves are in `clashes`.
+    #[serde(with = "serde_bytes")]
+    pub seed: Vec<u8>,
+    #[serde(with = "serde_bytes")]
+    pub clashes: Vec<u8>,
+    pub goal: Option<Side>,
+    pub resolved_at: Timestamp,
+}
+
+/// A resolved turn as returned by `get_turns`: moves with their `from` cells
+/// restored and the clash results. The browser replays the turn from these.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct TurnView {
+    pub turn: u32,
+    pub team1_moves: Vec<Move>,
+    pub team2_moves: Vec<Move>,
+    #[serde(with = "serde_bytes")]
+    pub seed: Vec<u8>,
+    pub clashes: Vec<Clash>,
+    pub goal: Option<Side>,
+    pub resolved_at: Timestamp,
+}
+
+/// The pre-replay turn format (legacy map at MemoryId 10, cleared on upgrade).
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TurnRecord {
     pub turn: u32,
@@ -414,6 +465,9 @@ pub struct GameView {
     pub turn_deadline: Timestamp,
     pub finished_at: Option<Timestamp>,
     pub version: u64,
+    pub rules_version: u8,
+    pub formation1: u8,
+    pub formation2: u8,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]

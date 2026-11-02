@@ -59,7 +59,10 @@ fn init(args: Option<InitArgs>) {
 
 #[post_upgrade]
 fn post_upgrade(args: Option<InitArgs>) {
-    // Stable structures need no migration; timers must be re-armed.
+    // Stable structures need no migration; the old turn format (MemoryId 10)
+    // is dropped, its history is not converted.
+    state::with_mut(games::clear_legacy_turns);
+    // Timers must be re-armed.
     apply_init(args);
 }
 
@@ -474,7 +477,7 @@ fn get_game(game_id: GameId) -> Option<GameView> {
 }
 
 #[query]
-fn get_turns(game_id: GameId, from_turn: u32, limit: u32) -> Vec<TurnRecord> {
+fn get_turns(game_id: GameId, from_turn: u32, limit: u32) -> Vec<TurnView> {
     state::with(|s| games::turns(s, game_id, from_turn, limit))
 }
 
