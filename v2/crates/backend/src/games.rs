@@ -274,16 +274,23 @@ pub const RATED_GAMES_PER_PAIR_PER_DAY: usize = 3;
 
 /// How many games between `a` and `b` finished since `since` and were rated.
 fn recent_rated_games(s: &Store, a: TeamId, b: TeamId, since: Timestamp) -> usize {
-    s.team_games
-        .range((a, 0)..=(a, u64::MAX))
-        .rev()
-        // A team's latest games; older ones can't have finished in the window
-        // in practice, and this bounds the work.
-        .take(50)
-        .filter_map(|e| s.game(e.key().1))
-        .filter(|g| g.finished_at.is_some_and(|f| f >= since) && g.team1.elo_after.is_some())
-        .filter(|g| g.team1.team_id == b || g.team2.team_id == b)
-        .count()
+    // A team plays one game at a time, so each game started after the
+    // previous one finished. Walking back from the newest, once a game
+    // started before `since`, every older one finished before it: stop
+    // there. This covers the whole window however many (unrated) games it
+    // holds, so padding it with instant surrenders can't hide rated ones.
+    let mut count = 0;
+    for entry in s.team_games.range((a, 0)..=(a, u64::MAX)).rev() {
+        let Some(g) = s.game(entry.key().1) else { continue };
+        let in_window = g.finished_at.is_some_and(|f| f >= since);
+        if in_window && g.team1.elo_after.is_some() && (g.team1.team_id == b || g.team2.team_id == b) {
+            count += 1;
+        }
+        if g.created_at < since {
+            break;
+        }
+    }
+    count
 }
 
 /// Whether a game that ended with `status` changes ratings.

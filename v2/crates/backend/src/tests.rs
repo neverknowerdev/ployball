@@ -526,6 +526,16 @@ fn only_three_games_per_pair_per_day_are_rated() {
     assert_eq!(elos[3], (None, elos[2].1));
     let t1 = state::with(|s| s.team(ta)).unwrap();
     assert_eq!((t1.games, t1.wins), (4, 4));
+    // Padding the window with unrated games (surrender before turn 1)
+    // doesn't push the rated ones out of the count.
+    for i in 0..60 {
+        let now = T0 + 5 * hour + i * SECOND;
+        let req = state::with_mut(|s| lobby::create_request(s, a.session, now, tb)).unwrap();
+        let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, now, req.id)).unwrap();
+        state::with_mut(|s| games::surrender(s, b.session, now, game_id)).unwrap();
+    }
+    let game = play_a_turn_then_b_surrenders(&a, &b, tb, T0 + 6 * hour);
+    assert_eq!(game.team1.elo_after, None);
     // A day after the first game, a slot frees up again.
     let game = play_a_turn_then_b_surrenders(&a, &b, tb, T0 + DAY_SECS * SECOND + hour);
     assert!(game.team1.elo_after.is_some());
