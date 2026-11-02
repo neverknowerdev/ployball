@@ -41,14 +41,17 @@ if [[ -z "$TUNNEL_ID" ]]; then
   echo "Created tunnel $TUNNEL_NAME ($TUNNEL_ID)"
 fi
 
-# The local gateway picks the canister from the Host header, so every request
-# is sent as the frontend's local host name. /api/ calls on the same origin
-# reach the backend through the same gateway.
+# The local gateway picks the canister from the host name, and it prefers the
+# X-Forwarded-Host that cloudflared adds over Host. So the tunnel goes to a
+# small proxy that sends every request as the frontend's local host name with
+# no forwarding headers. /api/ calls on the same origin reach the backend
+# through the same gateway.
+PROXY_PORT="${STAGING_PROXY_PORT:-8001}"
+nohup node "$(dirname "$0")/staging-proxy.mjs" "$PROXY_PORT" 8000 "$FRONTEND.localhost:8000" \
+  > "${RUNNER_TEMP:-/tmp}/staging-proxy.log" 2>&1 &
 cf PUT "/accounts/$ACCOUNT_ID/cfd_tunnel/$TUNNEL_ID/configurations" "$(jq -nc \
-  --arg h "$HOST" --arg hh "$FRONTEND.localhost:8000" \
-  '{config: {ingress: [
-     {hostname: $h, service: "http://localhost:8000", originRequest: {httpHostHeader: $hh}},
-     {service: "http_status:404"}]}}')" >/dev/null
+  --arg h "$HOST" --arg s "http://127.0.0.1:$PROXY_PORT" \
+  '{config: {ingress: [{hostname: $h, service: $s}, {service: "http_status:404"}]}}')" >/dev/null
 
 record=$(jq -nc --arg n "$HOST" --arg c "$TUNNEL_ID.cfargotunnel.com" \
   '{type: "CNAME", name: $n, content: $c, proxied: true, comment: "PR staging (GitHub Actions)"}')

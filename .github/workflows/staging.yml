@@ -127,7 +127,7 @@ jobs:
             fi
             sleep 5
           done
-          tail -n 50 "$RUNNER_TEMP/cloudflared.log"
+          tail -n 50 "$RUNNER_TEMP/cloudflared.log" "$RUNNER_TEMP/staging-proxy.log"
           exit 1
 
       - name: Publish the link
@@ -170,6 +170,7 @@ jobs:
           while (( $(date +%s) < end )); do
             sleep 300
             pgrep -x cloudflared >/dev/null || { echo "tunnel exited"; tail -n 50 "$RUNNER_TEMP/cloudflared.log"; exit 1; }
+            pgrep -f staging-proxy.mjs >/dev/null || { echo "proxy exited"; tail -n 50 "$RUNNER_TEMP/staging-proxy.log"; exit 1; }
             icp network ping >/dev/null || { echo "local network stopped"; exit 1; }
           done
 
