@@ -90,12 +90,13 @@ type GameStatus = variant {
   // stored games still decode.
   Abandoned;
   Active;
-  // A player conceded; the opponent wins 3:0, no ELO change.
+  // A player conceded; the opponent wins 3:0, rated as a win unless no
+  // turn was played.
   Surrendered;
   // Played all turns.
   Finished;
-  // One side missed the turn deadline and the other claimed the win: 3:0
-  // (no ELO change, as in v1).
+  // One side missed the turn deadline and the other claimed the win: 3:0,
+  // rated as a win.
   FinishedByTimeout;
 };
 type GameSummary = record {
@@ -114,6 +115,7 @@ type GameTeam = record {
   name : text;
   team_id : nat64;
   user_id : nat64;
+  // `None` while active and for unrated games.
   elo_after : opt nat64;
   home_chain : text;
   elo_before : nat64;
@@ -272,6 +274,10 @@ type TeamView = record {
   games : nat64;
   goals_against : nat64;
   home_chain : text;
+  // RD above 110: the rating is still settling.
+  provisional : bool;
+  // Rating deviation ("1620 ± 40") as of the last rated game.
+  rating_deviation : nat64;
   active_game : opt nat64;
   draws : nat64;
 };

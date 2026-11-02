@@ -33,7 +33,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import React from "react";
 import { Leaderboard } from './components/Leaderboard';
 import { GlobalStats } from './components/GlobalStats';
-import { api, errorText, formatElo, nsToMs, ok, type GameRequestView } from '@/lib/backend';
+import { api, errorText, formatRating, nsToMs, ok, type GameRequestView } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
 import { chainName, homeChainName } from '@/lib/chains';
 import { gameUrl } from '@/lib/routes';
@@ -389,7 +389,7 @@ export default function App() {
                     <div className="flex justify-between items-start mb-2">
                       <h2 className="text-xl font-bold text-black">{teamInfo.name}</h2>
                       <div className="flex flex-col items-end gap-1">
-                        <span className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md">ELO {formatElo(teamInfo.elo)}</span>
+                        <span className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md">Rating {formatRating(teamInfo)}</span>
                       </div>
                     </div>
 

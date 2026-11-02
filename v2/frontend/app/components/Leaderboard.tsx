@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { api, errorText, formatElo, Outcome, type TeamView } from '@/lib/backend';
+import { api, errorText, formatRating, formatRatingRange, Outcome, type TeamView } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
 import { ChainBadge } from './ChainBadge';
 
@@ -67,7 +67,7 @@ export function Leaderboard({ limit = 50, userTeam }: LeaderboardProps) {
             <td className="py-2 pr-2 hidden sm:table-cell">
                 <Form form={team.form} />
             </td>
-            <td className="py-2 pr-2 text-right font-medium">{formatElo(team.elo)}</td>
+            <td className="py-2 pr-2 text-right font-medium" title={formatRatingRange(team)}>{formatRating(team)}</td>
         </tr>
     );
 
@@ -93,7 +93,7 @@ export function Leaderboard({ limit = 50, userTeam }: LeaderboardProps) {
                             <th className="py-2 pr-2 text-center" title="Draws">D</th>
                             <th className="py-2 pr-2 text-center" title="Losses">L</th>
                             <th className="py-2 pr-2 hidden sm:table-cell">Form</th>
-                            <th className="py-2 pr-2 text-right">ELO</th>
+                            <th className="py-2 pr-2 text-right">Rating</th>
                         </tr>
                     </thead>
                     <tbody>

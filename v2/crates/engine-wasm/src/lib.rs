@@ -136,9 +136,11 @@ pub fn validate_moves(board: JsValue, side: JsValue, moves: JsValue) -> Result<O
     Ok(engine::validate_moves(&board, side, &moves).err().map(|e| e.to_string()))
 }
 
-/// ELO change for a finished game, as `[newRating1, newRating2]`.
-#[wasm_bindgen(js_name = newRatings)]
-pub fn new_ratings(rating1: u64, rating2: u64, score1: u8, score2: u8) -> Vec<u64> {
-    let (a, b) = engine::rating::new_ratings(rating1, rating2, score1, score2);
-    vec![a, b]
+/// Chance (0 to 1) that team 1 beats team 2, from their ratings and rating
+/// deviations on the 1500 scale. A draw counts as half.
+#[wasm_bindgen(js_name = winProbability)]
+pub fn win_probability(rating1: f64, deviation1: f64, rating2: f64, deviation2: f64) -> f64 {
+    use engine::rating::{Rating, DEFAULT_VOLATILITY};
+    let r = |rating, deviation| Rating { rating, deviation, volatility: DEFAULT_VOLATILITY };
+    engine::rating::win_probability(r(rating1, deviation1), r(rating2, deviation2))
 }

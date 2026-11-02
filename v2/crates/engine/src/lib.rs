@@ -1,4 +1,4 @@
-//! PloyBall game engine and ELO rating.
+//! PloyBall game engine and Glicko-2 rating.
 //!
 //! Pure Rust with no Internet Computer dependencies, so the same crate can be
 //! used by the backend canister, native tests and the browser WASM build in `crates/engine-wasm`.

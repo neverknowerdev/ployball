@@ -3,7 +3,7 @@
 All game logic runs in one Rust canister on ICP, and the web app is served from an asset canister. Players sign in with a wallet on Base or Robinhood Chain, or with email and password; wallets are only used to sign in.
 
 ```
-crates/engine       game rules + ELO, ported from v1 (game.ts, Elo.sol); no IC deps
+crates/engine       game rules (ported from v1 game.ts) + Glicko-2 rating; no IC deps
 crates/engine-wasm  the engine for the browser (wasm-bindgen): move planning in the UI
 crates/backend      the canister: auth, teams, lobby, games, stats, ledger outbox (stub)
 frontend            the v1 Next.js app as a static export, deployed to the asset canister

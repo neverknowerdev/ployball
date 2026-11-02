@@ -61,6 +61,8 @@ fn post_upgrade(args: Option<InitArgs>) {
     // Stable structures need no migration; the old turn format (MemoryId 10)
     // is dropped, its history is not converted.
     state::with_mut(games::clear_legacy_turns);
+    // Ratings moved from Elo (×100 scale) to Glicko-2 (1500 scale).
+    state::with_mut(teams::reset_unrated_ratings);
     // Timers must be re-armed.
     apply_init(args);
 }

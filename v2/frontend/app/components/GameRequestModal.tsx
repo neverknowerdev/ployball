@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { api, errorText, formatElo, ok, type GameRequestView } from '@/lib/backend';
+import { api, errorText, formatRating, ok, type GameRequestView } from '@/lib/backend';
 import { gameUrl } from '@/lib/routes';
 import { ChainBadge } from './ChainBadge';
 
@@ -75,7 +75,7 @@ export const GameRequestModal: React.FC<GameRequestModalProps> = ({
                             <div className="text-center">
                                 <h4 className="text-lg font-semibold text-gray-900 break-words max-w-[120px] leading-tight">{team1_info.name}</h4>
                                 <ChainBadge chain={team1_info.home_chain} />
-                                <div className="text-sm font-medium text-blue-600">ELO {formatElo(team1_info.elo)}</div>
+                                <div className="text-sm font-medium text-blue-600">Rating {formatRating(team1_info)}</div>
                             </div>
                         </div>
 
@@ -95,7 +95,7 @@ export const GameRequestModal: React.FC<GameRequestModalProps> = ({
                             <div className="text-center">
                                 <h4 className="text-lg font-semibold text-gray-900 break-words max-w-[120px] leading-tight">{team2_info.name}</h4>
                                 <ChainBadge chain={team2_info.home_chain} />
-                                <div className="text-sm font-medium text-red-600">ELO {formatElo(team2_info.elo)}</div>
+                                <div className="text-sm font-medium text-red-600">Rating {formatRating(team2_info)}</div>
                             </div>
                         </div>
                     </div>

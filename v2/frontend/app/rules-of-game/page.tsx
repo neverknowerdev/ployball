@@ -42,7 +42,7 @@ export default function RulesOfGame() {
                                     <li><a href="#game-mechanics" className="text-blue-600 hover:text-blue-800">Game Mechanics</a></li>
                                     <li><a href="#conflict-resolution" className="text-blue-600 hover:text-blue-800">Conflict Resolution</a></li>
                                     <li><a href="#scoring-game-end" className="text-blue-600 hover:text-blue-800">Scoring and Game End</a></li>
-                                    <li><a href="#elo-rating" className="text-blue-600 hover:text-blue-800">ELO Rating System</a></li>
+                                    <li><a href="#elo-rating" className="text-blue-600 hover:text-blue-800">Rating System</a></li>
                                     <li><a href="#strategy-tips" className="text-blue-600 hover:text-blue-800">Strategy Tips</a></li>
                                 </ul>
                             </div>
@@ -277,22 +277,27 @@ export default function RulesOfGame() {
                 </section>
 
                 <section className="mb-8" id="elo-rating">
-                    <h2 className="text-2xl font-semibold mb-4">ELO Rating System</h2>
+                    <h2 className="text-2xl font-semibold mb-4">Rating System</h2>
+                    <p className="text-base text-gray-700 mb-2">
+                        Teams are rated with Glicko-2, the system Lichess uses. Every team has a rating and a
+                        rating deviation that says how sure the rating is, shown as &quot;1620 ± 40&quot;.
+                    </p>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Rating Updates</h3>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li>ELO ratings are updated after each completed game</li>
-                        <li>Starting ELO: 10,000 points</li>
-                        <li>Minimum ELO: 5,000 points</li>
-                        <li>K-factor: 20</li>
+                        <li>New teams start at 1500 ± 350 and settle within a handful of games</li>
+                        <li>A rating with a &quot;?&quot; is provisional: it is still settling (deviation above 110)</li>
+                        <li>Only the result counts (win, draw or loss), not the goal margin</li>
+                        <li>Beating a stronger team gains more than beating a weaker one</li>
+                        <li>Unsure ratings move more: a new team that beats a veteran gains a lot, while the veteran loses little</li>
+                        <li>The deviation grows again while a team doesn&apos;t play, so a returning team catches up quickly</li>
                     </ul>
 
-                    <h3 className="text-xl font-medium mt-4 mb-2">Rating Calculation</h3>
+                    <h3 className="text-xl font-medium mt-4 mb-2">Which Games Are Rated</h3>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li>Win: +ELO points</li>
-                        <li>Loss: -ELO points</li>
-                        <li>Draw: Minimal change</li>
-                        <li>Rating changes based on opponent&apos;s ELO rating</li>
+                        <li>Finished games, timeout wins and surrenders are all rated</li>
+                        <li>Surrendering before the first turn is played is not rated</li>
+                        <li>Only the first 3 games between the same two teams in 24 hours are rated</li>
                     </ul>
                 </section>
 

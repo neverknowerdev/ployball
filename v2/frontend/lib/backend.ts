@@ -155,7 +155,17 @@ export function nsToMs(ns: bigint): number {
   return Number(ns / 1_000_000n);
 }
 
-/** ELO is stored ×100 (10000 = 100.00), as in v1. */
+/** Glicko-2 rating on the 1500 scale, as a whole number. */
 export function formatElo(elo: bigint | number): string {
-  return (Number(elo) / 100).toFixed(2);
+  return String(Number(elo));
+}
+
+/** A team's rating with a "?" while it is still settling (provisional), as on Lichess. */
+export function formatRating(team: { elo: bigint | number; provisional: boolean }): string {
+  return `${formatElo(team.elo)}${team.provisional ? '?' : ''}`;
+}
+
+/** "1620 ± 40": rating with its deviation, for tooltips. */
+export function formatRatingRange(team: { elo: bigint | number; rating_deviation: bigint | number }): string {
+  return `${formatElo(team.elo)} ± ${Number(team.rating_deviation)}`;
 }
