@@ -14,7 +14,7 @@ import { availableCells, ballHolder, FrameKind, loadEngine, modesFor, newGameBoa
 import { useSession } from '@/app/session';
 import GameTipsModal from './GameTipsModal';
 import { Pitch } from './Pitch';
-import { DEFAULT_TEAM_COLOR, resolveKitsInfo, teamColorHex } from '@/lib/kits';
+import { DEFAULT_TEAM_COLOR, resolveKits, teamColorHex } from '@/lib/kits';
 import { ScoreCard } from './ScoreCard';
 import { PITCH_THEMES, PitchTheme, usePitchTheme } from '@/lib/pitchTheme';
 import { AuthModal } from '@/app/components/AuthModal';
@@ -280,17 +280,12 @@ export default function GamePage() {
     }, [params]);
 
     const mySide = game?.my_side;
-    // Team 1 (home) wears its colour; team 2 (away) switches to its away kit if the two clash.
+    // Team 1 (home) wears a light shade of its colour, team 2 (away) a dark shade.
     const color1 = game?.team1.color;
     const color2 = game?.team2.color;
-    const away2 = game?.team2.away_color;
-    const { kits, team2Away } = useMemo(
-        () => resolveKitsInfo(
-            teamColorHex(color1, DEFAULT_TEAM_COLOR[Side.Team1]),
-            teamColorHex(color2, DEFAULT_TEAM_COLOR[Side.Team2]),
-            away2 !== undefined && away2 !== null ? teamColorHex(away2, '') : undefined,
-        ),
-        [color1, color2, away2],
+    const kits = useMemo(
+        () => resolveKits(teamColorHex(color1, DEFAULT_TEAM_COLOR[Side.Team1]), teamColorHex(color2, DEFAULT_TEAM_COLOR[Side.Team2])),
+        [color1, color2],
     );
     const [pitchTheme, setPitchTheme] = usePitchTheme();
     const active = game?.status === GameStatus.Active;
@@ -546,7 +541,6 @@ export default function GamePage() {
                             score1={game.score1}
                             score2={game.score2}
                             kits={kits}
-                            team2Away={team2Away}
                             mySide={mySide}
                         />
 
@@ -615,6 +609,7 @@ export default function GamePage() {
                         onCellClick={onCellClick}
                         debug={isDebugMode}
                         theme={pitchTheme}
+                        mySide={mySide}
                     />
 
                     {canPlan && (

@@ -55,11 +55,11 @@ export default function App() {
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [pitchTheme, setPitchTheme] = usePitchTheme();
-  const saveTeamColors = useCallback(async (home: number, away: number) => {
+  const saveTeamColor = useCallback(async (color: number) => {
     try {
-      ok(await api().set_team_colors(home, away));
+      ok(await api().set_team_color(color));
       await refresh();
-      toast.success("Team colours saved", { position: "top-center", autoClose: 2000 });
+      toast.success("Team colour saved", { position: "top-center", autoClose: 2000 });
     } catch (error) {
       toast.error("Could not save the colour: " + errorText(error), { position: "top-center", autoClose: 5000 });
     }
@@ -143,7 +143,7 @@ export default function App() {
     setIsSearchOpponentModalOpen(false);
   }, []);
 
-  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string, colorId: number, awayColorId: number) => {
+  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string, colorId: number) => {
     if (!address && !session) {
       setAuthModal("login");
       return;
@@ -159,7 +159,7 @@ export default function App() {
       // Signed in with email already, or one wallet signature starts the
       // session; the canister records the chain a wallet signed in from.
       await ensureSignedIn();
-      ok(await api().create_team(teamName, countryIndexNum, colorId, awayColorId));
+      ok(await api().create_team(teamName, countryIndexNum, colorId));
       await refresh();
 
       toast.success(`Team "${teamName}" created successfully!`, {
@@ -504,8 +504,7 @@ export default function App() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         teamColor={teamInfo?.color}
-        teamAwayColor={teamInfo?.away_color}
-        onSaveColors={session && teamInfo ? saveTeamColors : undefined}
+        onSaveColor={session && teamInfo ? saveTeamColor : undefined}
         theme={pitchTheme}
         onTheme={setPitchTheme}
       />

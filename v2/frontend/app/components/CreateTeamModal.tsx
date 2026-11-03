@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react";
 import countriesData from "../../public/countryList.json";
-import { TeamColorsField } from "./TeamColorPicker";
-import { defaultAwayColorId, randomTeamColors } from "@/lib/kits";
+import { TeamColorField } from "./TeamColorPicker";
+import { randomTeamColor } from "@/lib/kits";
 
 interface Country {
     index: number;
@@ -14,7 +14,7 @@ interface Country {
 interface CreateTeamModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSubmit: (teamName: string, countryIndex: string, colorId: number, awayColorId: number) => void;
+    onSubmit: (teamName: string, countryIndex: string, colorId: number) => void;
     isLoading?: boolean;
     defaultTeamName?: string;
 }
@@ -25,15 +25,10 @@ const countries: Country[] = countriesData;
 export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, defaultTeamName }: CreateTeamModalProps) {
     const [teamName, setTeamName] = useState(defaultTeamName || "");
     const [selectedCountry, setSelectedCountry] = useState("");
-    // Random home and away colours as defaults; the player can change them.
+    // A random colour as the default; the player can change it.
     const [colorId, setColorId] = useState(0);
-    const [awayColorId, setAwayColorId] = useState(defaultAwayColorId(0));
     useEffect(() => {
-        if (isOpen) {
-            const { home, away } = randomTeamColors();
-            setColorId(home);
-            setAwayColorId(away);
-        }
+        if (isOpen) setColorId(randomTeamColor());
     }, [isOpen]);
     const [errors, setErrors] = useState<{ teamName?: string; country?: string }>({});
 
@@ -69,7 +64,7 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
         e.preventDefault();
 
         if (validateForm()) {
-            onSubmit(teamName.trim(), selectedCountry.toString(), colorId, awayColorId);
+            onSubmit(teamName.trim(), selectedCountry.toString(), colorId);
         }
     };
 
@@ -152,19 +147,10 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
                         )}
                     </div>
 
-                    {/* Team colours */}
+                    {/* Team colour */}
                     <div>
-                    <span className="block text-sm font-medium text-gray-700 mb-2">Team Colours</span>
-                    <TeamColorsField
-                        home={colorId}
-                        away={awayColorId}
-                        onHome={(id) => {
-                            setColorId(id);
-                            if (id === awayColorId) setAwayColorId(defaultAwayColorId(id));
-                        }}
-                        onAway={setAwayColorId}
-                        disabled={isLoading}
-                    />
+                    <span className="block text-sm font-medium text-gray-700 mb-2">Team Colour</span>
+                    <TeamColorField value={colorId} onChange={setColorId} disabled={isLoading} />
                     </div>
 
                     {/* Action Buttons */}

@@ -1,9 +1,9 @@
 // Team kits: the colours a team's players wear on the pitch.
 //
-// A team only has to pick one colour (its shirt). Shorts, socks and trim are
-// derived from it, so a stored team colour can stay a single hex string. When
-// two teams' shirts are too alike, the away side (team 2) switches to its
-// alternate kit so the two sides stay easy to tell apart.
+// A team picks one colour. In every game the home side (team 1) wears a light
+// shade of its colour and the away side (team 2) a dark shade, so the two
+// sides are always easy to tell apart, even when both teams chose the same
+// colour. Shorts, socks and trim are derived from the colour too.
 
 import { Side } from '@/lib/backend';
 
@@ -64,22 +64,9 @@ export const TEAM_COLORS: { name: string; hex: string }[] = [
     { name: 'Brown', hex: '#92400e' },
 ];
 
-/** Whether two palette colours are too alike to tell apart on the pitch. */
-export function colorsClash(a: number, b: number): boolean {
-    return clash(kitFromColor(TEAM_COLORS[a].hex), kitFromColor(TEAM_COLORS[b].hex));
-}
-
-/** Random home and away colours for a new team; the away one is clearly different from home. */
-export function randomTeamColors(random: () => number = Math.random): { home: number; away: number } {
-    const home = Math.floor(random() * TEAM_COLORS.length);
-    const options = TEAM_COLORS.map((_, id) => id).filter((id) => id !== home && !colorsClash(home, id));
-    const away = options[Math.floor(random() * options.length)] ?? defaultAwayColorId(home);
-    return { home, away };
-}
-
-/** A sensible away colour for a home colour: white, or black for a white home kit. */
-export function defaultAwayColorId(homeId: number): number {
-    return homeId === 9 ? 10 : 9;
+/** A random colour for a new team. */
+export function randomTeamColor(random: () => number = Math.random): number {
+    return Math.floor(random() * TEAM_COLORS.length);
 }
 
 /** Palette index used when a team never picked one: team 1 blue, team 2 red. */
@@ -147,48 +134,47 @@ export function kitFromColor(color: string): TeamKit {
     };
 }
 
-/** The alternate (away) kit: white shirt with the team colour as trim, or dark if the colour is light. */
-export function alternateKit(color: string): TeamKit {
-    const base = parseHex(color) ?? [107, 114, 128];
-    const light = luminance(base) > 0.45;
-    const shirt = light ? BLACK : ([248, 250, 252] as Rgb);
+/** Light home shade: a pale tint of the colour, with the full colour as trim and shorts. */
+export function homeKit(color: string): TeamKit {
+    const c = parseHex(color) ?? [107, 114, 128];
+    const pale = luminance(c) > 0.45;
+    const black = luminance(c) < 0.02;
+    // Already-light colours (white, yellow, sky) stay as they are; black becomes a light grey.
+    const shirt = black ? mix(c, WHITE, 0.7) : pale ? c : mix(c, WHITE, 0.55);
     return {
         shirt: toHex(shirt),
-        shorts: toHex(light ? mix(base, BLACK, 0.3) : base),
-        trim: toHex(base),
-        socks: toHex(light ? BLACK : base),
+        shorts: toHex(pale || black ? mix(c, BLACK, 0.6) : c),
+        trim: toHex(pale ? mix(c, BLACK, 0.6) : c),
+        socks: toHex(pale ? shirt : c),
+        gloves: '#d9f99d',
+    };
+}
+
+/** Dark away shade: a deep version of the colour, with the bright colour as trim. */
+export function awayKit(color: string): TeamKit {
+    const c = parseHex(color) ?? [107, 114, 128];
+    const white = luminance(c) > 0.85;
+    const black = luminance(c) < 0.02;
+    // White becomes slate; black stays black with grey trim.
+    const shirt: Rgb = white ? [71, 85, 105] : black ? c : mix(c, BLACK, 0.62);
+    return {
+        shirt: toHex(shirt),
+        shorts: toHex(mix(shirt, BLACK, 0.5)),
+        trim: toHex(white ? WHITE : black ? [156, 163, 175] : c),
+        socks: toHex(white || black ? shirt : c),
         gloves: '#fde047',
     };
 }
 
-/** Below this distance two shirts count as a clash. */
-const CLASH_DISTANCE = 150;
-
-function clash(a: TeamKit, b: TeamKit): boolean {
-    return distance(parseHex(a.shirt)!, parseHex(b.shirt)!) < CLASH_DISTANCE;
+/** Kits for both sides of a game: team 1 (home) light, team 2 (away) dark. */
+export function resolveKits(color1: string | undefined, color2: string | undefined): Record<Side, TeamKit> {
+    return {
+        [Side.Team1]: homeKit(color1 || DEFAULT_TEAM_COLOR[Side.Team1]),
+        [Side.Team2]: awayKit(color2 || DEFAULT_TEAM_COLOR[Side.Team2]),
+    };
 }
 
-/**
- * Kits for both sides of a game. Team 1 (home) always wears its home colour;
- * team 2 (away) switches to its away colour when the home shirts are too
- * alike, and to a derived white/dark kit if its away colour clashes too.
- */
-export function resolveKits(color1: string | undefined, color2: string | undefined, away2?: string): Record<Side, TeamKit> {
-    return resolveKitsInfo(color1, color2, away2).kits;
-}
-
-/** As `resolveKits`, plus whether team 2 had to switch to its away kit. */
-export function resolveKitsInfo(color1: string | undefined, color2: string | undefined, away2?: string): { kits: Record<Side, TeamKit>; team2Away: boolean } {
-    const k1 = kitFromColor(color1 || DEFAULT_TEAM_COLOR[Side.Team1]);
-    let k2 = kitFromColor(color2 || DEFAULT_TEAM_COLOR[Side.Team2]);
-    if (clash(k1, k2)) {
-        if (away2 && !clash(k1, kitFromColor(away2))) {
-            return { kits: { [Side.Team1]: k1, [Side.Team2]: kitFromColor(away2) }, team2Away: true };
-        }
-        k2 = alternateKit(color2 || DEFAULT_TEAM_COLOR[Side.Team2]);
-        // Still too close (e.g. team 1 plays in white): fall back to black.
-        if (distance(parseHex(k1.shirt)!, parseHex(k2.shirt)!) < CLASH_DISTANCE) k2 = kitFromColor('#111827');
-        return { kits: { [Side.Team1]: k1, [Side.Team2]: k2 }, team2Away: true };
-    }
-    return { kits: { [Side.Team1]: k1, [Side.Team2]: k2 }, team2Away: false };
+/** Perceptual distance between two hex colours (0 = same); used by the palette tests. */
+export function colorDistance(a: string, b: string): number {
+    return distance(parseHex(a)!, parseHex(b)!);
 }

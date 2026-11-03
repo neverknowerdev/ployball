@@ -1,14 +1,14 @@
 'use client';
 
-// Settings: the team's home and away colours (stored on the team, everyone sees them) and
+// Settings: the team colour (stored on the team, everyone sees them) and
 // how players are drawn on the pitch (this device only).
 
 import { useEffect, useMemo, useState } from 'react';
 import { Side, type Board } from '@/lib/backend';
-import { defaultAwayColorId, DEFAULT_TEAM_COLOR_ID, resolveKits, TEAM_COLORS } from '@/lib/kits';
+import { DEFAULT_TEAM_COLOR_ID, resolveKits, TEAM_COLORS } from '@/lib/kits';
 import { PITCH_THEMES, type PitchTheme } from '@/lib/pitchTheme';
 import { Pitch } from '@/app/game/Pitch';
-import { TeamColorsField } from './TeamColorPicker';
+import { TeamColorField } from './TeamColorPicker';
 
 const p = (x: number, y: number) => ({ x, y });
 
@@ -23,41 +23,34 @@ const PREVIEW: Board = {
 export interface SettingsModalProps {
     isOpen: boolean;
     onClose: () => void;
-    /** The team's stored home and away colours; undefined if never picked. */
+    /** The team's stored colour; undefined if never picked. */
     teamColor?: number;
-    teamAwayColor?: number;
-    /** Saves new colours; undefined when there is no team yet. */
-    onSaveColors?: (home: number, away: number) => Promise<void>;
+    /** Saves a new colour; undefined when there is no team yet. */
+    onSaveColor?: (color: number) => Promise<void>;
     theme: PitchTheme;
     onTheme: (t: PitchTheme) => void;
 }
 
-export function SettingsModal({ isOpen, onClose, teamColor, teamAwayColor, onSaveColors, theme, onTheme }: SettingsModalProps) {
+export function SettingsModal({ isOpen, onClose, teamColor, onSaveColor, theme, onTheme }: SettingsModalProps) {
     const stored = teamColor ?? DEFAULT_TEAM_COLOR_ID[Side.Team1];
-    const storedAway = teamAwayColor ?? defaultAwayColorId(stored);
     const [color, setColor] = useState(stored);
-    const [away, setAway] = useState(storedAway);
     const [saving, setSaving] = useState(false);
     useEffect(() => {
         if (isOpen) {
             setColor(stored);
-            setAway(storedAway);
         }
-    }, [isOpen, stored, storedAway]);
+    }, [isOpen, stored]);
 
-    // Preview against a red opponent (or blue when you pick red) so the kit is seen in a real matchup.
-    const kits = useMemo(() => {
-        const opponent = color === 1 ? TEAM_COLORS[0].hex : TEAM_COLORS[1].hex;
-        return resolveKits(TEAM_COLORS[color].hex, opponent);
-    }, [color]);
+    // Preview: your team at home (light) against a team in the same colour away (dark).
+    const kits = useMemo(() => resolveKits(TEAM_COLORS[color].hex, TEAM_COLORS[color].hex), [color]);
 
     if (!isOpen) return null;
 
     const save = async () => {
-        if (onSaveColors && (color !== stored || away !== storedAway || teamColor === undefined)) {
+        if (onSaveColor && (color !== stored || teamColor === undefined)) {
             setSaving(true);
             try {
-                await onSaveColors(color, away);
+                await onSaveColor(color);
             } finally {
                 setSaving(false);
             }
@@ -79,19 +72,14 @@ export function SettingsModal({ isOpen, onClose, teamColor, teamAwayColor, onSav
                 </div>
 
                 <div className="p-5 space-y-5">
-                    {onSaveColors && (
+                    {onSaveColor && (
                         <div>
-                            <div className="text-sm font-medium text-gray-700 mb-2">Team colours</div>
-                            <TeamColorsField
-                                home={color}
-                                away={away}
-                                onHome={(id) => {
-                                    setColor(id);
-                                    if (id === away) setAway(defaultAwayColorId(id));
-                                }}
-                                onAway={setAway}
+                            <div className="text-sm font-medium text-gray-700 mb-2">Team colour</div>
+                            <TeamColorField
+                                value={color}
+                                onChange={setColor}
                                 disabled={saving}
-                                hint="Everyone sees these colours; games already running keep theirs."
+                                hint="Everyone sees it; games already running keep theirs."
                             />
                         </div>
                     )}
@@ -116,8 +104,8 @@ export function SettingsModal({ isOpen, onClose, teamColor, teamAwayColor, onSav
 
                     {/* live preview: a crop of the pitch around a duel */}
                     <div className="settings-preview rounded-lg overflow-hidden relative" style={{ height: 170 }}>
-                        <div className="absolute" style={{ width: 800, height: 600, left: -300, top: -190, pointerEvents: 'none' }}>
-                            <Pitch board={PREVIEW} kits={kits} theme={theme} idPrefix="settings" />
+                        <div className="absolute" style={{ width: 800, height: 600, left: -300, top: -172, pointerEvents: 'none' }}>
+                            <Pitch board={PREVIEW} kits={kits} theme={theme} idPrefix="settings" mySide={Side.Team1} />
                         </div>
                     </div>
                 </div>

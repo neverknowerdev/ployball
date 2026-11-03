@@ -1,6 +1,6 @@
 'use client';
 
-import { kitFromColor, TEAM_COLORS } from '@/lib/kits';
+import { awayKit, homeKit, TEAM_COLORS } from '@/lib/kits';
 import { KitShirt } from '@/app/game/KitBadge';
 
 /** The team colour palette as round swatches; `value` is a palette index. */
@@ -25,26 +25,25 @@ export function TeamColorPicker({ value, onChange, disabled, exclude, label = 'T
     );
 }
 
-/** Home and away colour pickers with the two shirts, for team creation and settings. */
-export function TeamColorsField({ home, away, onHome, onAway, disabled, hint }: { home: number; away: number; onHome: (id: number) => void; onAway: (id: number) => void; disabled?: boolean; hint?: string }) {
+/** The team colour picker with the two kits it gives: light at home, dark away. */
+export function TeamColorField({ value, onChange, disabled, hint }: { value: number; onChange: (id: number) => void; disabled?: boolean; hint?: string }) {
+    const hex = TEAM_COLORS[value].hex;
     return (
         <div className="space-y-3" data-testid="team-colors">
-            <div className="flex items-start gap-3">
-                <div className="flex flex-col items-center w-14 shrink-0">
-                    <KitShirt kit={kitFromColor(TEAM_COLORS[home].hex)} className="w-10 h-10" />
-                    <span className="text-[11px] font-semibold uppercase text-gray-600">Home</span>
-                </div>
-                <TeamColorPicker value={home} onChange={onHome} disabled={disabled} label="Home colour" />
-            </div>
-            <div className="flex items-start gap-3">
-                <div className="flex flex-col items-center w-14 shrink-0">
-                    <KitShirt kit={kitFromColor(TEAM_COLORS[away].hex)} className="w-10 h-10" />
-                    <span className="text-[11px] font-semibold uppercase text-gray-600">Away</span>
-                </div>
-                <TeamColorPicker value={away} onChange={onAway} disabled={disabled} exclude={home} label="Away colour" />
+            <TeamColorPicker value={value} onChange={onChange} disabled={disabled} label="Team colour" />
+            <div className="flex items-center gap-4">
+                {[
+                    { label: 'Home', kit: homeKit(hex) },
+                    { label: 'Away', kit: awayKit(hex) },
+                ].map((k) => (
+                    <div key={k.label} className="flex items-center gap-1.5">
+                        <KitShirt kit={k.kit} className="w-9 h-9" />
+                        <span className="text-[11px] font-semibold uppercase text-gray-600">{k.label}</span>
+                    </div>
+                ))}
             </div>
             <p className="text-xs text-gray-500">
-                Your players wear the home colour. When you play away against a team in a similar colour, they switch to the away one. {hint ?? 'You can change both later in Settings.'}
+                At home your players wear a light shade of your colour, away a dark one, so both sides are always easy to tell apart. {hint ?? 'You can change it later in Settings.'}
             </p>
         </div>
     );

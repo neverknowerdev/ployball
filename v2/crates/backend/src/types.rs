@@ -275,9 +275,6 @@ pub struct Team {
     /// Kit colour: index into the frontend's fixed palette (`0..TEAM_COLORS`).
     /// `None` means the team never chose one; the frontend shows a default.
     pub color: Option<u8>,
-    /// Away kit colour (same palette), worn when the home colours clash with
-    /// the opponent's. `None`: the frontend derives a white/dark away kit.
-    pub away_color: Option<u8>,
 }
 
 impl Team {
@@ -316,8 +313,6 @@ pub struct TeamView {
     pub form: Vec<Outcome>,
     /// Kit colour palette index, `None` if never chosen.
     pub color: Option<u8>,
-    /// Away kit colour palette index, `None` if never chosen.
-    pub away_color: Option<u8>,
 }
 
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -387,8 +382,6 @@ pub struct GameTeam {
     /// Kit colour palette index as of game start; later colour changes do not
     /// affect the game. `None` if the team had not chosen one.
     pub color: Option<u8>,
-    /// Away kit colour as of game start.
-    pub away_color: Option<u8>,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
