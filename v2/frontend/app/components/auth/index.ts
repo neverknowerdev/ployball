@@ -8,3 +8,4 @@ export * from "./PasskeyNudge";
 export * from "./AccountPage";
 export * from "./ResetPassword";
 export * from "./HeaderAccountMenu";
+export * from "./FieldsSheet";

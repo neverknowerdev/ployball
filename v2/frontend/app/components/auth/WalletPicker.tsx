@@ -25,6 +25,10 @@ export interface WalletPickerProps {
   detectedIds?: string[];
   /** Phone browser: rows open the wallet app. */
   mobile?: boolean;
+  /** Icons announced by installed wallets (EIP-6963 / Wallet Standard), by wallet id; they win over the bundled ones. */
+  icons?: Record<string, string>;
+  /** Rows to leave out. */
+  hiddenIds?: string[];
   /** Chains the canister accepts; others are hidden. Default: all. */
   enabledChains?: ChainId[];
   /** Error or notice shown under the list (see WalletError). */
@@ -40,7 +44,7 @@ export function WalletPicker(p: WalletPickerProps) {
   const { chain, signInContext = false, detectedIds = [], mobile = false } = p;
   const chains = CHAINS.filter((c) => !p.enabledChains || p.enabledChains.includes(c.id));
   const firstId = signInContext ? p.lastWalletId : undefined;
-  const { available, unavailable } = walletsForChain(chain, { detectedIds, mobile, firstId });
+  const { available, unavailable } = walletsForChain(chain, { detectedIds, mobile, firstId, hiddenIds: p.hiddenIds });
   const info = chainInfo(chain);
 
   const rowNote = (w: WalletInfo): string | undefined => {
@@ -89,7 +93,7 @@ export function WalletPicker(p: WalletPickerProps) {
                   disabled={p.busyId !== undefined && p.busyId !== w.id}
                   className={cx("w-full min-h-[56px] rounded-xl border px-3 py-2 flex items-center gap-3 text-left transition-colors disabled:opacity-50", isLast ? "border-2 border-green-600 bg-green-50" : "border-gray-200 bg-white hover:bg-gray-50")}
                 >
-                  <WalletIcon id={w.id} />
+                  <WalletIcon id={w.id} icon={p.icons?.[w.id]} />
                   <span className="flex-1 min-w-0">
                     <span className="block font-semibold text-[15px] truncate">{w.name}</span>
                     {isLast && p.lastAddress ? (

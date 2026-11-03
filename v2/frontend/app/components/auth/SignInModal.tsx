@@ -183,6 +183,7 @@ export function SignInModal(p: SignInModalProps) {
       {last?.kind === "passkey" && <Divider />}
       {last?.kind === "wallet" && walletSection}
       {last?.kind === "wallet" && <Divider />}
+      {p.error && <Notice tone="error">{p.error}</Notice>}
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); p.onContinue(); }}>
         <div className="relative">
           <Field label="Email" type="email" inputMode="email" autoComplete="email webauthn" placeholder="you@example.com" value={email} onChange={(e) => p.onEmailChange(e.target.value)} />

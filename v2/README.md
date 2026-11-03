@@ -35,3 +35,15 @@ Email accounts use the same session key:
 3. One account can have both kinds of sign-in. `auth_link_email` adds an email to a wallet account, and `auth_link` adds a wallet to an email account; that wallet's chain then becomes the account's home chain. `auth_change_password` changes the password.
 
 Email accounts have no home chain until they link a wallet, so their games are not queued for any chain ledger.
+
+## Frontend sign-in and account screens
+
+The sign-in dialog is email-first (`email_status` -> password or create), with passkeys (WebAuthn via `@simplewebauthn/browser`, verified by the canister), EVM wallets (wagmi: EIP-6963 injected wallets, Coinbase Wallet incl. Smart Wallet, optional WalletConnect) and Solana wallets (Wallet Standard, sign-in text signed as UTF-8). `/account/` lists the ways to sign in, devices and session length (step-up "Confirm it's you" on `step_up_required`), and `/reset/#<token>` finishes a password reset. The last method used is remembered in `localStorage` (`ployball.lastSignIn`, `ployball.lastWallet`) and shown only in the sign-in dialog. `/design/` shows every screen with sample data.
+
+Frontend build-time variables (all optional, see `frontend/env.example`):
+
+| Variable | Effect |
+| --- | --- |
+| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Enables the WalletConnect row (phone wallets). Without it the row is hidden. Get an id at cloud.reown.com. |
+| `NEXT_PUBLIC_CDP_CLIENT_API_KEY` | OnchainKit (Basenames, wallet menu). |
+| `NEXT_PUBLIC_ROBINHOOD_RPC_URL`, `NEXT_PUBLIC_ROBINHOOD_TESTNET_RPC_URL` | Used when a wallet has to add Robinhood Chain. |
