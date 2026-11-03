@@ -191,18 +191,20 @@ export interface PlayerFigureProps {
     showRole?: boolean;
     /** Where the role tag sits: in front of the player (default) or behind, e.g. on the outer side in a shared cell. */
     rolePlacement?: 'front' | 'back';
+    /** Colour of the base disc; defaults to the shirt colour. */
+    baseColor?: string;
     className?: string;
     style?: CSSProperties;
 }
 
 /** A footballer standing on a disc in the team colour. */
-export const PlayerFigure = memo(function PlayerFigure({ role, kit, facing, uid, showRole, rolePlacement = 'front', className, style }: PlayerFigureProps) {
+export const PlayerFigure = memo(function PlayerFigure({ role, kit, facing, uid, showRole, rolePlacement = 'front', baseColor, className, style }: PlayerFigureProps) {
     const Body = BODY[role];
     const tagRight = (facing === 'right') === (rolePlacement === 'front');
     return (
         <svg viewBox="8 4 48 58" className={className} style={style} role="img" aria-label={ROLE_NAMES[role]}>
             {/* base disc in the team colour, so the side is visible even when tiny */}
-            <ellipse cx={32} cy={56.5} rx={17} ry={5} fill={kit.shirt} stroke={OUTLINE} strokeWidth={1.4} />
+            <ellipse cx={32} cy={56.5} rx={17} ry={5} fill={baseColor ?? kit.shirt} stroke={OUTLINE} strokeWidth={1.4} />
             <ellipse cx={32} cy={56} rx={12} ry={3} fill="rgba(0,0,0,0.25)" />
             <g transform={facing === 'left' ? 'translate(64 0) scale(-1 1)' : undefined}>
                 <Body kit={kit} uid={uid} />

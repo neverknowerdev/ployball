@@ -637,3 +637,7 @@ field lines
     background-color: rgba(255, 255, 0, 0.3) !important;
     cursor: pointer;
 }
+/* Experiment: white outline around away players (see Pitch sideMarker). */
+.player.away-outline svg {
+    filter: drop-shadow(0 0 0.8px #fff) drop-shadow(0 0 0.8px #fff) drop-shadow(0 0 0.6px #fff);
+}

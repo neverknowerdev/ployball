@@ -38,7 +38,15 @@ export interface PitchProps {
     /** Prefix for SVG ids, unique per pitch on the page. */
     idPrefix?: string;
     theme?: PitchTheme;
+    /**
+     * Experiment: an extra hint for which side is home and which is away.
+     * `outline` draws a white outline around away players; `podium` stands
+     * home players on a white base and away players on a black one.
+     */
+    sideMarker?: 'none' | 'outline' | 'podium';
 }
+
+const PODIUM: Record<Side, string> = { [Side.Team1]: '#f8fafc', [Side.Team2]: '#111827' };
 
 const key = (p: Pos) => `${p.x},${p.y}`;
 const facingOf = (side: Side) => (side === Side.Team1 ? 'right' : 'left');
@@ -72,7 +80,7 @@ function squareStyle(index: number, count: number) {
     return { left: `${left}%`, top: `${top}%`, width: `${size}%` };
 }
 
-export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, doneIds, ballDone, highlighted = [], highlightClass = '', selected, onCellClick, debug, idPrefix = 'p', theme = DEFAULT_PITCH_THEME }: PitchProps) {
+export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, doneIds, ballDone, highlighted = [], highlightClass = '', selected, onCellClick, debug, idPrefix = 'p', theme = DEFAULT_PITCH_THEME, sideMarker = 'none' }: PitchProps) {
     // Who stands on each cell. Team 1 first, so in a duel it is on the left facing right.
     const cells = useMemo(() => {
         const m = new Map<string, Occupant[]>();
@@ -124,7 +132,7 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                                 return (
                                     <div
                                         key={`${team}-${o.id}`}
-                                        className={`player ${team} player${o.id} ${occ.length > 1 ? 'shared' : ''} ${done ? 'action-done' : ''}`}
+                                        className={`player ${team} player${o.id} ${occ.length > 1 ? 'shared' : ''} ${done ? 'action-done' : ''} ${sideMarker === 'outline' && o.side === Side.Team2 ? 'away-outline' : ''}`}
                                         style={{ gridRow: y + 1, gridColumn: x + 1, zIndex: 2 + i }}
                                     >
                                         {theme === PitchTheme.Figures ? (
@@ -136,6 +144,7 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                                                 className="player-figure"
                                                 showRole
                                                 rolePlacement={occ.length > 1 ? 'back' : 'front'}
+                                                baseColor={sideMarker === 'podium' ? PODIUM[o.side] : undefined}
                                                 style={{ left: `${left}%`, width: `${width}%` }}
                                             />
                                         ) : theme === PitchTheme.TopDown ? (
