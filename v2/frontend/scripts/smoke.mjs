@@ -34,7 +34,7 @@ async function bot(name) {
 }
 
 async function signIn(b, chainId) {
-  const prepared = ok(await b.actor.auth_prepare({ address: b.wallet.address, chain_id: chainId, domain }));
+  const prepared = ok(await b.actor.auth_prepare({ address: b.wallet.address, chain: [`eip155:${chainId}`], chain_id: [], domain }));
   const signature = await b.wallet.signMessage({ message: prepared.message });
   const session = ok(await b.actor.auth_login(signature));
   console.log(`${b.name}: signed in as user ${session.user.id} (${session.user.home_chain})`);
@@ -51,7 +51,7 @@ async function passwordKey(email, password) {
 const keeper = (x) => [{ player_id: 0, move_type: { Tackle: null }, from: { x, y: 5 }, to: { x, y: 5 } }];
 
 const settings = await (await bot('probe')).actor.get_settings();
-const chains = settings.chains.filter((c) => c.enabled).map((c) => c.chain_id);
+const chains = settings.chains.filter((c) => c.enabled && c.caip2.length === 0).map((c) => c.chain_id);
 console.log('chains:', chains.map(String).join(', '), '| allowed domains:', settings.allowed_domains.join(', ') || '(any)');
 
 const a = await bot('alice');
