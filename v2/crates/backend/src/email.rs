@@ -87,7 +87,7 @@ pub(crate) fn check(caller: &Principal, creds: &EmailCredentials) -> Res<String>
 pub(crate) fn credential(s: &mut Store, caller: &Principal, now: Timestamp, user_id: UserId, key: &[u8]) -> EmailCredential {
     let salt = new_salt(s, caller, now);
     let hash = derive(key, &salt, ITERATIONS);
-    EmailCredential { user_id, salt, hash, iterations: ITERATIONS, failed_attempts: 0, locked_until: 0, created_at: now, password_changed_at: now }
+    EmailCredential { user_id, salt, hash, iterations: ITERATIONS, failed_attempts: 0, locked_until: 0, created_at: now, password_changed_at: now, email_verified_at: None }
 }
 
 /// Creates an account for a new email and signs the caller in.
@@ -173,7 +173,10 @@ pub fn change_password(s: &mut Store, caller: Principal, now: Timestamp, old_key
     }
     verify(s, now, &email, old_key)?;
     let mut cred = credential(s, &caller, now, user.id, new_key);
-    cred.created_at = s.emails.get(&email).map_or(now, |c| c.0.created_at);
+    if let Some(old) = s.emails.get(&email) {
+        cred.created_at = old.0.created_at;
+        cred.email_verified_at = old.0.email_verified_at;
+    }
     s.emails.insert(email, Stored(cred));
     Ok(())
 }

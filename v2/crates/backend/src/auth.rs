@@ -125,7 +125,7 @@ pub fn build_message(
     )
 }
 
-fn valid_domain(domain: &str) -> bool {
+pub(crate) fn valid_domain(domain: &str) -> bool {
     !domain.is_empty()
         && domain.len() <= 253
         && domain.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
@@ -427,6 +427,7 @@ pub fn cleanup(s: &mut Store, now: Timestamp) {
         s.pending_auth.remove(&p);
     }
     crate::passkey::cleanup(s, now);
+    crate::reset::cleanup(s, now);
     crate::account::cleanup_rates(s, now);
 }
 

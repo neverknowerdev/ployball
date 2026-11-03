@@ -13,7 +13,9 @@ pub mod eth;
 pub mod games;
 pub mod ledger;
 pub mod lobby;
+pub mod mail;
 pub mod passkey;
+pub mod reset;
 pub mod smart_wallet;
 pub mod solana;
 pub mod state;
@@ -45,6 +47,8 @@ thread_local! {
     static HOUSEKEEPING_TIMER: Cell<Option<ic_cdk_timers::TimerId>> = const { Cell::new(None) };
     /// Game -> the turn its resolution retry chain is for (at most one chain
     /// per game). A chain for an older turn never blocks or clears a newer one.
+    /// Mail jobs being sent right now, so a timer and a kick never overlap.
+    static MAILING: std::cell::RefCell<std::collections::BTreeSet<u64>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
     static RETRYING: std::cell::RefCell<std::collections::BTreeMap<GameId, u32>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
@@ -77,6 +81,9 @@ fn post_upgrade(args: Option<InitArgs>) {
 fn start_timers() {
     ic_cdk_timers::set_timer(Duration::ZERO, refresh_entropy());
     arm_housekeeping();
+    for job in state::with(mail::pending_jobs) {
+        schedule_mail(job.id, Duration::from_secs(mail::due_in_secs(&job, time())));
+    }
     for (game_id, turn) in state::with(games::games_awaiting_resolution) {
         schedule_resolution_retry(game_id, turn, Duration::ZERO);
     }
@@ -207,7 +214,7 @@ fn inspect() {
     if caller == Principal::anonymous() {
         return;
     }
-    let needs_session = !matches!(method.as_str(), "auth_prepare" | "auth_login" | "auth_email_sign_up" | "auth_email_login" | "sign_out" | "email_status" | "passkey_begin" | "passkey_sign_up" | "passkey_login") && !method.starts_with("admin_");
+    let needs_session = !matches!(method.as_str(), "auth_prepare" | "auth_login" | "auth_email_sign_up" | "auth_email_login" | "sign_out" | "email_status" | "passkey_begin" | "passkey_sign_up" | "passkey_login" | "request_password_reset" | "reset_password") && !method.starts_with("admin_");
     if needs_session && state::with(|s| auth::session_user(s, &caller, time()).is_none()) {
         return;
     }
@@ -380,6 +387,92 @@ fn set_home_chain(chain_id: u64) -> Res<User> {
 #[update]
 fn email_status(email: String) -> Res<EmailStatus> {
     state::with_mut(|s| account::email_status(s, msg_caller(), time(), &email))
+}
+
+// ---------------------------------------------------------------- email sending and password reset
+
+/// Sends `job_id` after `delay`; a failed try re-arms itself with backoff.
+fn schedule_mail(job_id: u64, delay: Duration) {
+    ic_cdk_timers::set_timer(delay, async move {
+        if !MAILING.with(|m| m.borrow_mut().insert(job_id)) {
+            return;
+        }
+        let outcome = mail::process(&mail::IcMailSender, job_id, time).await;
+        MAILING.with(|m| m.borrow_mut().remove(&job_id));
+        if let mail::Outcome::RetryAfter(secs) = outcome {
+            schedule_mail(job_id, Duration::from_secs(secs));
+        }
+    });
+}
+
+fn require_admin() -> Res<()> {
+    if state::with(|s| is_admin(s, &msg_caller())) { Ok(()) } else { Err("admins only".into()) }
+}
+
+/// Replaces the mail provider list. A provider sent with an empty `api_key`
+/// keeps the key it has now (matched by name).
+#[update]
+fn admin_set_mail_providers(list: Vec<mail::MailProvider>) -> Res<Vec<mail::MailProviderView>> {
+    require_admin()?;
+    state::with_mut(|s| {
+        let providers = mail::validate_providers(list, &s.mail.get().0)?;
+        s.mail.set(state::Stored(mail::MailConfig { providers }));
+        s.emit(time(), EventKind::SettingsChanged { by: msg_caller() });
+        Ok(s.mail.get().0.providers.iter().map(mail::view).collect())
+    })
+}
+
+/// Providers (without keys) and the state of the outbox.
+#[query]
+fn admin_mail_status() -> Res<mail::MailStatus> {
+    require_admin()?;
+    Ok(state::with(mail::status))
+}
+
+/// Queues a test email; returns the job id (see `admin_mail_status`).
+#[update]
+fn admin_test_mail(to: String) -> Res<u64> {
+    require_admin()?;
+    let to = email::normalize(&to)?;
+    let id = state::with_mut(|s| mail::enqueue(s, time(), &to, mail::MailTemplate::Test, None));
+    schedule_mail(id, Duration::ZERO);
+    Ok(id)
+}
+
+/// Sends a reset link when the address has an account. Always answers `ok`
+/// for a well-formed request, so it does not reveal which addresses exist.
+#[update]
+async fn request_password_reset(email: String, host: String) -> Res<()> {
+    let caller = msg_caller();
+    if !state::with_mut(|s| reset::precheck(s, caller, time(), &email, &host))? {
+        return Ok(());
+    }
+    let bytes = raw_rand().await.and_then(|b| <[u8; 32]>::try_from(b).ok()).ok_or("could not make a reset link, please try again")?;
+    let queued = state::with_mut(|s| {
+        let r = reset::create(s, time(), &email, &host, &bytes);
+        s.mix_entropy(&bytes);
+        r
+    })?;
+    if queued.is_some() {
+        if let Some(job) = state::with(|s| mail::pending_jobs(s).pop()) {
+            schedule_mail(job.id, Duration::ZERO);
+        }
+    }
+    Ok(())
+}
+
+#[query]
+fn reset_info(token: String) -> reset::ResetLookup {
+    state::with(|s| reset::info(s, time(), &token))
+}
+
+#[update]
+fn reset_password(token: String, new_key: serde_bytes::ByteBuf, device: Option<String>) -> Res<SessionInfo> {
+    let info = state::with_mut(|s| reset::reset_password(s, msg_caller(), time(), &token, &new_key, device))?;
+    if let Some(job) = state::with(|s| mail::pending_jobs(s).pop()) {
+        schedule_mail(job.id, Duration::ZERO);
+    }
+    Ok(info)
 }
 
 // ---------------------------------------------------------------- passkeys

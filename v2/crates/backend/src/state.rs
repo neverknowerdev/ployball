@@ -136,6 +136,10 @@ const IDENTITY_INFO: MemoryId = MemoryId::new(21);
 const USER_HANDLES: MemoryId = MemoryId::new(22);
 const PASSKEY_CHALLENGES: MemoryId = MemoryId::new(23);
 const PENDING_MERGES: MemoryId = MemoryId::new(24);
+// Email sending and password reset (ids 25-27).
+const MAIL_CONFIG: MemoryId = MemoryId::new(25);
+const OUTBOX: MemoryId = MemoryId::new(26);
+const RESETS: MemoryId = MemoryId::new(27);
 
 pub struct Store {
     pub settings: StableCell<Stored<Settings>, Mem>,
@@ -178,6 +182,12 @@ pub struct Store {
     pub passkey_challenges: StableBTreeMap<Principal, Stored<Vec<PasskeyChallenge>>, Mem>,
     /// session principal -> merge it may confirm
     pub pending_merges: StableBTreeMap<Principal, Stored<PendingMerge>, Mem>,
+    /// Mail providers (with API keys: never returned by a query)
+    pub mail: StableCell<Stored<crate::mail::MailConfig>, Mem>,
+    /// job id -> queued or finished email
+    pub outbox: StableBTreeMap<u64, Stored<crate::mail::MailJob>, Mem>,
+    /// sha256(reset token) -> reset request
+    pub resets: StableBTreeMap<Vec<u8>, Stored<crate::reset::ResetToken>, Mem>,
     /// Per-caller request counters for rate limits: (window start in secs, count).
     /// Not stable: a limit that resets on upgrade is fine.
     pub rate: std::collections::BTreeMap<(Principal, &'static str), (u64, u32)>,
@@ -219,6 +229,9 @@ impl Store {
             user_handles: StableBTreeMap::init(mem(USER_HANDLES)),
             passkey_challenges: StableBTreeMap::init(mem(PASSKEY_CHALLENGES)),
             pending_merges: StableBTreeMap::init(mem(PENDING_MERGES)),
+            mail: StableCell::init(mem(MAIL_CONFIG), Stored(Default::default())),
+            outbox: StableBTreeMap::init(mem(OUTBOX)),
+            resets: StableBTreeMap::init(mem(RESETS)),
             rate: Default::default(),
         }
     }

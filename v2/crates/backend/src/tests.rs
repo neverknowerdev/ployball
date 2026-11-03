@@ -8,6 +8,7 @@ use k256::ecdsa::SigningKey;
 use ployball_engine::{Move, MoveType, Pos, Side};
 
 mod account_flows;
+mod mail_flows;
 
 const T0: u64 = 1_791_633_365 * SECOND;
 const DOMAIN: &str = "ployball.fun";

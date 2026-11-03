@@ -277,6 +277,13 @@ fn user_sessions(s: &Store, user_id: UserId) -> Vec<(Principal, Session)> {
     v
 }
 
+/// Ends every session of the user.
+pub fn end_all_sessions(s: &mut Store, user_id: UserId) {
+    for (p, _) in user_sessions(s, user_id) {
+        s.sessions.remove(&p);
+    }
+}
+
 /// Keeps at most `MAX_SESSIONS` sessions for the user, dropping the oldest
 /// (never `keep`).
 pub fn cap_sessions(s: &mut Store, user_id: UserId, keep: Option<Principal>) {
@@ -511,7 +518,10 @@ pub fn set_password_after_step_up(s: &mut Store, caller: Principal, now: Timesta
         return Err("invalid password key".into());
     }
     let mut cred = email::credential(s, &caller, now, user.id, new_key);
-    cred.created_at = s.emails.get(&email).map_or(now, |c| c.0.created_at);
+    if let Some(old) = s.emails.get(&email) {
+        cred.created_at = old.0.created_at;
+        cred.email_verified_at = old.0.email_verified_at;
+    }
     s.emails.insert(email, Stored(cred));
     Ok(())
 }

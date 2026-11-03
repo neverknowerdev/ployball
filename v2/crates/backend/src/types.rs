@@ -247,6 +247,9 @@ pub struct EmailCredential {
     pub locked_until: Timestamp,
     pub created_at: Timestamp,
     pub password_changed_at: Timestamp,
+    /// Set once the owner proved the inbox (a password reset link). Optional
+    /// so records stored before it still decode.
+    pub email_verified_at: Option<Timestamp>,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug)]
