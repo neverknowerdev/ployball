@@ -1,7 +1,7 @@
 // The pitch with both teams and the ball. Players who share a cell (a duel
 // between two teams after a clash, or a teammate passing through in a
 // preview) are drawn side by side and facing each other instead of on top of
-// one another, and a contested cell gets bars in both team colours.
+// one another. In a duel the ball sits on the side of the player who has it.
 
 import { Fragment, useMemo } from 'react';
 import { Side, type Board, type Pos } from '@/lib/backend';
@@ -93,30 +93,18 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
     const ballCell = cells.get(key(board.ball)) ?? [];
     const owner = board.ball_owner;
     const ownerHere = owner !== undefined && ballCell.some((o) => o.side === owner);
-    // Ball position in its cell: at the owner's feet when alone, between the two in a duel.
-    const ballClass = ballCell.length >= 2 ? 'ball-duel' : ballCell.length === 1 ? (ballCell[0].side === Side.Team1 ? 'ball-front-right' : 'ball-front-left') : 'ball-free';
-
-    const contested = [...cells.entries()].filter(([, occ]) => occ.some((o) => o.side === Side.Team1) && occ.some((o) => o.side === Side.Team2));
+    // Ball position in its cell: at the owner's feet when alone; in a duel on
+    // the side of the player who won it (in the middle if nobody holds it).
+    const ballClass =
+        ballCell.length >= 2
+            ? `ball-duel ${ownerHere ? (owner === Side.Team1 ? 'ball-duel-team1' : 'ball-duel-team2') : ''}`
+            : ballCell.length === 1
+              ? (ballCell[0].side === Side.Team1 ? 'ball-front-right' : 'ball-front-left')
+              : 'ball-free';
 
     return (
         <div className={`field theme-${theme}`}>
             <div className="grid grid-cols-[repeat(17,1fr)] grid-rows-[repeat(11,1fr)] absolute inset-0 w-full h-full">
-                {contested.map(([k]) => {
-                    const [x, y] = k.split(',').map(Number);
-                    return (
-                        <div
-                            key={`duel-${k}`}
-                            className="duel-cell"
-                            style={{
-                                gridRow: y + 1,
-                                gridColumn: x + 1,
-                                ['--c1' as string]: kits[Side.Team1].shirt,
-                                ['--c2' as string]: kits[Side.Team2].shirt,
-                            }}
-                        />
-                    );
-                })}
-
                 {[...cells.entries()].map(([k, occ]) => {
                     const [x, y] = k.split(',').map(Number);
                     return (
@@ -177,12 +165,8 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                 })}
 
                 <div
-                    className={`ball ${ballClass} ${owner === Side.Team1 ? 'team1' : owner === Side.Team2 ? 'team2' : ''} ${ownerHere ? 'owned' : ''} ${ballDone ? 'action-done' : ''}`}
-                    style={{
-                        gridRow: board.ball.y + 1,
-                        gridColumn: board.ball.x + 1,
-                        ['--owner' as string]: owner !== undefined ? kits[owner].shirt : 'transparent',
-                    }}
+                    className={`ball ${ballClass} ${owner === Side.Team1 ? 'team1' : owner === Side.Team2 ? 'team2' : ''} ${ballDone ? 'action-done' : ''}`}
+                    style={{ gridRow: board.ball.y + 1, gridColumn: board.ball.x + 1 }}
                 />
 
                 {Array.from({ length: FIELD_WIDTH }, (_, x) =>

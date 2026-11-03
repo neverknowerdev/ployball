@@ -40,6 +40,15 @@ const SCENES: Record<string, { label: string; board: Board }> = {
             ball_owner: Side.Team2,
         },
     },
+    duelsWon1: {
+        label: 'Duel won by team 1',
+        board: {
+            team1: [p(1, 5), p(4, 2), p(4, 8), p(9, 3), p(8, 7), p(12, 5)],
+            team2: [p(15, 5), p(12, 5), p(13, 8), p(9, 3), p(10, 2), p(8, 7)],
+            ball: p(12, 5),
+            ball_owner: Side.Team1,
+        },
+    },
 };
 
 function ColorPicker({ label, value, onChange, exclude }: { label: string; value: number; onChange: (c: number) => void; exclude?: number }) {
