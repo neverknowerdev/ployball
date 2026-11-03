@@ -196,8 +196,8 @@ export function Screen({ title, back = HUB, children, right, testId, field = fal
     }, [go]);
     return (
         <div className="fixed inset-0 z-40 flex items-center justify-center text-[15px]">
-            <div className={`absolute inset-0 bg-black bg-opacity-50 ${field ? 'backdrop-blur-sm' : ''}`} onClick={() => go(null)} aria-hidden="true" />
-            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className={`modal relative mx-5 flex max-h-[86vh] w-full max-w-md flex-col overflow-hidden rounded-xl shadow-2xl ${field ? 'text-white ring-1 ring-white/10' : 'bg-white text-gray-900'}`}
+            <div className="absolute inset-0 bg-black bg-opacity-50 backdrop-blur-md" onClick={() => go(null)} aria-hidden="true" />
+            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className={`modal relative mx-5 flex max-h-[86vh] w-full max-w-md flex-col overflow-hidden rounded-xl shadow-2xl ${field ? 'text-white ring-2 ring-white/90' : 'bg-white text-gray-900'}`}
                 style={field ? { background: FIELD } : undefined}
             >
                 <div className={`flex min-h-[60px] items-center gap-2 border-b px-4 py-3 ${field ? 'border-white/10' : 'border-gray-200'}`}>
