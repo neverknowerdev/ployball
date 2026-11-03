@@ -7,7 +7,9 @@ runs:
       id: pw
       shell: bash
       working-directory: v2/frontend
-      run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      run: |
+        version=$(node -p "require('@playwright/test/package.json').version")
+        echo "version=$version" >> "$GITHUB_OUTPUT"
     - name: Cache Playwright browsers
       id: cache
       uses: actions/cache@v4

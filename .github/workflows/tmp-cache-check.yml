@@ -12,8 +12,3 @@ jobs:
       - uses: ./.github/actions/setup-v2
       - name: Start a local ICP network
         run: icp network start -d && icp network ping && icp network stop
-      - run: npm ci
-        working-directory: v2/frontend
-      - uses: ./.github/actions/setup-playwright
-      - run: npx playwright --version && ls ~/.cache/ms-playwright
-        working-directory: v2/frontend
