@@ -1,7 +1,7 @@
 //! PloyBall v2 backend canister.
 //!
 //! One canister owns users, wallet and email sign-in, teams, the lobby, games, the
-//! engine, randomness, timeout claims, ELO, the event log and (stubbed) the
+//! engine, randomness, timeout claims, ratings (Glicko-2), the event log and (stubbed) the
 //! home-chain ledger outbox. This file only wires the public API to the
 //! modules; each module keeps its logic free of IC calls so it can be tested
 //! natively.
@@ -61,6 +61,8 @@ fn post_upgrade(args: Option<InitArgs>) {
     // Stable structures need no migration; the old turn format (MemoryId 10)
     // is dropped, its history is not converted.
     state::with_mut(games::clear_legacy_turns);
+    // "elo" fields were renamed to "rating"; store everything in the new format.
+    state::with_mut(state::rewrite_teams_and_games);
     // Ratings moved from Elo (×100 scale) to Glicko-2 (1500 scale).
     state::with_mut(teams::reset_unrated_ratings);
     // Timers must be re-armed.

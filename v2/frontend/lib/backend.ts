@@ -156,25 +156,25 @@ export function nsToMs(ns: bigint): number {
 }
 
 /** Glicko-2 rating on the 1500 scale, as a whole number. */
-export function formatElo(elo: bigint | number): string {
-  return String(Number(elo));
+export function formatRatingValue(rating: bigint | number): string {
+  return String(Number(rating));
 }
 
 /** A rating change in a game record. Games from before Glicko-2 (`glicko2`
  * unset) stored Elo ×100, so 1600 there means +16.00. */
-export function formatEloDelta(team: { elo_before: bigint; elo_after?: bigint; glicko2?: boolean }): string {
-  if (team.elo_after === undefined) return '';
-  const d = Number(team.elo_after) - Number(team.elo_before);
+export function formatRatingDelta(team: { rating_before: bigint; rating_after?: bigint; glicko2?: boolean }): string {
+  if (team.rating_after === undefined) return '';
+  const d = Number(team.rating_after) - Number(team.rating_before);
   const abs = team.glicko2 ? String(Math.abs(d)) : (Math.abs(d) / 100).toFixed(2);
   return `${d >= 0 ? '+' : '-'}${abs}`;
 }
 
 /** A team's rating with a "?" while it is still settling (provisional), as on Lichess. */
-export function formatRating(team: { elo: bigint | number; provisional: boolean }): string {
-  return `${formatElo(team.elo)}${team.provisional ? '?' : ''}`;
+export function formatRating(team: { rating: bigint | number; provisional: boolean }): string {
+  return `${formatRatingValue(team.rating)}${team.provisional ? '?' : ''}`;
 }
 
 /** "1620 ± 40": rating with its deviation, for tooltips. */
-export function formatRatingRange(team: { elo: bigint | number; rating_deviation: bigint | number }): string {
-  return `${formatElo(team.elo)} ± ${Number(team.rating_deviation)}`;
+export function formatRatingRange(team: { rating: bigint | number; rating_deviation: bigint | number }): string {
+  return `${formatRatingValue(team.rating)} ± ${Number(team.rating_deviation)}`;
 }

@@ -6,7 +6,7 @@ import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import './game.css';
 import {
-    api, errorText, formatEloDelta, nsToMs, ok,
+    api, errorText, formatRatingDelta, nsToMs, ok,
     GameStatus, MoveType, Side,
     type Board, type Clash, type GameView, type Move, type Pos, type TurnView,
 } from '@/lib/backend';
@@ -794,13 +794,13 @@ export default function GamePage() {
                                     <div className="text-center">
                                         <div className="text-lg font-semibold text-blue-600">{game.team1.name}</div>
                                         <div className="text-2xl font-bold text-blue-600">{game.score1}</div>
-                                        <div className="text-xs text-gray-500">{formatEloDelta(game.team1)}</div>
+                                        <div className="text-xs text-gray-500">{formatRatingDelta(game.team1)}</div>
                                     </div>
                                     <div className="text-gray-400 text-xl">-</div>
                                     <div className="text-center">
                                         <div className="text-lg font-semibold text-red-600">{game.team2.name}</div>
                                         <div className="text-2xl font-bold text-red-600">{game.score2}</div>
-                                        <div className="text-xs text-gray-500">{formatEloDelta(game.team2)}</div>
+                                        <div className="text-xs text-gray-500">{formatRatingDelta(game.team2)}</div>
                                     </div>
                                 </div>
                             </div>

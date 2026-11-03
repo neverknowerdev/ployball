@@ -241,7 +241,7 @@ pub struct Team {
     /// Country id from countryList.json, as in v1.
     pub country: u16,
     /// Rounded Glicko-2 rating (1500 scale), kept for sorting and views.
-    pub elo: u64,
+    pub rating: u64,
     pub created_at: Timestamp,
     pub games: u64,
     pub wins: u64,
@@ -275,7 +275,7 @@ pub struct TeamView {
     pub id: TeamId,
     pub name: String,
     pub country: u16,
-    pub elo: u64,
+    pub rating: u64,
     /// Rating deviation ("1620 ± 40") as of the last rated game.
     pub rating_deviation: u64,
     /// RD above 110: the rating is still settling.
@@ -352,11 +352,11 @@ pub struct GameTeam {
     pub name: String,
     pub country: u16,
     pub home_chain: String,
-    pub elo_before: u64,
+    pub rating_before: u64,
     /// `None` while active and for unrated games.
-    pub elo_after: Option<u64>,
+    pub rating_after: Option<u64>,
     /// `Some(true)` for games started on the Glicko-2 1500 scale; `None` for
-    /// older games, whose `elo_before`/`elo_after` are Elo ×100 (10000 = 100.00).
+    /// older games, whose `rating_before`/`rating_after` are Elo ×100 (10000 = 100.00).
     pub glicko2: Option<bool>,
 }
 

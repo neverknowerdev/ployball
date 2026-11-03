@@ -12,7 +12,7 @@ use ployball_engine::{new_game_board_for, rating, resolve_turn, validate_moves, 
 fn game_team(s: &Store, team_id: TeamId) -> GameTeam {
     let t = s.team(team_id).expect("team exists");
     let home_chain = s.user(t.owner).map(|u| u.home_chain).unwrap_or_default();
-    GameTeam { team_id, user_id: t.owner, name: t.name, country: t.country, home_chain, elo_before: t.elo, elo_after: None, glicko2: Some(true) }
+    GameTeam { team_id, user_id: t.owner, name: t.name, country: t.country, home_chain, rating_before: t.rating, rating_after: None, glicko2: Some(true) }
 }
 
 pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, mode: GameMode) -> GameId {
@@ -283,7 +283,7 @@ fn recent_rated_games(s: &Store, a: TeamId, b: TeamId, since: Timestamp) -> usiz
     for entry in s.team_games.range((a, 0)..=(a, u64::MAX)).rev() {
         let Some(g) = s.game(entry.key().1) else { continue };
         let in_window = g.finished_at.is_some_and(|f| f >= since);
-        if in_window && g.team1.elo_after.is_some() && (g.team1.team_id == b || g.team2.team_id == b) {
+        if in_window && g.team1.rating_after.is_some() && (g.team1.team_id == b || g.team2.team_id == b) {
             count += 1;
         }
         if g.created_at < since {
@@ -311,10 +311,10 @@ fn apply_ratings(game: &mut Game, t1: &mut Team, t2: &mut Team, now: Timestamp) 
     for (t, r) in [(&mut *t1, r1), (&mut *t2, r2)] {
         t.glicko = Some(r);
         t.rated_at = Some(now);
-        t.elo = r.display();
+        t.rating = r.display();
     }
-    game.team1.elo_after = Some(t1.elo);
-    game.team2.elo_after = Some(t2.elo);
+    game.team1.rating_after = Some(t1.rating);
+    game.team2.rating_after = Some(t2.rating);
 }
 
 /// `technical_winner` is the side awarded a 3:0 for a timeout or surrender.

@@ -24,9 +24,66 @@ impl<T: CandidType + for<'de> Deserialize<'de>> Storable for Stored<T> {
         candid::encode_one(&self.0).expect("candid encode")
     }
     fn from_bytes(bytes: Cow<[u8]>) -> Self {
-        Stored(candid::decode_one(&bytes).expect("candid decode"))
+        match candid::decode_one(&bytes) {
+            Ok(v) => Stored(v),
+            Err(e) => Stored(decode_with_renamed_fields(&bytes).unwrap_or_else(|| panic!("candid decode: {e}"))),
+        }
     }
     const BOUND: Bound = Bound::Unbounded;
+}
+
+/// Record fields renamed since data was first stored, as (old, new). A record
+/// that no longer decodes is retried with these renamed. `post_upgrade`
+/// rewrites teams and games once, so this is only a safety net after that.
+const RENAMED_FIELDS: &[(&str, &str)] = &[
+    // Elo -> Glicko-2 (2026-11): "ELO" became "rating" everywhere.
+    ("elo", "rating"),
+    ("elo_before", "rating_before"),
+    ("elo_after", "rating_after"),
+];
+
+fn decode_with_renamed_fields<T: CandidType + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Option<T> {
+    let mut args = candid::IDLArgs::from_bytes(bytes).ok()?;
+    args.args.iter_mut().for_each(rename_fields);
+    // Re-encoding with the values' own types is safe: an empty vec or a
+    // missing `opt` is typed `empty`, which decodes into any target type.
+    candid::decode_one(&args.to_bytes().ok()?).ok()
+}
+
+fn rename_fields(v: &mut candid::IDLValue) {
+    use candid::types::Label;
+    use candid::IDLValue;
+    match v {
+        IDLValue::Record(fields) => {
+            for f in fields.iter_mut() {
+                if let Some((_, new)) = RENAMED_FIELDS.iter().find(|(old, _)| f.id.get_id() == candid::idl_hash(old)) {
+                    f.id = Label::Named((*new).to_string());
+                }
+                rename_fields(&mut f.val);
+            }
+            fields.sort_by_key(|f| f.id.get_id());
+        }
+        IDLValue::Variant(variant) => rename_fields(&mut variant.0.val),
+        IDLValue::Opt(inner) => rename_fields(inner),
+        IDLValue::Vec(items) => items.iter_mut().for_each(rename_fields),
+        _ => {}
+    }
+}
+
+/// Rewrites every team and game in the current format (see RENAMED_FIELDS).
+pub fn rewrite_teams_and_games(s: &mut Store) {
+    let teams: Vec<u64> = s.teams.keys().collect();
+    for id in teams {
+        if let Some(t) = s.teams.get(&id) {
+            s.teams.insert(id, t);
+        }
+    }
+    let games: Vec<u64> = s.games.keys().collect();
+    for id in games {
+        if let Some(g) = s.games.get(&id) {
+            s.games.insert(id, g);
+        }
+    }
 }
 
 /// Counters and small singletons, kept in one stable cell.

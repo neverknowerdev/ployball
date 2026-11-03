@@ -42,7 +42,7 @@ export default function RulesOfGame() {
                                     <li><a href="#game-mechanics" className="text-blue-600 hover:text-blue-800">Game Mechanics</a></li>
                                     <li><a href="#conflict-resolution" className="text-blue-600 hover:text-blue-800">Conflict Resolution</a></li>
                                     <li><a href="#scoring-game-end" className="text-blue-600 hover:text-blue-800">Scoring and Game End</a></li>
-                                    <li><a href="#elo-rating" className="text-blue-600 hover:text-blue-800">Rating System</a></li>
+                                    <li><a href="#rating-system" className="text-blue-600 hover:text-blue-800">Rating System</a></li>
                                     <li><a href="#strategy-tips" className="text-blue-600 hover:text-blue-800">Strategy Tips</a></li>
                                 </ul>
                             </div>
@@ -276,7 +276,7 @@ export default function RulesOfGame() {
                     </ul>
                 </section>
 
-                <section className="mb-8" id="elo-rating">
+                <section className="mb-8" id="rating-system">
                     <h2 className="text-2xl font-semibold mb-4">Rating System</h2>
                     <p className="text-base text-gray-700 mb-2">
                         Teams are rated with Glicko-2, the system Lichess uses. Every team has a rating and a

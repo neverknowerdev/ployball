@@ -42,7 +42,7 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
         owner: user.id,
         name: name.clone(),
         country,
-        elo: Rating::default().display(),
+        rating: Rating::default().display(),
         created_at: now,
         games: 0,
         wins: 0,
@@ -69,7 +69,7 @@ pub fn view_of(s: &Store, t: &Team) -> TeamView {
         id: t.id,
         name: t.name.clone(),
         country: t.country,
-        elo: t.elo,
+        rating: t.rating,
         rating_deviation: t.glicko.unwrap_or_default().deviation_display(),
         provisional: t.glicko.unwrap_or_default().is_provisional(),
         home_chain: owner.as_ref().map(|u| u.home_chain.clone()).unwrap_or_default(),
@@ -126,11 +126,11 @@ pub fn team_view(s: &Store, id: TeamId) -> Option<TeamView> {
     s.team(id).map(|t| view_of(s, &t))
 }
 
-/// Teams ordered by ELO (then fewer games, then older). A full scan is fine
+/// Teams ordered by rating (then fewer games, then older). A full scan is fine
 /// for a PoC; a sorted index can replace it when the pool grows.
 pub fn leaderboard(s: &Store, offset: u64, limit: u64) -> Vec<TeamView> {
     let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).collect();
-    teams.sort_by(|a, b| b.elo.cmp(&a.elo).then(b.wins.cmp(&a.wins)).then(a.id.cmp(&b.id)));
+    teams.sort_by(|a, b| b.rating.cmp(&a.rating).then(b.wins.cmp(&a.wins)).then(a.id.cmp(&b.id)));
     teams.iter().skip(offset as usize).take(limit.min(100) as usize).map(|t| view_of(s, t)).collect()
 }
 
@@ -156,13 +156,13 @@ pub fn search(s: &Store, query: &str, limit: u64) -> Vec<TeamView> {
 /// Runs on every upgrade; it is a no-op once all teams are converted.
 pub fn reset_unrated_ratings(s: &mut Store) {
     let start = Rating::default().display();
-    let stale: Vec<Team> = s.teams.iter().map(|e| e.value().0).filter(|t| t.glicko.is_none() && t.elo != start).collect();
+    let stale: Vec<Team> = s.teams.iter().map(|e| e.value().0).filter(|t| t.glicko.is_none() && t.rating != start).collect();
     for mut t in stale {
-        t.elo = start;
+        t.rating = start;
         s.put_team(t);
     }
     // Games in progress across the switch hold the old ×100 snapshot in
-    // `elo_before`; put them on the new scale so their record isn't mixed.
+    // `rating_before`; put them on the new scale so their record isn't mixed.
     let legacy: Vec<Game> = s
         .active_games
         .iter()
@@ -171,7 +171,7 @@ pub fn reset_unrated_ratings(s: &mut Store) {
         .collect();
     for mut g in legacy {
         for gt in [&mut g.team1, &mut g.team2] {
-            gt.elo_before = s.team(gt.team_id).map(|t| t.elo).unwrap_or(start);
+            gt.rating_before = s.team(gt.team_id).map(|t| t.rating).unwrap_or(start);
             gt.glicko2 = Some(true);
         }
         s.put_game(g);

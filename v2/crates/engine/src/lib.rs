@@ -3,8 +3,8 @@
 //! Pure Rust with no Internet Computer dependencies, so the same crate can be
 //! used by the backend canister, native tests and the browser WASM build in `crates/engine-wasm`.
 //!
-//! The rules are a port of `frontend/lib/game.ts` (v1) and the ELO maths is a
-//! port of `contracts/vendor/Elo.sol` + `ChessBallGame._updateEloRatings`.
+//! The rules are a port of `frontend/lib/game.ts` (v1); team ratings are
+//! Glicko-2 (see `rating`).
 
 pub mod engine;
 pub mod pack;
