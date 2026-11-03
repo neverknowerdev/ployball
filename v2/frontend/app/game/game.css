@@ -166,37 +166,28 @@
     border-bottom-right-radius: 30px;
 }
 
-/* Player styles */
+/* Player styles: each player fills its grid cell; the SVG figure inside is
+   positioned by Pitch.tsx (full width alone, a share of it in a duel). */
 .player {
     position: relative;
-    width: 40px;
-    height: 40px;
-    display: flex;
-    font-weight: bold;
-    font-size: 12px;
-    color: white;
+    width: 100%;
+    height: 100%;
     z-index: 2;
-    transition: all 0.3s ease;
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
     /* Make players non-interactive for clicks */
     pointer-events: none;
 }
 
-.player.team1 {
-    background-image: url('/Player1.png');
-
-    align-items: left;
-    justify-content: left;
+.player-figure {
+    position: absolute;
+    bottom: 0;
+    height: 108%;
+    overflow: visible;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+    transition: left 0.2s ease, width 0.2s ease;
 }
 
-.player.team2 {
-    background-image: url('/Player2.png');
-
-
-    align-items: right;
-    justify-content: right;
+.player.shared .player-figure {
+    height: 100%;
 }
 
 .player.action-done {
@@ -207,9 +198,15 @@
     opacity: 0.5;
 }
 
-.player.has-ball {
-    box-shadow: 0 0 20px rgba(255, 255, 0, 0.8);
-    transform: scale(1.1);
+/* A cell held by players of both teams: split tint in the two team colours. */
+.duel-cell {
+    z-index: 1;
+    pointer-events: none;
+    background:
+        linear-gradient(90deg, var(--c1) 0 50%, var(--c2) 50% 100%) top / 100% 4px no-repeat,
+        linear-gradient(90deg, var(--c1) 0 50%, var(--c2) 50% 100%) bottom / 100% 4px no-repeat,
+        rgba(255, 255, 255, 0.28);
+    border-radius: 3px;
 }
 
 /* Ball styles */
@@ -217,8 +214,7 @@
     position: relative;
     width: 100%;
     height: 100%;
-    z-index: 3;
-    transition: all 0.3s ease;
+    z-index: 10;
     /* Make ball non-interactive for clicks */
     pointer-events: none;
 }
@@ -226,28 +222,40 @@
 .ball::after {
     content: '';
     position: absolute;
-    bottom: 5px;
+    bottom: 2px;
     left: 50%;
     transform: translateX(-50%);
-    width: 15px;
-    height: 15px;
+    width: 34%;
+    aspect-ratio: 1;
+    max-width: 16px;
     background-image: url('/ball.svg');
     background-color: white;
     border-radius: 50%;
     background-size: cover;
     background-repeat: no-repeat;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
-.team1.ball::after {
+/* At the feet of the one player in the cell, in front of them. */
+.ball.ball-front-right::after {
     left: auto;
-    right: 0;
+    right: 4%;
     transform: none;
 }
 
-.team2.ball::after {
-    left: 0;
-    right: auto;
+.ball.ball-front-left::after {
+    left: 4%;
     transform: none;
+}
+
+/* Between the two players of a duel. */
+.ball.ball-duel::after {
+    bottom: -5px;
+}
+
+/* A ring in the colour of the team that has the ball. */
+.ball.owned::after {
+    box-shadow: 0 0 0 2px var(--owner), 0 0 0 3px #0f172a, 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 
 /* Game controls styling */
@@ -539,17 +547,6 @@ field lines
         max-width: 100%;
     }
 
-    .player {
-        width: 30px;
-        height: 30px;
-        font-size: 10px;
-    }
-
-    .ball::after {
-        width: 12px;
-        height: 12px;
-        bottom: 2px;
-    }
 
     .goal-area {
         width: 120px;
@@ -565,17 +562,6 @@ field lines
         overflow-x: scroll;
     }
 
-    .player {
-        width: 25px;
-        height: 25px;
-        font-size: 8px;
-    }
-
-    .ball::after {
-        width: 10px;
-        height: 10px;
-        bottom: 1px;
-    }
 }
 
 /* Animation for ball movement */
@@ -593,13 +579,6 @@ field lines
 
 .ball.moving {
     animation: ballBounce 0.5s ease-in-out infinite;
-}
-
-/* Hover effects */
-.team1:hover,
-.team2:hover {
-    transform: scale(1.05);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
 .field:hover {

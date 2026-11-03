@@ -14,6 +14,8 @@ import { availableCells, ballHolder, FrameKind, loadEngine, modesFor, newGameBoa
 import { useSession } from '@/app/session';
 import { ChainBadge } from '@/app/components/ChainBadge';
 import GameTipsModal from './GameTipsModal';
+import { Pitch } from './Pitch';
+import { resolveKits } from '@/lib/kits';
 import { AuthModal } from '@/app/components/AuthModal';
 
 /** The moves from `moves` that the canister would still accept together:
@@ -42,8 +44,6 @@ enum GameSubmissionState {
     WAITING_FOR_OPPONENT = 'waiting_for_opponent',
 }
 
-const FIELD_WIDTH = 17;
-const FIELD_HEIGHT = 11;
 const POLL_MS = 1500;
 const FRAME_MS = 400;
 
@@ -54,7 +54,6 @@ interface HistoryState {
     turn: number;
 }
 
-const sideClass = (side: Side | undefined) => (side === Side.Team1 ? 'team1' : side === Side.Team2 ? 'team2' : '');
 const modeClass = (mode: MoveType | undefined) => (mode ? mode.toLowerCase() : '');
 
 /** A resolved turn replayed in the browser: the stored moves and clash
@@ -280,6 +279,9 @@ export default function GamePage() {
     }, [params]);
 
     const mySide = game?.my_side;
+    // Teams don't store a colour yet, so both sides get the default kits.
+    // Once they do, pass the two team colours here.
+    const kits = useMemo(() => resolveKits(undefined, undefined), []);
     const active = game?.status === GameStatus.Active;
     const latest = currentHistoryIndex >= history.length - 1;
     const canPlan = !!game && active && !!mySide && submission === GameSubmissionState.IDLE && latest && !animating.current;
@@ -583,51 +585,20 @@ export default function GamePage() {
                         </button>
                     </div>
 
-                    <div className="field">
-                        <div className="grid grid-cols-[repeat(17,1fr)] grid-rows-[repeat(11,1fr)] absolute inset-0 w-full h-full">
-                            {board.team1.map((p, index) => (
-                                <div key={`t1-${index}`} className={`player team1 player${index} ${mySide === Side.Team1 && movedIds.has(index) ? 'action-done' : ''}`}
-                                    style={{ gridRow: p.y + 1, gridColumn: p.x + 1 }}>
-                                    {isDebugMode && (
-                                        <div className="absolute -top-2 -left-2 bg-blue-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                                            {index}
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-                            {board.team2.map((p, index) => (
-                                <div key={`t2-${index}`} className={`player team2 player${index} ${mySide === Side.Team2 && movedIds.has(index) ? 'action-done' : ''}`}
-                                    style={{ gridRow: p.y + 1, gridColumn: p.x + 1 }}>
-                                    {isDebugMode && (
-                                        <div className="absolute -top-2 -left-2 bg-red-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                                            {index}
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-                            <div className={`ball ${sideClass(board.ball_owner)} ${canPlan && ballMoved ? 'action-done' : ''}`} style={{
-                                gridRow: board.ball.y + 1,
-                                gridColumn: board.ball.x + 1
-                            }} />
-
-                            {Array.from({ length: FIELD_WIDTH }, (_, x) =>
-                                Array.from({ length: FIELD_HEIGHT }, (_, y) => {
-                                    const isHighlighted = highlighted.some((c) => c.x === x && c.y === y);
-                                    const isMargin = x === 0 || x === FIELD_WIDTH - 1;
-                                    const isSelected = selectedPos && selectedPos.x === x && selectedPos.y === y;
-                                    return (
-                                        <div
-                                            onClick={() => onCellClick(x, y)}
-                                            key={`${x}-${y}`}
-                                            data-cell={`${x}-${y}`}
-                                            className={`field-cell relative cell-${x}-${y} ${isHighlighted ? `highlighted ${modeClass(currentMode)}` : ''} ${isMargin ? 'field_margin' : 'field_cell'} ${isSelected ? 'ring-2 ring-yellow-300 ring-inset' : ''}`}
-                                            style={{ gridRow: y + 1, gridColumn: x + 1 }}
-                                        />
-                                    );
-                                }),
-                            )}
-                        </div>
-                    </div>
+                    <Pitch
+                        board={board}
+                        kits={kits}
+                        formation1={game.formation1}
+                        formation2={game.formation2}
+                        doneSide={mySide}
+                        doneIds={movedIds}
+                        ballDone={canPlan && ballMoved}
+                        highlighted={highlighted}
+                        highlightClass={modeClass(currentMode)}
+                        selected={selectedPos}
+                        onCellClick={onCellClick}
+                        debug={isDebugMode}
+                    />
 
                     {canPlan && (
                         <div className="mt-2 text-center text-sm text-gray-700">
