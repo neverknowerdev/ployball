@@ -44,7 +44,7 @@ export async function signUpWithTeam(page: Page, team: string, country = 'Brazil
 /** Creates a public lobby with no rating filter from the Play hub; returns its code. */
 export async function createPublicLobby(page: Page): Promise<string> {
     await page.goto('/play/');
-    await page.getByRole('link', { name: /Create lobby/ }).click();
+    await page.getByRole('link', { name: /Create game/ }).click();
     await expect(page.getByRole('heading', { name: 'Create lobby' })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await page.getByTestId('create-lobby').click();

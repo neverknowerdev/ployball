@@ -17,13 +17,19 @@ test('public lobby: browse, join, ask to start, confirm, watch live', async ({ b
     await expect(host.getByTestId('open-lobby-card')).toContainText('min left in Browse');
 
     // Guest finds it in Browse, newest first, with its age, and joins.
-    await guest.goto('/play/');
+    // The Play flow is one modal: steps swap without a page load.
+    await guest.goto('/');
+    await guest.getByRole('button', { name: 'Play Now' }).click();
+    await expect(guest).toHaveURL(/\/play\/$/);
+    await guest.evaluate(() => ((window as unknown as { stayed?: boolean }).stayed = true));
     await guest.getByRole('link', { name: /Browse lobbies/ }).click();
+    await expect(guest).toHaveURL(/\/lobbies\/$/);
     await guest.getByRole('tab', { name: 'All' }).click();
     const item = guest.getByTestId('lobby-item').filter({ hasText: hostTeam });
     await expect(item).toContainText('Created just now');
     await item.getByRole('button', { name: 'Join' }).click();
     await expect(guest).toHaveURL(new RegExp(`code=${code}`));
+    expect(await guest.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
     const matchup = guest.getByTestId('matchup');
     await expect(matchup).toContainText(hostTeam);
     await expect(matchup).toContainText(guestTeam);
@@ -85,7 +91,8 @@ test('link visitor signs up, creates a team inline, joins; start request can be 
     await expect(guest.locator('#email')).toHaveCount(0);
     await guest.getByRole('button', { name: /How to play/ }).click();
     await expect(guest.getByTestId('how-to-play')).toContainText('15×11');
-    await guest.getByRole('button', { name: 'Close' }).click();
+    await guest.getByTestId('how-to-play').getByRole('button', { name: 'Close' }).click();
+    await expect(guest.getByTestId('how-to-play')).toHaveCount(0);
 
     // Sign in to play opens the normal sign-up flow; then the team form, then Join.
     await guest.getByTestId('sign-in-to-play').click();
