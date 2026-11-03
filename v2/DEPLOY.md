@@ -186,6 +186,7 @@ Shipping a new version is the same command as the first deploy: `./scripts/deplo
 | Current settings | `icp canister call backend get_settings -e production --query` |
 | Change a setting | `icp canister call backend admin_update_settings '(record { default_session_ttl_secs = opt (604800 : nat64) })' -e production` |
 | Turn a chain off | `admin_update_settings` with the full `chains` list, using `enabled = false` for that chain |
+| Passkey RP id | `admin_update_settings '(record { passkey_rp_id = opt "ployball.fun" })'` (`opt ""` clears it). `deploy-ic.sh` sets `ployball.fun` for production and `preview.ployball.fun` for preview when a matching `--domain` is passed. Unset (local, staging): the host the passkey is made on. Changing it later strands passkeys made under the old id. |
 | Pending chain sync | `icp canister call backend sync_overview -e production --query` |
 
 Settings live in canister state. `init_args` in `icp.yaml` is re-applied on every upgrade, but it only sets the fields it lists (`chains`). Changes made with `admin_update_settings`, such as allowed domains, admins and session length, survive upgrades.

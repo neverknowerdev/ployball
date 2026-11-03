@@ -87,6 +87,19 @@ echo "Allowing sign-in from: ${ALLOWED[*]}"
 icp canister call backend admin_update_settings \
   "(record { allowed_domains = opt $(candid_text_vec "${ALLOWED[@]}") })" -e "$ENV" >/dev/null
 
+# Passkeys are bound to this WebAuthn RP id, so they keep working if the app
+# moves between subdomains, and preview passkeys never mix with real ones.
+# Without a matching --domain the canister falls back to the host the passkey
+# is made on (the icp0.io address).
+[[ "$ENV" == "production" ]] && RP_ID="ployball.fun" || RP_ID="preview.ployball.fun"
+RP_SET=""
+for d in ${DOMAINS[@]+"${DOMAINS[@]}"}; do
+  [[ "$d" == "$RP_ID" || "$d" == *".$RP_ID" ]] && RP_SET="$RP_ID"
+done
+echo "Passkey RP id: ${RP_SET:-<origin host>}"
+icp canister call backend admin_update_settings \
+  "(record { passkey_rp_id = opt \"$RP_SET\" })" -e "$ENV" >/dev/null
+
 cat <<MSG
 
 Deployed $ENV.
