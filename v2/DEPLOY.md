@@ -219,6 +219,41 @@ Settings live in canister state. `init_args` in `icp.yaml` is re-applied on ever
 
 Before upgrading production, test the same build on preview. Stable memory keeps all data across upgrades. If you change a stored type, add only optional fields.
 
+### Email sending
+
+The canister sends password-reset and "password changed" emails itself, with an HTTPS outcall (non-replicated, so one node makes the call) to a mail provider. Providers are data, not code: an admin sets the list per environment and can switch provider later with no deploy. Nothing is sent until at least one enabled provider with a key is set; until then a reset request is accepted but its mail ends up `Failed` in the outbox.
+
+Provider kinds: `Resend`, `Brevo`, `Postmark`, `Cloudflare = record { account_id }` (Cloudflare Email Sending) and `GenericJson` (any JSON-over-HTTPS API, with `{to} {subject} {html} {text} {idempotency_key} {api_key}` placeholders in the URL, header values and body template). Providers are tried by `priority` (lowest first); a network error, timeout, 5xx or 429 retries the same provider after 30 s and 2 min (3 tries), a 4xx moves straight to the next provider. API keys are never returned by any query.
+
+Configure Resend first and Brevo as fallback (`admin_set_mail_providers` replaces the whole list):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "resend"; kind = variant { Resend }; api_key = "re_..."; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 10 : nat32 };
+  record { name = "brevo"; kind = variant { Brevo }; api_key = "xkeysib-..."; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 20 : nat32 };
+})' -e preview
+```
+
+(`dfx canister call backend admin_set_mail_providers '(...)' --network ic` takes the same argument.) A Cloudflare entry is `kind = variant { Cloudflare = record { account_id = "<account id>" } }`. Use the preview environment with `-e preview` and production with `-e production`; each has its own list.
+
+DNS for the sending domain (here `ployball.fun`; use the exact records your provider shows when you add the domain):
+
+- **SPF**: one TXT record on the domain with a single `v=spf1 ...` value that includes every sender you use, e.g. `v=spf1 include:amazonses.com include:spf.brevo.com ~all` (Resend sends through Amazon SES; Brevo, Postmark and Cloudflare list their own include in their dashboards). A domain may have only one SPF record, so merge them.
+- **DKIM**: the CNAME/TXT records each provider asks for (selector names differ per provider, so several can coexist).
+- **DMARC**: exactly one TXT record on `_dmarc.ployball.fun`, e.g. `v=DMARC1; p=none; rua=mailto:<your inbox>`. Start with `p=none`, move to `quarantine` once reports look clean.
+- **Purelymail**: leave the MX records (and the Purelymail SPF include, if you receive mail there) as they are. Providers need no MX on the root domain; if a provider insists on a bounce subdomain, it asks for records on that subdomain only.
+
+Rotate a key: create the new key at the provider, then resend the list with the new `api_key` for that provider, or send the provider with an empty `api_key` to keep the current one (matched by `name`). To switch provider, add the new one with a lower `priority` number, or set `enabled = false` on the old one. Delete the old key at the provider afterwards.
+
+Check it works and what is going on (admin only):
+
+```bash
+icp canister call backend admin_test_mail '("you@example.com")' -e preview   # returns a job id
+icp canister call backend admin_mail_status '()' -e preview
+```
+
+`admin_mail_status` lists the providers (without keys), counts of pending, sent and failed jobs, and the last 20 jobs with masked addresses, per-provider tries, the last error and the provider that sent it. The outbox keeps the last 200 finished jobs. Each outcall attaches cycles (refunded when unused), so the canister needs a cycles balance.
+
 ## 9. GitHub workflows and versions
 
 Three workflows live in `.github/workflows/`:
