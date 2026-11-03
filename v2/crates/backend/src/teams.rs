@@ -12,11 +12,16 @@ pub const NAME_MAX: usize = 24;
 /// Size of the kit colour palette; the frontend owns the actual colours.
 pub const TEAM_COLORS: u8 = 12;
 
-fn check_color(color: Option<u8>) -> Res<()> {
-    match color {
-        Some(c) if c >= TEAM_COLORS => Err(format!("team colour must be below {TEAM_COLORS}")),
-        _ => Ok(()),
+fn check_colors(home: Option<u8>, away: Option<u8>) -> Res<()> {
+    for c in [home, away].into_iter().flatten() {
+        if c >= TEAM_COLORS {
+            return Err(format!("team colour must be below {TEAM_COLORS}"));
+        }
     }
+    if home.is_some() && home == away {
+        return Err("home and away colours must differ".into());
+    }
+    Ok(())
 }
 
 pub fn clean_name(name: &str) -> Res<String> {
@@ -31,8 +36,8 @@ pub fn clean_name(name: &str) -> Res<String> {
     Ok(collapsed)
 }
 
-pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: String, country: u16, color: Option<u8>) -> Res<TeamView> {
-    check_color(color)?;
+pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: String, country: u16, color: Option<u8>, away_color: Option<u8>) -> Res<TeamView> {
+    check_colors(color, away_color)?;
     let mut user = require_user(s, &caller, now)?;
     if user.team_id.is_some() {
         return Err("you already have a team".into());
@@ -65,6 +70,7 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
         glicko: None,
         rated_at: None,
         color,
+        away_color,
     };
     s.put_team(team);
     s.team_names.insert(key, id);
@@ -74,12 +80,13 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
     Ok(team_view(s, id).expect("team just created"))
 }
 
-pub fn set_color(s: &mut Store, caller: Principal, now: Timestamp, color: u8) -> Res<TeamView> {
-    check_color(Some(color))?;
+pub fn set_colors(s: &mut Store, caller: Principal, now: Timestamp, color: u8, away_color: u8) -> Res<TeamView> {
+    check_colors(Some(color), Some(away_color))?;
     let user = require_user(s, &caller, now)?;
     let id = user.team_id.ok_or("you have no team")?;
     let mut team = s.team(id).ok_or("team not found")?;
     team.color = Some(color);
+    team.away_color = Some(away_color);
     s.put_team(team);
     Ok(team_view(s, id).expect("team exists"))
 }
@@ -105,6 +112,7 @@ pub fn view_of(s: &Store, t: &Team) -> TeamView {
         created_at: t.created_at,
         form: form(s, t.id),
         color: t.color,
+        away_color: t.away_color,
     }
 }
 

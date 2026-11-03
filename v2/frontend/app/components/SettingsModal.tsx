@@ -1,14 +1,14 @@
 'use client';
 
-// Settings: the team's kit colour (stored on the team, everyone sees it) and
+// Settings: the team's home and away colours (stored on the team, everyone sees them) and
 // how players are drawn on the pitch (this device only).
 
 import { useEffect, useMemo, useState } from 'react';
 import { Side, type Board } from '@/lib/backend';
-import { DEFAULT_TEAM_COLOR_ID, resolveKits, TEAM_COLORS } from '@/lib/kits';
+import { defaultAwayColorId, DEFAULT_TEAM_COLOR_ID, resolveKits, TEAM_COLORS } from '@/lib/kits';
 import { PITCH_THEMES, type PitchTheme } from '@/lib/pitchTheme';
 import { Pitch } from '@/app/game/Pitch';
-import { TeamColorPicker } from './TeamColorPicker';
+import { TeamColorsField } from './TeamColorPicker';
 
 const p = (x: number, y: number) => ({ x, y });
 
@@ -23,21 +23,27 @@ const PREVIEW: Board = {
 export interface SettingsModalProps {
     isOpen: boolean;
     onClose: () => void;
-    /** The team's stored colour; undefined if it never picked one. */
+    /** The team's stored home and away colours; undefined if never picked. */
     teamColor?: number;
-    /** Saves a new team colour; undefined when there is no team yet. */
-    onSaveColor?: (id: number) => Promise<void>;
+    teamAwayColor?: number;
+    /** Saves new colours; undefined when there is no team yet. */
+    onSaveColors?: (home: number, away: number) => Promise<void>;
     theme: PitchTheme;
     onTheme: (t: PitchTheme) => void;
 }
 
-export function SettingsModal({ isOpen, onClose, teamColor, onSaveColor, theme, onTheme }: SettingsModalProps) {
+export function SettingsModal({ isOpen, onClose, teamColor, teamAwayColor, onSaveColors, theme, onTheme }: SettingsModalProps) {
     const stored = teamColor ?? DEFAULT_TEAM_COLOR_ID[Side.Team1];
+    const storedAway = teamAwayColor ?? defaultAwayColorId(stored);
     const [color, setColor] = useState(stored);
+    const [away, setAway] = useState(storedAway);
     const [saving, setSaving] = useState(false);
     useEffect(() => {
-        if (isOpen) setColor(stored);
-    }, [isOpen, stored]);
+        if (isOpen) {
+            setColor(stored);
+            setAway(storedAway);
+        }
+    }, [isOpen, stored, storedAway]);
 
     // Preview against a red opponent (or blue when you pick red) so the kit is seen in a real matchup.
     const kits = useMemo(() => {
@@ -48,10 +54,10 @@ export function SettingsModal({ isOpen, onClose, teamColor, onSaveColor, theme, 
     if (!isOpen) return null;
 
     const save = async () => {
-        if (onSaveColor && color !== stored) {
+        if (onSaveColors && (color !== stored || away !== storedAway || teamColor === undefined)) {
             setSaving(true);
             try {
-                await onSaveColor(color);
+                await onSaveColors(color, away);
             } finally {
                 setSaving(false);
             }
@@ -73,11 +79,20 @@ export function SettingsModal({ isOpen, onClose, teamColor, onSaveColor, theme, 
                 </div>
 
                 <div className="p-5 space-y-5">
-                    {onSaveColor && (
+                    {onSaveColors && (
                         <div>
-                            <div className="text-sm font-medium text-gray-700 mb-2">Team colour</div>
-                            <TeamColorPicker value={color} onChange={setColor} disabled={saving} />
-                            <p className="mt-1 text-xs text-gray-500">Everyone sees your players in this colour. Games already running keep their colours.</p>
+                            <div className="text-sm font-medium text-gray-700 mb-2">Team colours</div>
+                            <TeamColorsField
+                                home={color}
+                                away={away}
+                                onHome={(id) => {
+                                    setColor(id);
+                                    if (id === away) setAway(defaultAwayColorId(id));
+                                }}
+                                onAway={setAway}
+                                disabled={saving}
+                                hint="Everyone sees these colours; games already running keep theirs."
+                            />
                         </div>
                     )}
 

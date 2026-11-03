@@ -64,6 +64,11 @@ export const TEAM_COLORS: { name: string; hex: string }[] = [
     { name: 'Brown', hex: '#92400e' },
 ];
 
+/** A sensible away colour for a home colour: white, or black for a white home kit. */
+export function defaultAwayColorId(homeId: number): number {
+    return homeId === 9 ? 10 : 9;
+}
+
 /** Palette index used when a team never picked one: team 1 blue, team 2 red. */
 export const DEFAULT_TEAM_COLOR_ID: Record<Side, number> = {
     [Side.Team1]: 0,
@@ -146,19 +151,25 @@ export function alternateKit(color: string): TeamKit {
 /** Below this distance two shirts count as a clash. */
 const CLASH_DISTANCE = 150;
 
+const clash = (a: TeamKit, b: TeamKit) => distance(parseHex(a.shirt)!, parseHex(b.shirt)!) < CLASH_DISTANCE;
+
 /**
- * Kits for both sides of a game. Team 1 always wears its own colour; team 2
- * switches to its alternate kit when the shirts are too alike.
+ * Kits for both sides of a game. Team 1 (home) always wears its home colour;
+ * team 2 (away) switches to its away colour when the home shirts are too
+ * alike, and to a derived white/dark kit if its away colour clashes too.
  */
-export function resolveKits(color1: string | undefined, color2: string | undefined): Record<Side, TeamKit> {
-    return resolveKitsInfo(color1, color2).kits;
+export function resolveKits(color1: string | undefined, color2: string | undefined, away2?: string): Record<Side, TeamKit> {
+    return resolveKitsInfo(color1, color2, away2).kits;
 }
 
 /** As `resolveKits`, plus whether team 2 had to switch to its away kit. */
-export function resolveKitsInfo(color1: string | undefined, color2: string | undefined): { kits: Record<Side, TeamKit>; team2Away: boolean } {
+export function resolveKitsInfo(color1: string | undefined, color2: string | undefined, away2?: string): { kits: Record<Side, TeamKit>; team2Away: boolean } {
     const k1 = kitFromColor(color1 || DEFAULT_TEAM_COLOR[Side.Team1]);
     let k2 = kitFromColor(color2 || DEFAULT_TEAM_COLOR[Side.Team2]);
-    if (distance(parseHex(k1.shirt)!, parseHex(k2.shirt)!) < CLASH_DISTANCE) {
+    if (clash(k1, k2)) {
+        if (away2 && !clash(k1, kitFromColor(away2))) {
+            return { kits: { [Side.Team1]: k1, [Side.Team2]: kitFromColor(away2) }, team2Away: true };
+        }
         k2 = alternateKit(color2 || DEFAULT_TEAM_COLOR[Side.Team2]);
         // Still too close (e.g. team 1 plays in white): fall back to black.
         if (distance(parseHex(k1.shirt)!, parseHex(k2.shirt)!) < CLASH_DISTANCE) k2 = kitFromColor('#111827');

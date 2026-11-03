@@ -4,14 +4,16 @@
 // shared cells, without a game or a canister. Not linked from the app.
 
 import { useMemo, useState } from 'react';
-import { Side, type Board } from '@/lib/backend';
+import { Side, type Board, type TeamView } from '@/lib/backend';
 import { Pitch } from '@/app/game/Pitch';
 import { PlayerFigure } from '@/app/game/PlayerFigure';
 import { TopDownPlayer } from '@/app/game/TopDownPlayer';
 import { TokenPlayer } from '@/app/game/TokenPlayer';
 import { PITCH_THEMES, PitchTheme, usePitchTheme } from '@/lib/pitchTheme';
-import { DEFAULT_TEAM_COLOR_ID, kitFromColor, resolveKits, Role, ROLE_NAMES, TEAM_COLORS } from '@/lib/kits';
+import { defaultAwayColorId, DEFAULT_TEAM_COLOR_ID, kitFromColor, resolveKits, Role, ROLE_NAMES, TEAM_COLORS } from '@/lib/kits';
 import { TeamColorPicker } from '@/app/components/TeamColorPicker';
+import { CreateTeamModal } from '@/app/components/CreateTeamModal';
+import { TeamCard } from '@/app/components/TeamCard';
 import { SettingsModal } from '@/app/components/SettingsModal';
 import { ScoreCard } from '@/app/game/ScoreCard';
 import { resolveKitsInfo } from '@/lib/kits';
@@ -40,11 +42,11 @@ const SCENES: Record<string, { label: string; board: Board }> = {
     },
 };
 
-function ColorPicker({ label, value, onChange }: { label: string; value: number; onChange: (c: number) => void }) {
+function ColorPicker({ label, value, onChange, exclude }: { label: string; value: number; onChange: (c: number) => void; exclude?: number }) {
     return (
         <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm font-semibold w-16">{label}</span>
-            <TeamColorPicker value={value} onChange={onChange} />
+            <span className="text-sm font-semibold w-24">{label}</span>
+            <TeamColorPicker value={value} onChange={onChange} exclude={exclude} label={label} />
         </div>
     );
 }
@@ -52,15 +54,18 @@ function ColorPicker({ label, value, onChange }: { label: string; value: number;
 export default function PitchPreview() {
     const [c1, setC1] = useState(DEFAULT_TEAM_COLOR_ID[Side.Team1]);
     const [c2, setC2] = useState(DEFAULT_TEAM_COLOR_ID[Side.Team2]);
+    const [a1, setA1] = useState(defaultAwayColorId(DEFAULT_TEAM_COLOR_ID[Side.Team1]));
+    const [a2, setA2] = useState(defaultAwayColorId(DEFAULT_TEAM_COLOR_ID[Side.Team2]));
+    const [createOpen, setCreateOpen] = useState(false);
     const [autoAway, setAutoAway] = useState(true);
     const [settingsOpen, setSettingsOpen] = useState(false);
-    const team2Away = useMemo(() => resolveKitsInfo(TEAM_COLORS[c1].hex, TEAM_COLORS[c2].hex).team2Away, [c1, c2]);
+    const team2Away = useMemo(() => resolveKitsInfo(TEAM_COLORS[c1].hex, TEAM_COLORS[c2].hex, TEAM_COLORS[a2].hex).team2Away, [c1, c2, a2]);
     const [scene, setScene] = useState<keyof typeof SCENES>('duels');
     const kits = useMemo(
         () => (autoAway
-            ? resolveKits(TEAM_COLORS[c1].hex, TEAM_COLORS[c2].hex)
+            ? resolveKits(TEAM_COLORS[c1].hex, TEAM_COLORS[c2].hex, TEAM_COLORS[a2].hex)
             : { [Side.Team1]: kitFromColor(TEAM_COLORS[c1].hex), [Side.Team2]: kitFromColor(TEAM_COLORS[c2].hex) }),
-        [c1, c2, autoAway],
+        [c1, c2, a2, autoAway],
     );
     const [theme, setTheme] = usePitchTheme();
 
@@ -70,8 +75,9 @@ export default function PitchPreview() {
                 <h1 className="text-2xl font-bold">Pitch preview</h1>
 
                 <div className="bg-white rounded-lg p-3 space-y-2 shadow">
-                    <ColorPicker label="Team 1" value={c1} onChange={setC1} />
-                    <ColorPicker label="Team 2" value={c2} onChange={setC2} />
+                    <ColorPicker label="Team 1 home" value={c1} onChange={(id) => { setC1(id); if (id === a1) setA1(defaultAwayColorId(id)); }} />
+                    <ColorPicker label="Team 2 home" value={c2} onChange={(id) => { setC2(id); if (id === a2) setA2(defaultAwayColorId(id)); }} />
+                    <ColorPicker label="Team 2 away" value={a2} onChange={setA2} exclude={c2} />
                     <label className="flex items-center gap-2 text-sm">
                         <input type="checkbox" checked={autoAway} onChange={(e) => setAutoAway(e.target.checked)} data-testid="auto-away" />
                         Away kit when colours clash
@@ -102,12 +108,32 @@ export default function PitchPreview() {
                         team2Away={autoAway && team2Away}
                         mySide={Side.Team1}
                     />
-                    <button onClick={() => setSettingsOpen(true)} className="text-sm text-blue-600 hover:underline">Open settings</button>
+                </div>
+
+                {/* The home-page team card and the modals, with made-up data */}
+                <div className="max-w-md bg-white rounded-lg shadow-sm border border-gray-200" data-testid="team-card">
+                    <TeamCard
+                        team={{
+                            id: BigInt(1), name: 'Lions FC', country: 1, rating: BigInt(1540), rating_deviation: BigInt(80), provisional: false,
+                            home_chain: 'eip155:8453', verified_human: false, games: BigInt(12), wins: BigInt(7), draws: BigInt(2), losses: BigInt(3),
+                            goals_for: BigInt(20), goals_against: BigInt(13), created_at: BigInt(Date.now() - 9 * 86_400_000) * BigInt(1_000_000),
+                            form: [], color: c1, away_color: a1,
+                        } as unknown as TeamView}
+                        coach={<span className="text-sm text-gray-700">coach@example.com</span>}
+                        onSettings={() => setSettingsOpen(true)}
+                    />
+                </div>
+                <div className="flex gap-3">
+                    <button onClick={() => setCreateOpen(true)} className="text-sm text-blue-600 hover:underline">Open Create Team</button>
+                </div>
+                <CreateTeamModal isOpen={createOpen} onClose={() => setCreateOpen(false)} onSubmit={() => setCreateOpen(false)} />
+                <div>
                     <SettingsModal
                         isOpen={settingsOpen}
                         onClose={() => setSettingsOpen(false)}
                         teamColor={c1}
-                        onSaveColor={async (id) => setC1(id)}
+                        teamAwayColor={a1}
+                        onSaveColors={async (home, away) => { setC1(home); setA1(away); }}
                         theme={theme}
                         onTheme={setTheme}
                     />

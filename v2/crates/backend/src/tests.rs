@@ -63,8 +63,8 @@ fn setup_two_teams() -> (Wallet, Wallet, TeamId, TeamId) {
     let b = Wallet::new(9);
     a.sign_in(8453, T0);
     b.sign_in(4663, T0);
-    let ta = state::with_mut(|s| teams::create_team(s, a.session, T0, "Red Lions".into(), 1, None)).unwrap();
-    let tb = state::with_mut(|s| teams::create_team(s, b.session, T0, "Blue Hawks".into(), 2, None)).unwrap();
+    let ta = state::with_mut(|s| teams::create_team(s, a.session, T0, "Red Lions".into(), 1, None, None)).unwrap();
+    let tb = state::with_mut(|s| teams::create_team(s, b.session, T0, "Blue Hawks".into(), 2, None, None)).unwrap();
     (a, b, ta.id, tb.id)
 }
 
@@ -183,7 +183,7 @@ fn email_sign_up_and_login() {
     assert_eq!(first.user.identities, vec!["email:vlad@example.com".to_string()]);
     assert_eq!(first.user.home_chain, "");
     assert_eq!(first.session_expires_at, T0 + 3 * DAY_SECS * SECOND);
-    let team = state::with_mut(|s| teams::create_team(s, session(1), T0, "Inbox United".into(), 3, None)).unwrap();
+    let team = state::with_mut(|s| teams::create_team(s, session(1), T0, "Inbox United".into(), 3, None, None)).unwrap();
 
     // The address is case-insensitive and can only be registered once.
     let dup = state::with_mut(|s| email::sign_up(s, session(2), T0, creds("vlad@example.com ", "other"))).unwrap_err();
@@ -335,9 +335,9 @@ fn team_names_are_unique_across_chains() {
     let (a, _b, _, _) = setup_two_teams();
     let c = Wallet::new(13);
     c.sign_in(4663, T0);
-    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "  red   LIONS ".into(), 1, None)).is_err());
-    assert!(state::with_mut(|s| teams::create_team(s, a.session, T0, "Second".into(), 1, None)).is_err());
-    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, "  Green   Owls ".into(), 1, None)).unwrap();
+    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "  red   LIONS ".into(), 1, None, None)).is_err());
+    assert!(state::with_mut(|s| teams::create_team(s, a.session, T0, "Second".into(), 1, None, None)).is_err());
+    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, "  Green   Owls ".into(), 1, None, None)).unwrap();
     assert_eq!(t.name, "Green Owls");
     assert_eq!(t.home_chain, "eip155:4663");
     assert_eq!(state::with(|s| teams::search(s, "owl", 10)).len(), 1);
@@ -999,31 +999,35 @@ fn team_colour_is_validated_set_and_snapshotted_into_games() {
     // Create with a colour; out-of-range indices are rejected.
     let c = Wallet::new(13);
     c.sign_in(4663, T0);
-    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(teams::TEAM_COLORS))).is_err());
-    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(255))).is_err());
-    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(teams::TEAM_COLORS - 1))).unwrap();
-    assert_eq!(t.color, Some(11));
+    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(teams::TEAM_COLORS), None)).is_err());
+    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(255), None)).is_err());
+    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(2), Some(teams::TEAM_COLORS))).is_err());
+    // Home and away must differ.
+    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(2), Some(2))).is_err());
+    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(teams::TEAM_COLORS - 1), Some(9))).unwrap();
+    assert_eq!((t.color, t.away_color), (Some(11), Some(9)));
 
     // set_team_color: validated, changes the view.
-    assert!(state::with_mut(|s| teams::set_color(s, a.session, T0, teams::TEAM_COLORS)).is_err());
+    assert!(state::with_mut(|s| teams::set_colors(s, a.session, T0, teams::TEAM_COLORS, 0)).is_err());
+    assert!(state::with_mut(|s| teams::set_colors(s, a.session, T0, 3, 3)).is_err());
     assert_eq!(state::with(|s| teams::team_view(s, ta)).unwrap().color, None);
-    let v = state::with_mut(|s| teams::set_color(s, a.session, T0, 3)).unwrap();
-    assert_eq!((v.id, v.color), (ta, Some(3)));
+    let v = state::with_mut(|s| teams::set_colors(s, a.session, T0, 3, 9)).unwrap();
+    assert_eq!((v.id, v.color, v.away_color), (ta, Some(3), Some(9)));
     assert_eq!(state::with(|s| teams::team_view(s, ta)).unwrap().color, Some(3));
     // No team, no colour.
     let d = Wallet::new(15);
     d.sign_in(4663, T0);
-    assert!(state::with_mut(|s| teams::set_color(s, d.session, T0, 1)).is_err());
+    assert!(state::with_mut(|s| teams::set_colors(s, d.session, T0, 1, 2)).is_err());
 
     // A game started after the change snapshots it; later changes don't touch it.
     let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
     let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
     let g = state::with(|s| s.game(game_id)).unwrap();
-    assert_eq!((g.team1.color, g.team2.color), (Some(3), None));
-    state::with_mut(|s| teams::set_color(s, a.session, T0, 5)).unwrap();
+    assert_eq!((g.team1.color, g.team1.away_color, g.team2.color), (Some(3), Some(9), None));
+    state::with_mut(|s| teams::set_colors(s, a.session, T0, 5, 6)).unwrap();
     assert_eq!(state::with(|s| teams::team_view(s, ta)).unwrap().color, Some(5));
     let g = state::with(|s| s.game(game_id)).unwrap();
-    assert_eq!(g.team1.color, Some(3));
+    assert_eq!((g.team1.color, g.team1.away_color), (Some(3), Some(9)));
 }
 
 #[test]
@@ -1053,5 +1057,5 @@ fn teams_stored_before_colour_still_decode() {
         glicko: None, rated_at: None,
     };
     let team: Team = candid::decode_one(&candid::encode_one(&old).unwrap()).unwrap();
-    assert_eq!((team.id, team.wins, team.color), (7, 1, None));
+    assert_eq!((team.id, team.wins, team.color, team.away_color), (7, 1, None, None));
 }

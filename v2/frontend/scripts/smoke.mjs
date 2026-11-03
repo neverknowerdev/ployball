@@ -68,8 +68,8 @@ if (loggedIn.user.id !== signedUp.user.id) throw new Error('email login reached 
 const wrong = await again.actor.auth_email_login({ email, password_key: await passwordKey(email, 'wrong') });
 if (!('Err' in wrong)) throw new Error('wrong password was accepted');
 console.log('bob: logged in again by email from a new session; wrong password rejected');
-ok(await a.actor.create_team(`Bot A ${tag}`, 0, []));
-ok(await b.actor.create_team(`Bot B ${tag}`, 0, []));
+ok(await a.actor.create_team(`Bot A ${tag}`, 0, [], []));
+ok(await b.actor.create_team(`Bot B ${tag}`, 0, [], []));
 
 // A bot from an aborted earlier run may still be queued; give up any game it
 // pairs alice with, so alice and bob meet each other.

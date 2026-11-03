@@ -283,9 +283,14 @@ export default function GamePage() {
     // Team 1 (home) wears its colour; team 2 (away) switches to its away kit if the two clash.
     const color1 = game?.team1.color;
     const color2 = game?.team2.color;
+    const away2 = game?.team2.away_color;
     const { kits, team2Away } = useMemo(
-        () => resolveKitsInfo(teamColorHex(color1, DEFAULT_TEAM_COLOR[Side.Team1]), teamColorHex(color2, DEFAULT_TEAM_COLOR[Side.Team2])),
-        [color1, color2],
+        () => resolveKitsInfo(
+            teamColorHex(color1, DEFAULT_TEAM_COLOR[Side.Team1]),
+            teamColorHex(color2, DEFAULT_TEAM_COLOR[Side.Team2]),
+            away2 !== undefined && away2 !== null ? teamColorHex(away2, '') : undefined,
+        ),
+        [color1, color2, away2],
     );
     const [pitchTheme, setPitchTheme] = usePitchTheme();
     const active = game?.status === GameStatus.Active;

@@ -24,7 +24,6 @@ import { useChainId } from "wagmi";
 import { CreateTeamModal } from "./components/CreateTeamModal";
 import { SearchOpponentModal } from "./components/SearchOpponentModal";
 import { GameRequestModal } from "./components/GameRequestModal";
-import { ChainBadge } from "./components/ChainBadge";
 import { AuthModal, type AuthMode } from "./components/AuthModal";
 import { getName } from "@coinbase/onchainkit/identity";
 import { base } from 'viem/chains';
@@ -33,16 +32,13 @@ import 'react-toastify/dist/ReactToastify.css';
 import React from "react";
 import { Leaderboard } from './components/Leaderboard';
 import { GlobalStats } from './components/GlobalStats';
-import { api, errorText, formatRating, nsToMs, ok, type GameRequestView } from '@/lib/backend';
-import { countryFlag, countryName } from '@/lib/countries';
-import { chainName, homeChainName } from '@/lib/chains';
+import { api, errorText, ok, type GameRequestView } from '@/lib/backend';
+import { chainName } from '@/lib/chains';
 import { gameUrl } from '@/lib/routes';
 import { useSession } from './session';
 import { SettingsModal } from './components/SettingsModal';
-import { KitShirt } from './game/KitBadge';
-import { kitFromColor, teamColorHex, DEFAULT_TEAM_COLOR } from '@/lib/kits';
+import { TeamCard } from './components/TeamCard';
 import { usePitchTheme } from '@/lib/pitchTheme';
-import { Side } from '@/lib/backend';
 
 const LOBBY_POLL_MS = 3000;
 
@@ -59,11 +55,11 @@ export default function App() {
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [pitchTheme, setPitchTheme] = usePitchTheme();
-  const saveTeamColor = useCallback(async (id: number) => {
+  const saveTeamColors = useCallback(async (home: number, away: number) => {
     try {
-      ok(await api().set_team_color(id));
+      ok(await api().set_team_colors(home, away));
       await refresh();
-      toast.success("Team colour saved", { position: "top-center", autoClose: 2000 });
+      toast.success("Team colours saved", { position: "top-center", autoClose: 2000 });
     } catch (error) {
       toast.error("Could not save the colour: " + errorText(error), { position: "top-center", autoClose: 5000 });
     }
@@ -147,7 +143,7 @@ export default function App() {
     setIsSearchOpponentModalOpen(false);
   }, []);
 
-  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string, colorId: number) => {
+  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string, colorId: number, awayColorId: number) => {
     if (!address && !session) {
       setAuthModal("login");
       return;
@@ -163,7 +159,7 @@ export default function App() {
       // Signed in with email already, or one wallet signature starts the
       // session; the canister records the chain a wallet signed in from.
       await ensureSignedIn();
-      ok(await api().create_team(teamName, countryIndexNum, colorId));
+      ok(await api().create_team(teamName, countryIndexNum, colorId, awayColorId));
       await refresh();
 
       toast.success(`Team "${teamName}" created successfully!`, {
@@ -245,7 +241,6 @@ export default function App() {
 
   const signInChains = settings?.chains.filter((c) => c.enabled).map((c) => Number(c.chain_id)) ?? [];
   const wrongChain = isConnected && settings && !signInChains.includes(chainId) && !session;
-  const teamAgeDays = teamInfo ? Math.floor((Date.now() - nsToMs(teamInfo.created_at)) / 86_400_000) : 0;
 
   const handleAddFrame = useCallback(async () => {
     const frameAdded = await addFrame();
@@ -392,55 +387,18 @@ export default function App() {
                 </button>
               </div>
             ) : teamInfo ? (
-              <div className="p-4">
-                <div className="mb-3">
-                  <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Your Team</h3>
-                </div>
-                <div className="flex items-start gap-4">
-                  {/* Team shirt in the team colour */}
-                  <div className="h-16 w-16 bg-gray-50 rounded-lg border border-gray-200 flex items-center justify-center" title="Team colour">
-                    <KitShirt kit={kitFromColor(teamColorHex(teamInfo.color, DEFAULT_TEAM_COLOR[Side.Team1]))} className="w-12 h-12" />
-                  </div>
-                  <div className="flex-1">
-                    <div className="flex justify-between items-start mb-2">
-                      <h2 className="text-xl font-bold text-black">{teamInfo.name}</h2>
-                      <div className="flex flex-col items-end gap-1">
-                        <span className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md">Rating {formatRating(teamInfo)}</span>
-                      </div>
-                    </div>
-
-                    {/* Player info */}
-                    <div className="flex justify-between items-center mb-2">
-                      {address ? (
-                        <Identity address={address} className="bg-white px-0 space-x-1 team-coach-username">
-                          <Avatar className="w-6 h-6" />
-                          <Name className="text-black ml-0" />
-                        </Identity>
-                      ) : (
-                        <span className="text-sm text-gray-700 truncate max-w-[180px]">{email}</span>
-                      )}
-                      <div className="text-xs text-gray-600 bg-gray-100 px-2 py-1 rounded flex items-center gap-1" title={`${countryName(teamInfo.country)} · plays from ${homeChainName(teamInfo.home_chain)}`}>
-                        {countryFlag(teamInfo.country)} <ChainBadge chain={teamInfo.home_chain} />
-                      </div>
-                    </div>
-
-                    {/* League and matches */}
-                    <div className="text-sm text-black">
-                      {String(teamInfo.games)} matches played · {String(teamInfo.wins)}W {String(teamInfo.draws)}D {String(teamInfo.losses)}L · {teamAgeDays === 0 ? "just created" : `${teamAgeDays} days old`}
-                    </div>
-
-                    {/* Active game indicator */}
-                    {teamInfo.active_game !== undefined && (
-                      <div className="mt-2">
-                        <div className="inline-flex items-center space-x-2 bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full text-xs font-medium">
-                          <div className="w-2 h-2 bg-yellow-500 rounded-full animate-pulse"></div>
-                          <span>Active Game #{String(teamInfo.active_game)}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <TeamCard
+                team={teamInfo}
+                onSettings={() => setIsSettingsOpen(true)}
+                coach={address ? (
+                  <Identity address={address} className="bg-white px-0 space-x-1 team-coach-username">
+                    <Avatar className="w-6 h-6" />
+                    <Name className="text-black ml-0" />
+                  </Identity>
+                ) : (
+                  <span className="text-sm text-gray-700 truncate max-w-[180px]">{email}</span>
+                )}
+              />
             ) : (
               <div className="p-4 text-center">
                 <div className="mb-3">
@@ -546,7 +504,8 @@ export default function App() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         teamColor={teamInfo?.color}
-        onSaveColor={session && teamInfo ? saveTeamColor : undefined}
+        teamAwayColor={teamInfo?.away_color}
+        onSaveColors={session && teamInfo ? saveTeamColors : undefined}
         theme={pitchTheme}
         onTheme={setPitchTheme}
       />

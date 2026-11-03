@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from "react";
 import countriesData from "../../public/countryList.json";
-import { TeamColorPicker } from "./TeamColorPicker";
+import { TeamColorsField } from "./TeamColorPicker";
+import { defaultAwayColorId } from "@/lib/kits";
 
 interface Country {
     index: number;
@@ -13,7 +14,7 @@ interface Country {
 interface CreateTeamModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSubmit: (teamName: string, countryIndex: string, colorId: number) => void;
+    onSubmit: (teamName: string, countryIndex: string, colorId: number, awayColorId: number) => void;
     isLoading?: boolean;
     defaultTeamName?: string;
 }
@@ -25,6 +26,7 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
     const [teamName, setTeamName] = useState(defaultTeamName || "");
     const [selectedCountry, setSelectedCountry] = useState("");
     const [colorId, setColorId] = useState(0);
+    const [awayColorId, setAwayColorId] = useState(defaultAwayColorId(0));
     const [errors, setErrors] = useState<{ teamName?: string; country?: string }>({});
 
     // Reset form when modal opens/closes
@@ -33,6 +35,7 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
             setTeamName(defaultTeamName || "");
             setSelectedCountry("");
             setColorId(0);
+            setAwayColorId(defaultAwayColorId(0));
             setErrors({});
         }
     }, [defaultTeamName]);
@@ -60,7 +63,7 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
         e.preventDefault();
 
         if (validateForm()) {
-            onSubmit(teamName.trim(), selectedCountry.toString(), colorId);
+            onSubmit(teamName.trim(), selectedCountry.toString(), colorId, awayColorId);
         }
     };
 
@@ -143,11 +146,19 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
                         )}
                     </div>
 
-                    {/* Team colour */}
+                    {/* Team colours */}
                     <div>
-                        <span className="block text-sm font-medium text-gray-700 mb-2">Team Colour</span>
-                        <TeamColorPicker value={colorId} onChange={setColorId} disabled={isLoading} />
-                        <p className="mt-1 text-xs text-gray-500">Your players wear it on the pitch. You can change it later.</p>
+                    <span className="block text-sm font-medium text-gray-700 mb-2">Team Colours</span>
+                    <TeamColorsField
+                        home={colorId}
+                        away={awayColorId}
+                        onHome={(id) => {
+                            setColorId(id);
+                            if (id === awayColorId) setAwayColorId(defaultAwayColorId(id));
+                        }}
+                        onAway={setAwayColorId}
+                        disabled={isLoading}
+                    />
                     </div>
 
                     {/* Action Buttons */}

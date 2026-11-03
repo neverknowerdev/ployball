@@ -120,6 +120,8 @@ type GameTeam = record {
   color : opt nat8;
   team_id : nat64;
   user_id : nat64;
+  // Away kit colour as of game start.
+  away_color : opt nat8;
   home_chain : text;
   // `Some(true)` for games started on the Glicko-2 1500 scale; `None` for
   // older games, whose `rating_before`/`rating_after` are Elo ×100 (10000 = 100.00).
@@ -282,6 +284,8 @@ type TeamView = record {
   losses : nat64;
   created_at : nat64;
   verified_human : bool;
+  // Away kit colour palette index, `None` if never chosen.
+  away_color : opt nat8;
   games : nat64;
   goals_against : nat64;
   home_chain : text;
@@ -351,7 +355,7 @@ service : (opt InitArgs) -> {
   // the turn with them, so the rolls don't exist until both moves are locked.
   commit_moves : (nat64, nat32, vec Move) -> (Result_7);
   create_game_request : (nat64) -> (Result_8);
-  create_team : (text, nat16, opt nat8) -> (Result_9);
+  create_team : (text, nat16, opt nat8, opt nat8) -> (Result_9);
   game_sync_status : (nat64) -> (vec SyncEntry) query;
   get_events : (nat64, nat32) -> (vec Event) query;
   get_game : (nat64) -> (opt GameView) query;
@@ -368,9 +372,9 @@ service : (opt InitArgs) -> {
   search_teams : (text, nat64) -> (vec TeamView) query;
   set_home_chain : (nat64) -> (Result_4);
   set_session_length : (opt nat64) -> (Result_4);
-  // Change the caller's kit colour (palette index below 12). Games already
-  // running keep the colour they started with.
-  set_team_color : (nat8) -> (Result_9);
+  // Change the caller's home and away kit colours (palette indices below 12,
+  // different from each other). Games already running keep their colours.
+  set_team_colors : (nat8, nat8) -> (Result_9);
   sign_out : () -> ();
   surrender : (nat64) -> (Result_6);
   sync_overview : () -> (vec ChainSyncOverview) query;
