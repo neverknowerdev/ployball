@@ -1,7 +1,7 @@
 // The pitch with both teams and the ball. Players who share a cell (a duel
 // between two teams after a clash, or a teammate passing through in a
 // preview) are drawn side by side and facing each other instead of on top of
-// one another, and a contested cell is tinted in both team colours.
+// one another, and a contested cell gets bars in both team colours.
 
 import { Fragment, useMemo } from 'react';
 import { Side, type Board, type Pos } from '@/lib/backend';
