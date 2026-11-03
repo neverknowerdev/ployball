@@ -126,7 +126,7 @@ export function TeamLine({ team, form = true, right, testId }: { team: TeamView;
 
 export function Card({ children, className = '', testId }: { children: ReactNode; className?: string; testId?: string }) {
     return (
-        <div className={`rounded-lg border p-4 ${/(^|\s)bg-/.test(className) ? '' : 'bg-white'} ${/(^|\s)border-[a-z]/.test(className) ? '' : 'border-gray-200'} ${className}`} data-testid={testId}>
+        <div className={`rounded-lg border p-4 text-gray-900 ${/(^|\s)bg-/.test(className) ? '' : 'bg-white'} ${/(^|\s)border-[a-z]/.test(className) ? '' : 'border-gray-200'} ${className}`} data-testid={testId}>
             {children}
         </div>
     );
@@ -171,12 +171,15 @@ export function Label({ children }: { children: ReactNode }) {
     return <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-700">{children}</div>;
 }
 
+/** Grass stripes like the pitch in a game. */
+const FIELD = 'repeating-linear-gradient(90deg, #15803d 0 40px, #16a34a 40px 80px)';
+
 /**
  * One step of the Play modal: the home page's modal (white, rounded, title
  * bar with a close button) over the home page, with a back arrow to the
  * previous step. Steps swap inside it without a page load.
  */
-export function Screen({ title, back = HUB, children, right, testId, banner }: { title?: string; back?: PlayView | null; children: ReactNode; right?: ReactNode; testId?: string; banner?: ReactNode }) {
+export function Screen({ title, back = HUB, children, right, testId, field = false }: { title?: string; back?: PlayView | null; children: ReactNode; right?: ReactNode; testId?: string; field?: boolean }) {
     const { go } = usePlayNav();
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -189,18 +192,10 @@ export function Screen({ title, back = HUB, children, right, testId, banner }: {
     return (
         <div className="fixed inset-0 z-40 flex items-center justify-center text-[15px]">
             <div className="absolute inset-0 bg-black bg-opacity-50" onClick={() => go(null)} aria-hidden="true" />
-            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className="modal relative mx-3 flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-xl bg-white text-gray-900 shadow-2xl">
-                {banner ? (
-                    <div className="relative shrink-0">
-                        {banner}
-                        <button type="button" onClick={() => go(null)} aria-label="Close" className="absolute right-2 top-2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/25 text-white hover:bg-black/40">
-                            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        </button>
-                    </div>
-                ) : (
-                <div className="flex min-h-[60px] items-center gap-2 border-b border-gray-200 px-4 py-3">
+            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className={`modal relative mx-3 flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-xl shadow-2xl ${field ? 'text-white' : 'bg-white text-gray-900'}`}
+                style={field ? { background: FIELD } : undefined}
+            >
+                <div className={`flex min-h-[60px] items-center gap-2 border-b px-4 py-3 ${field ? 'border-white/25' : 'border-gray-200'}`}>
                     {back !== null && (
                         <NavLink to={back} aria-label="Back" className="-ml-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -208,15 +203,14 @@ export function Screen({ title, back = HUB, children, right, testId, banner }: {
                             </svg>
                         </NavLink>
                     )}
-                    <h1 className="flex-1 truncate text-xl font-semibold text-gray-900">{title ?? 'Play'}</h1>
+                    <h1 className={`flex-1 truncate text-xl font-semibold ${field ? 'text-white drop-shadow' : 'text-gray-900'}`}>{title ?? 'Play'}</h1>
                     {right}
-                    <button type="button" onClick={() => go(null)} aria-label="Close" className="-mr-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600">
+                    <button type="button" onClick={() => go(null)} aria-label="Close" className={`-mr-2 inline-flex h-10 w-10 items-center justify-center rounded-lg ${field ? 'text-white/80 hover:bg-white/15 hover:text-white' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600'}`}>
                         <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                         </svg>
                     </button>
                 </div>
-                )}
                 <div className="overflow-y-auto p-4" data-scroll="play">
                     {children}
                 </div>

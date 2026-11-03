@@ -114,18 +114,3 @@ body {
 .custom-connect-wallet * {
   color: white !important;
 }
-/* Play modal banner: a ball bouncing between two running players. */
-@keyframes play-ball {
-  0%, 100% { transform: translate(-50%, 0) rotate(0deg); }
-  50% { transform: translate(-50%, -22px) rotate(180deg); }
-}
-@keyframes play-run {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
-}
-.play-ball { animation: play-ball 1.4s ease-in-out infinite; }
-.play-run { animation: play-run 0.7s ease-in-out infinite; }
-.play-run-late { animation: play-run 0.7s ease-in-out 0.35s infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .play-ball, .play-run, .play-run-late { animation: none; }
-}
