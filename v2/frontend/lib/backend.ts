@@ -160,6 +160,15 @@ export function formatElo(elo: bigint | number): string {
   return String(Number(elo));
 }
 
+/** A rating change in a game record. Games from before Glicko-2 (`glicko2`
+ * unset) stored Elo ×100, so 1600 there means +16.00. */
+export function formatEloDelta(team: { elo_before: bigint; elo_after?: bigint; glicko2?: boolean }): string {
+  if (team.elo_after === undefined) return '';
+  const d = Number(team.elo_after) - Number(team.elo_before);
+  const abs = team.glicko2 ? String(Math.abs(d)) : (Math.abs(d) / 100).toFixed(2);
+  return `${d >= 0 ? '+' : '-'}${abs}`;
+}
+
 /** A team's rating with a "?" while it is still settling (provisional), as on Lichess. */
 export function formatRating(team: { elo: bigint | number; provisional: boolean }): string {
   return `${formatElo(team.elo)}${team.provisional ? '?' : ''}`;

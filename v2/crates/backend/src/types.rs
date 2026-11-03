@@ -355,6 +355,9 @@ pub struct GameTeam {
     pub elo_before: u64,
     /// `None` while active and for unrated games.
     pub elo_after: Option<u64>,
+    /// `Some(true)` for games started on the Glicko-2 1500 scale; `None` for
+    /// older games, whose `elo_before`/`elo_after` are Elo ×100 (10000 = 100.00).
+    pub glicko2: Option<bool>,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]

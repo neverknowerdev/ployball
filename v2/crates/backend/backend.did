@@ -118,6 +118,9 @@ type GameTeam = record {
   // `None` while active and for unrated games.
   elo_after : opt nat64;
   home_chain : text;
+  // `Some(true)` for games started on the Glicko-2 1500 scale; `None` for
+  // older games, whose `elo_before`/`elo_after` are Elo ×100 (10000 = 100.00).
+  glicko2 : opt bool;
   elo_before : nat64;
 };
 type GameView = record {

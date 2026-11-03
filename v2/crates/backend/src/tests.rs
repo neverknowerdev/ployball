@@ -505,6 +505,8 @@ fn surrender_after_a_turn_is_a_rated_loss() {
     assert!(t1.elo > 1500 && t2.elo < 1500, "{} {}", t1.elo, t2.elo);
     assert_eq!((game.team1.elo_before, game.team1.elo_after), (1500, Some(t1.elo)));
     assert_eq!((game.team2.elo_before, game.team2.elo_after), (1500, Some(t2.elo)));
+    // New games are marked as Glicko-2 so the UI doesn't read them as Elo ×100.
+    assert_eq!((game.team1.glicko2, game.team2.glicko2), (Some(true), Some(true)));
     // Two new teams: symmetric change, both less unsure, both still provisional.
     assert_eq!(t1.elo - 1500, 1500 - t2.elo);
     let v = state::with(|s| teams::team_view(s, ta)).unwrap();

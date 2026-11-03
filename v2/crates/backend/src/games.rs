@@ -12,7 +12,7 @@ use ployball_engine::{new_game_board_for, rating, resolve_turn, validate_moves, 
 fn game_team(s: &Store, team_id: TeamId) -> GameTeam {
     let t = s.team(team_id).expect("team exists");
     let home_chain = s.user(t.owner).map(|u| u.home_chain).unwrap_or_default();
-    GameTeam { team_id, user_id: t.owner, name: t.name, country: t.country, home_chain, elo_before: t.elo, elo_after: None }
+    GameTeam { team_id, user_id: t.owner, name: t.name, country: t.country, home_chain, elo_before: t.elo, elo_after: None, glicko2: Some(true) }
 }
 
 pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, mode: GameMode) -> GameId {
