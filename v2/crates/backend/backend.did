@@ -192,11 +192,11 @@ type PrepareSignIn = record {
   address : text;
 };
 type Result = variant { Ok : nat64; Err : text };
-type Result_1 = variant { Ok : Settings; Err : text };
+type Result_1 = variant { Ok; Err : text };
 type Result_10 = variant { Ok : opt nat64; Err : text };
 type Result_11 = variant { Ok : Lobby; Err : text };
 type Result_12 = variant { Ok : opt TeamView; Err : text };
-type Result_2 = variant { Ok; Err : text };
+type Result_2 = variant { Ok : Settings; Err : text };
 type Result_3 = variant { Ok : SessionInfo; Err : text };
 type Result_4 = variant { Ok : User; Err : text };
 type Result_5 = variant { Ok : SignInMessage; Err : text };
@@ -213,6 +213,9 @@ type SessionInfo = record {
 type Settings = record {
   max_turns : nat32;
   game_modes : vec GameModePolicy;
+  // Seconds between storage housekeeping runs; `None` = one day. Expiry is
+  // checked on read, so this only bounds how long dead records linger.
+  housekeeping_interval_secs : opt nat64;
   // Time each side has to commit a turn.
   move_timeout_secs : nat64;
   max_session_ttl_secs : nat64;
@@ -232,6 +235,7 @@ type Settings = record {
 type SettingsUpdate = record {
   max_turns : opt nat32;
   game_modes : opt vec GameModePolicy;
+  housekeeping_interval_secs : opt nat64;
   move_timeout_secs : opt nat64;
   max_session_ttl_secs : opt nat64;
   request_ttl_secs : opt nat64;
@@ -322,8 +326,10 @@ type VerificationKind = variant { WorldId };
 type VerificationLevel = variant { Orb; Device };
 service : (opt InitArgs) -> {
   accept_game_request : (nat64) -> (Result);
-  admin_update_settings : (SettingsUpdate) -> (Result_1);
-  auth_change_password : (blob, blob) -> (Result_2);
+  // Runs housekeeping now. Admins and controllers only.
+  admin_housekeeping : () -> (Result_1);
+  admin_update_settings : (SettingsUpdate) -> (Result_2);
+  auth_change_password : (blob, blob) -> (Result_1);
   auth_email_login : (EmailCredentials) -> (Result_3);
   auth_email_sign_up : (EmailCredentials) -> (Result_3);
   auth_link : (text) -> (Result_4);
@@ -332,7 +338,7 @@ service : (opt InitArgs) -> {
   auth_login : (text) -> (Result_3);
   auth_prepare : (PrepareSignIn) -> (Result_5);
   auth_prepare_link : (PrepareSignIn) -> (Result_5);
-  cancel_game_request : (nat64) -> (Result_2);
+  cancel_game_request : (nat64) -> (Result_1);
   // Ends the game 3:0 for the caller when they moved in time and the
   // opponent missed the turn deadline. Optional; see `games::claim_timeout_win`.
   claim_timeout_win : (nat64) -> (Result_6);
@@ -351,7 +357,7 @@ service : (opt InitArgs) -> {
   health : () -> (Health) query;
   join_queue : () -> (Result_10);
   leaderboard : (nat64, nat64) -> (vec TeamView) query;
-  leave_queue : () -> (Result_2);
+  leave_queue : () -> (Result_1);
   lobby : () -> (Result_11) query;
   recent_games : (nat32) -> (vec GameSummary) query;
   search_teams : (text, nat64) -> (vec TeamView) query;

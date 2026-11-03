@@ -79,6 +79,20 @@ pub struct Settings {
     pub game_modes: Vec<GameModePolicy>,
     /// Extra admins besides the canister controllers.
     pub admins: Vec<Principal>,
+    /// Seconds between storage housekeeping runs; `None` = one day. Expiry is
+    /// checked on read, so this only bounds how long dead records linger.
+    pub housekeeping_interval_secs: Option<u64>,
+}
+
+/// Default housekeeping period (one day).
+pub const DEFAULT_HOUSEKEEPING_SECS: u64 = DAY_SECS;
+/// Allowed range for `housekeeping_interval_secs`: one hour to one week.
+pub const HOUSEKEEPING_SECS_RANGE: std::ops::RangeInclusive<u64> = 3_600..=7 * DAY_SECS;
+
+impl Settings {
+    pub fn housekeeping_secs(&self) -> u64 {
+        self.housekeeping_interval_secs.unwrap_or(DEFAULT_HOUSEKEEPING_SECS)
+    }
 }
 
 impl Default for Settings {
@@ -98,6 +112,7 @@ impl Default for Settings {
                 GameModePolicy { mode: GameMode::Queue, requires_verification: None },
             ],
             admins: vec![],
+            housekeeping_interval_secs: None,
         }
     }
 }
@@ -126,6 +141,7 @@ pub struct SettingsUpdate {
     pub request_ttl_secs: Option<u64>,
     pub game_modes: Option<Vec<GameModePolicy>>,
     pub admins: Option<Vec<Principal>>,
+    pub housekeeping_interval_secs: Option<u64>,
 }
 
 /// Init / upgrade argument. Everything is optional so `()` and `(null)` work.

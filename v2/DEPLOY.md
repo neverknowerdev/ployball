@@ -165,7 +165,7 @@ No chain keys or RPC keys are needed today. Wallet sign-in only checks signature
 Shipping a new version is the same command as the first deploy: `./scripts/deploy-ic.sh <env>`. It finds the canisters through `.icp/data/mappings/`, builds, and upgrades them in place.
 
 - Only a controller can upgrade. Keep at least two: your own identity plus a backup such as a hardware wallet, and Claude's if it deploys.
-- All data is in stable memory, so it survives upgrades. The timers are started again in `post_upgrade`, and the only init argument it re-applies is the `chains` list from `icp.yaml`.
+- All data is in stable memory, so it survives upgrades. `post_upgrade` re-arms the daily housekeeping timer (`housekeeping_interval_secs` setting, default 24 h; `admin_housekeeping` runs it on demand) and retries any turn still waiting for randomness. Expiry is checked on read, so there is no periodic tick. The only init argument it re-applies is the `chains` list from `icp.yaml`.
 - When a stored type changes, add only optional fields, and never reuse a stable `MemoryId`. That keeps old data decoding.
 - Test each release on preview first. Before a risky production upgrade, take a snapshot, which you can restore if the upgrade goes wrong:
   ```bash
