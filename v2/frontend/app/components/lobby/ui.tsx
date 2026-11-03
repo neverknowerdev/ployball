@@ -167,6 +167,34 @@ export function NavButton({ kind = 'primary', className = '', to, ...rest }: { t
     return <NavLink to={to} {...rest} className={linkCls(kind, className)} />;
 }
 
+const TONE = {
+    blue: 'border-blue-200 bg-blue-50 hover:bg-blue-100 [&_.tone]:bg-blue-600',
+    yellow: 'border-yellow-300 bg-yellow-50 hover:bg-yellow-100 [&_.tone]:bg-yellow-400',
+};
+
+/** A small coloured tile with an emoji that opens another step of the Play modal. */
+export function NavLinkCard({ to, emoji, title, text, tone, disabled }: { to: PlayView; emoji: string; title: string; text: string; tone: keyof typeof TONE; disabled?: boolean }) {
+    const inner = (
+        <>
+            <span className="tone mb-1 flex h-9 w-9 items-center justify-center rounded-lg text-lg" aria-hidden="true">
+                {emoji}
+            </span>
+            <span className="block text-sm font-bold text-gray-900">{title}</span>
+            <span className="block text-xs text-gray-600">{text}</span>
+        </>
+    );
+    const cls = `flex flex-col items-start rounded-xl border p-3 text-left transition-colors ${TONE[tone]}`;
+    return disabled ? (
+        <div className={`${cls} cursor-not-allowed opacity-50`} aria-disabled="true">
+            {inner}
+        </div>
+    ) : (
+        <NavLink to={to} className={cls}>
+            {inner}
+        </NavLink>
+    );
+}
+
 export function Label({ children }: { children: ReactNode }) {
     return <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-700">{children}</div>;
 }
@@ -176,7 +204,7 @@ export function Label({ children }: { children: ReactNode }) {
  * bar with a close button) over the home page, with a back arrow to the
  * previous step. Steps swap inside it without a page load.
  */
-export function Screen({ title, back = HUB, children, right, testId }: { title?: string; back?: PlayView | null; children: ReactNode; right?: ReactNode; testId?: string }) {
+export function Screen({ title, back = HUB, children, right, testId, banner }: { title?: string; back?: PlayView | null; children: ReactNode; right?: ReactNode; testId?: string; banner?: ReactNode }) {
     const { go } = usePlayNav();
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -189,7 +217,17 @@ export function Screen({ title, back = HUB, children, right, testId }: { title?:
     return (
         <div className="fixed inset-0 z-40 flex items-center justify-center text-[15px]">
             <div className="absolute inset-0 bg-black bg-opacity-50" onClick={() => go(null)} aria-hidden="true" />
-            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className="modal relative mx-3 flex max-h-[92vh] w-full max-w-md flex-col rounded-xl bg-white text-gray-900 shadow-2xl">
+            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className="modal relative mx-3 flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-xl bg-white text-gray-900 shadow-2xl">
+                {banner ? (
+                    <div className="relative shrink-0">
+                        {banner}
+                        <button type="button" onClick={() => go(null)} aria-label="Close" className="absolute right-2 top-2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/25 text-white hover:bg-black/40">
+                            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+                ) : (
                 <div className="flex min-h-[60px] items-center gap-2 border-b border-gray-200 px-4 py-3">
                     {back !== null && (
                         <NavLink to={back} aria-label="Back" className="-ml-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900">
@@ -206,6 +244,7 @@ export function Screen({ title, back = HUB, children, right, testId }: { title?:
                         </svg>
                     </button>
                 </div>
+                )}
                 <div className="overflow-y-auto p-4" data-scroll="play">
                     {children}
                 </div>
