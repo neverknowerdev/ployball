@@ -1,2 +1,8 @@
-// The home page with the Play modal open on this step; see components/play/nav.tsx.
-export { default } from '../page';
+'use client';
+
+// Live games is its own page, outside the Play modal.
+import { LiveGames } from '../components/play/LiveGames';
+
+export default function Page() {
+    return <LiveGames />;
+}

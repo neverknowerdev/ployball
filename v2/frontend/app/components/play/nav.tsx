@@ -1,18 +1,17 @@
 'use client';
 
 // The Play flow lives in one modal over the home page. Each step still has its
-// own URL (/play/, /lobbies/, /lobby/new/, /lobby/?code=, /live/) so links,
+// own URL (/play/, /lobbies/, /lobby/new/, /lobby/?code=) so links,
 // reloads and the back button work, but moving between steps only swaps the
 // modal's content: no page load.
 
 import React, { createContext, useContext } from 'react';
 
-export type PlayView = { kind: 'hub' } | { kind: 'browse' } | { kind: 'create' } | { kind: 'lobby'; code: string } | { kind: 'live' };
+export type PlayView = { kind: 'hub' } | { kind: 'browse' } | { kind: 'create' } | { kind: 'lobby'; code: string };
 
 export const HUB: PlayView = { kind: 'hub' };
 export const BROWSE: PlayView = { kind: 'browse' };
 export const CREATE: PlayView = { kind: 'create' };
-export const LIVE: PlayView = { kind: 'live' };
 export const lobbyView = (code: string): PlayView => ({ kind: 'lobby', code });
 
 export function pathFor(view: PlayView | null): string {
@@ -24,8 +23,6 @@ export function pathFor(view: PlayView | null): string {
             return '/lobbies/';
         case 'create':
             return '/lobby/new/';
-        case 'live':
-            return '/live/';
         case 'lobby':
             return `/lobby/?code=${encodeURIComponent(view.code)}`;
     }
@@ -37,7 +34,6 @@ export function viewFromLocation(loc: Pick<Location, 'pathname' | 'search'>): Pl
     if (path === '/play') return HUB;
     if (path === '/lobbies') return BROWSE;
     if (path === '/lobby/new') return CREATE;
-    if (path === '/live') return LIVE;
     if (path === '/lobby') return lobbyView(new URLSearchParams(loc.search).get('code')?.trim() ?? '');
     return null;
 }

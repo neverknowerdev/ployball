@@ -25,7 +25,7 @@ import { CreateTeamModal } from "./components/CreateTeamModal";
 import { RenameTeamModal } from "./components/RenameTeamModal";
 import { OpenLobbyCard, useMyLobby } from "./components/lobby/OpenLobbyCard";
 import { PlayModal } from "./components/play/PlayModal";
-import { HUB, LIVE, NavLink, PlayNavProvider, pathFor, viewFromLocation, type PlayView } from "./components/play/nav";
+import { HUB, PlayNavProvider, pathFor, viewFromLocation, type PlayView } from "./components/play/nav";
 import { ChainBadge } from "./components/ChainBadge";
 import { AuthModal, type AuthMode } from "./components/AuthModal";
 import { getName } from "@coinbase/onchainkit/identity";
@@ -55,8 +55,8 @@ export default function App() {
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
   const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
   const { lobby, reload: reloadLobby } = useMyLobby();
-  // The Play modal's step comes from the URL (/play/, /lobbies/, /lobby/?code=,
-  // /live/); moving between steps pushes history instead of loading a page.
+  // The Play modal's step comes from the URL (/play/, /lobbies/, /lobby/?code=);
+  // moving between steps pushes history instead of loading a page.
   const [play, setPlay] = useState<PlayView | null>(null);
   useEffect(() => {
     const sync = () => setPlay(viewFromLocation(window.location));
@@ -514,9 +514,10 @@ export default function App() {
                   Play Now
                 </button>
                 {!canPlay && <p className="text-xs text-gray-300 mt-2">Sign in to play</p>}
-                <NavLink to={LIVE} className="mt-3 text-sm text-gray-200 hover:text-white underline">
+                <a href="/live/" className="mt-3 inline-flex items-center gap-2 rounded-full bg-black/40 px-3 py-1.5 text-sm text-white hover:bg-black/60">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" aria-hidden="true" />
                   Watch live games
-                </NavLink>
+                </a>
               </div>
             )}
           </div>

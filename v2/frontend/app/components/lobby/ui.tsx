@@ -4,6 +4,8 @@
 // cards, green buttons, the yellow team shield and the blue rating pill.
 
 import React, { useEffect, useState, type ReactNode } from 'react';
+import { ToastContainer } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
 import { HUB, NavLink, usePlayNav, type PlayView } from '../play/nav';
 import { formatRating, formatRatingValue, nsToMs, Outcome, type LobbyView, type TeamView } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
@@ -124,7 +126,7 @@ export function TeamLine({ team, form = true, right, testId }: { team: TeamView;
 
 export function Card({ children, className = '', testId }: { children: ReactNode; className?: string; testId?: string }) {
     return (
-        <div className={`rounded-lg border p-4 ${/\bbg-/.test(className) ? '' : 'bg-white'} ${/\bborder-[a-z]/.test(className) ? '' : 'border-gray-200'} ${className}`} data-testid={testId}>
+        <div className={`rounded-lg border p-4 ${/(^|\s)bg-/.test(className) ? '' : 'bg-white'} ${/(^|\s)border-[a-z]/.test(className) ? '' : 'border-gray-200'} ${className}`} data-testid={testId}>
             {children}
         </div>
     );
@@ -208,6 +210,25 @@ export function Screen({ title, back = HUB, children, right, testId }: { title?:
                     {children}
                 </div>
             </div>
+        </div>
+    );
+}
+
+/** A page of its own on the home page's pitch background (Live games). */
+export function Page({ title, children }: { title: string; children: ReactNode }) {
+    return (
+        <div className="min-h-screen w-full p-4 text-[15px]">
+            <div className="mx-auto w-full max-w-md">
+                <a href="/" className="-ml-2 mb-2 inline-flex min-h-[44px] items-center gap-1 px-2 text-sm text-gray-200 hover:text-white">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                        <path d="M15 18l-6-6 6-6" />
+                    </svg>
+                    PloyBall
+                </a>
+                <h1 className="mb-4 text-2xl font-bold text-white">{title}</h1>
+                <div className="text-gray-900">{children}</div>
+            </div>
+            <ToastContainer position="top-center" autoClose={4000} />
         </div>
     );
 }

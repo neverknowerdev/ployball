@@ -7,8 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { api, errorText, nsToMs, Side, type LiveGame } from '@/lib/backend';
 import { gameUrl } from '@/lib/routes';
-import { Card, LinkButton, Button, NavButton, RatingPill, Screen, Sheet, TeamLine, durationLabel, useNow } from '../lobby/ui';
-import { HUB } from './nav';
+import { Card, LinkButton, Button, Page, RatingPill, Sheet, TeamLine, durationLabel, useNow } from '../lobby/ui';
 
 const POLL_MS = 15_000;
 const LIVE_MS = 2 * 60_000;
@@ -64,11 +63,11 @@ export function LiveGames() {
         order.current = merged.map((g) => g.id);
         setGames(merged);
         setPending([]);
-        document.querySelector('[data-scroll="play"]')?.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
     return (
-        <Screen title="Live games">
+        <Page title="Live games">
             {pending.length > 0 && (
                 <div className="sticky top-2 z-10 mb-3 flex justify-center">
                     <button type="button" onClick={showNew} data-testid="new-games-pill" className="min-h-[40px] rounded-full bg-green-600 px-4 text-sm font-semibold text-white shadow-lg">
@@ -77,13 +76,13 @@ export function LiveGames() {
                 </div>
             )}
             {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
-            {games === null && !error && <p className="text-sm text-gray-500">Loading live games…</p>}
+            {games === null && !error && <p className="text-sm text-gray-200">Loading live games…</p>}
             {games?.length === 0 && (
                 <Card className="text-center">
                     <p className="mb-3 text-sm text-gray-700">No games are being played right now.</p>
-                    <NavButton to={HUB} className="w-full">
+                    <LinkButton href="/play/" className="w-full">
                         Play one yourself
-                    </NavButton>
+                    </LinkButton>
                 </Card>
             )}
             <div className="space-y-3" data-testid="live-list">
@@ -94,7 +93,7 @@ export function LiveGames() {
             <Sheet open={selected !== undefined} onClose={() => setSelectedId(null)} title="Live game" testId="live-info">
                 {selected && <LiveInfo game={selected} now={now} />}
             </Sheet>
-        </Screen>
+        </Page>
     );
 }
 
