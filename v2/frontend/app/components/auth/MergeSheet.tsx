@@ -34,7 +34,7 @@ function OtherTeam({ other, address, walletId }: Pick<MergeProps, "other" | "add
         <TeamAvatar name={other.team} color={other.color ?? "#ef4444"} />
         <div className="flex-1 min-w-0">
           <div className="font-bold">{other.team}</div>
-          <div className="text-[13px] text-gray-500">ELO {other.elo.toLocaleString("en-US")} · {other.games} games · since {other.since}</div>
+          <div className="text-[13px] text-gray-500">Rating {other.elo.toLocaleString("en-US")} · {other.games} games · since {other.since}</div>
         </div>
         {walletId && address && <WalletIcon id={walletId} size={24} />}
       </div>

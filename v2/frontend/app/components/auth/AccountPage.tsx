@@ -163,7 +163,7 @@ export function AccountPage(p: AccountPageProps) {
           <TeamAvatar name={p.team.name} size={44} />
           <div className="flex-1 min-w-0">
             <div className="text-[17px] font-bold truncate">{p.team.name}</div>
-            <div className="text-[13px] text-gray-500">ELO {p.team.elo.toLocaleString("en-US")}{p.rewardsTo ? ` · Rewards to ${shortAddress(p.rewardsTo)}` : ""}</div>
+            <div className="text-[13px] text-gray-500">{[p.team.elo > 0 ? `Rating ${p.team.elo.toLocaleString("en-US")}` : "", p.rewardsTo ? `Rewards to ${shortAddress(p.rewardsTo)}` : ""].filter(Boolean).join(" · ")}</div>
           </div>
         </div>
       </Card>
