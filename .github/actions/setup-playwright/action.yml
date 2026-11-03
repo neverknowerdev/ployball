@@ -1,0 +1,27 @@
+name: Set up Playwright
+description: Installs Chromium for the v2 frontend's Playwright tests, cached by Playwright version. Run after `npm ci` in v2/frontend.
+runs:
+  using: composite
+  steps:
+    - name: Read the Playwright version
+      id: pw
+      shell: bash
+      working-directory: v2/frontend
+      run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+    - name: Cache Playwright browsers
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+    - name: Install Chromium and its system packages
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: v2/frontend
+      run: npx playwright install --with-deps chromium
+    # The browser comes from the cache; only the apt packages are installed.
+    - name: Install Chromium system packages
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      working-directory: v2/frontend
+      run: npx playwright install-deps chromium
