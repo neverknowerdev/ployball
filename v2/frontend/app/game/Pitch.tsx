@@ -6,7 +6,10 @@
 import { Fragment, useMemo } from 'react';
 import { Side, type Board, type Pos } from '@/lib/backend';
 import { roleOf, type TeamKit } from '@/lib/kits';
+import { DEFAULT_PITCH_THEME, PitchTheme } from '@/lib/pitchTheme';
 import { PlayerFigure } from './PlayerFigure';
+import { TokenPlayer } from './TokenPlayer';
+import { TopDownPlayer } from './TopDownPlayer';
 import './game.css';
 
 export const FIELD_WIDTH = 17;
@@ -34,12 +37,13 @@ export interface PitchProps {
     debug?: boolean;
     /** Prefix for SVG ids, unique per pitch on the page. */
     idPrefix?: string;
+    theme?: PitchTheme;
 }
 
 const key = (p: Pos) => `${p.x},${p.y}`;
 const facingOf = (side: Side) => (side === Side.Team1 ? 'right' : 'left');
 
-/** Where each occupant of a cell stands, as % of the cell: [left, width]. */
+/** Figures theme: where each occupant of a cell stands, as % of the cell: [left, width]. */
 function slot(index: number, count: number): [number, number] {
     if (count <= 1) return [0, 100];
     // Figures in a shared cell spill a little over its edges so each stays
@@ -50,7 +54,25 @@ function slot(index: number, count: number): [number, number] {
     return [from + (index * (to - from)) / (count - 1), width];
 }
 
-export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, doneIds, ballDone, highlighted = [], highlightClass = '', selected, onCellClick, debug, idPrefix = 'p' }: PitchProps) {
+/**
+ * Top view and tokens: occupants of a cell as squares, % of the cell width
+ * [left, top, size]. Two players sit on the diagonal (team 1 top-left, team 2
+ * bottom-right), leaving the middle for the ball.
+ */
+function squareSlot(index: number, count: number): [number, number, number] {
+    if (count <= 1) return [3, 50, 94];
+    if (count === 2) return index === 0 ? [-12, 28, 76] : [36, 72, 76];
+    const size = 56;
+    const step = 60 / (count - 1);
+    return [-6 + index * step, 30 + index * step * 0.8, size];
+}
+
+function squareStyle(index: number, count: number) {
+    const [left, top, size] = squareSlot(index, count);
+    return { left: `${left}%`, top: `${top}%`, width: `${size}%` };
+}
+
+export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, doneIds, ballDone, highlighted = [], highlightClass = '', selected, onCellClick, debug, idPrefix = 'p', theme = DEFAULT_PITCH_THEME }: PitchProps) {
     // Who stands on each cell. Team 1 first, so in a duel it is on the left facing right.
     const cells = useMemo(() => {
         const m = new Map<string, Occupant[]>();
@@ -72,7 +94,7 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
     const contested = [...cells.entries()].filter(([, occ]) => occ.some((o) => o.side === Side.Team1) && occ.some((o) => o.side === Side.Team2));
 
     return (
-        <div className="field">
+        <div className={`field theme-${theme}`}>
             <div className="grid grid-cols-[repeat(17,1fr)] grid-rows-[repeat(11,1fr)] absolute inset-0 w-full h-full">
                 {contested.map(([k]) => {
                     const [x, y] = k.split(',').map(Number);
@@ -105,15 +127,35 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                                         className={`player ${team} player${o.id} ${occ.length > 1 ? 'shared' : ''} ${done ? 'action-done' : ''}`}
                                         style={{ gridRow: y + 1, gridColumn: x + 1, zIndex: 2 + i }}
                                     >
-                                        <PlayerFigure
-                                            uid={`${idPrefix}-${team}-${o.id}`}
-                                            role={roleOf(o.id, formation)}
-                                            kit={kits[o.side]}
-                                            facing={facingOf(o.side)}
-                                            className="player-figure"
-                                            showRole={occ.length === 1}
-                                            style={{ left: `${left}%`, width: `${width}%` }}
-                                        />
+                                        {theme === PitchTheme.Figures ? (
+                                            <PlayerFigure
+                                                uid={`${idPrefix}-${team}-${o.id}`}
+                                                role={roleOf(o.id, formation)}
+                                                kit={kits[o.side]}
+                                                facing={facingOf(o.side)}
+                                                className="player-figure"
+                                                showRole={occ.length === 1}
+                                                style={{ left: `${left}%`, width: `${width}%` }}
+                                            />
+                                        ) : theme === PitchTheme.TopDown ? (
+                                            <TopDownPlayer
+                                                uid={`${idPrefix}-${team}-${o.id}`}
+                                                role={roleOf(o.id, formation)}
+                                                kit={kits[o.side]}
+                                                facing={facingOf(o.side)}
+                                                className="player-square"
+                                                showRole={occ.length === 1}
+                                                style={squareStyle(i, occ.length)}
+                                            />
+                                        ) : (
+                                            <TokenPlayer
+                                                role={roleOf(o.id, formation)}
+                                                kit={kits[o.side]}
+                                                facing={facingOf(o.side)}
+                                                className="player-square"
+                                                style={squareStyle(i, occ.length)}
+                                            />
+                                        )}
                                         {debug && (
                                             <div className={`absolute -top-2 ${o.side === Side.Team1 ? '-left-2 bg-blue-600' : '-right-2 bg-red-600'} text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center`}>
                                                 {o.id}

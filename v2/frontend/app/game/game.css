@@ -198,6 +198,51 @@
     opacity: 0.5;
 }
 
+/* Top view and tokens: square figures centred on a point of the cell
+   (Pitch.tsx sets left/top/width; top is the figure's centre). */
+.player-square {
+    position: absolute;
+    aspect-ratio: 1;
+    height: auto;
+    transform: translateY(-50%);
+    overflow: visible;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+}
+
+/* In a duel the ball sits in the middle of the cell, between the two. */
+.theme-topdown .ball.ball-duel::after,
+.theme-tokens .ball.ball-duel::after {
+    bottom: auto;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 26%;
+}
+
+/* Alone with the ball: in front of the player, at mid height. */
+.theme-topdown .ball.ball-front-right::after,
+.theme-tokens .ball.ball-front-right::after {
+    bottom: auto;
+    top: 50%;
+    right: -8%;
+    transform: translateY(-50%);
+}
+
+.theme-topdown .ball.ball-front-left::after,
+.theme-tokens .ball.ball-front-left::after {
+    bottom: auto;
+    top: 50%;
+    left: -8%;
+    transform: translateY(-50%);
+}
+
+.theme-topdown .ball.ball-free::after,
+.theme-tokens .ball.ball-free::after {
+    bottom: auto;
+    top: 50%;
+    transform: translate(-50%, -50%);
+}
+
 /* A cell held by players of both teams: split tint in the two team colours. */
 .duel-cell {
     z-index: 1;

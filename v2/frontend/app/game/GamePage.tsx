@@ -16,6 +16,7 @@ import { ChainBadge } from '@/app/components/ChainBadge';
 import GameTipsModal from './GameTipsModal';
 import { Pitch } from './Pitch';
 import { resolveKits } from '@/lib/kits';
+import { PITCH_THEMES, PitchTheme, usePitchTheme } from '@/lib/pitchTheme';
 import { AuthModal } from '@/app/components/AuthModal';
 
 /** The moves from `moves` that the canister would still accept together:
@@ -282,6 +283,7 @@ export default function GamePage() {
     // Teams don't store a colour yet, so both sides get the default kits.
     // Once they do, pass the two team colours here.
     const kits = useMemo(() => resolveKits(undefined, undefined), []);
+    const [pitchTheme, setPitchTheme] = usePitchTheme();
     const active = game?.status === GameStatus.Active;
     const latest = currentHistoryIndex >= history.length - 1;
     const canPlan = !!game && active && !!mySide && submission === GameSubmissionState.IDLE && latest && !animating.current;
@@ -573,7 +575,15 @@ export default function GamePage() {
                         </div>
                     )}
                     {/* How to Play Button - Above Field, Aligned with Field Right Edge */}
-                    <div className="flex justify-end mb-1" style={{ maxWidth: '800px', margin: '0 auto' }}>
+                    <div className="flex justify-end items-center gap-2 mb-1" style={{ maxWidth: '800px', margin: '0 auto' }}>
+                        <select
+                            aria-label="Player style"
+                            value={pitchTheme}
+                            onChange={(e) => setPitchTheme(e.target.value as PitchTheme)}
+                            className="text-xs bg-white bg-opacity-90 text-gray-700 px-1 py-1 rounded shadow-sm"
+                        >
+                            {PITCH_THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                        </select>
                         <button
                             onClick={() => setShowTips(!showTips)}
                             className="flex items-center gap-1 text-xs bg-white bg-opacity-90 hover:bg-opacity-100 text-gray-700 hover:text-gray-900 px-2 py-1 rounded shadow-sm transition-all duration-200"
@@ -598,6 +608,7 @@ export default function GamePage() {
                         selected={selectedPos}
                         onCellClick={onCellClick}
                         debug={isDebugMode}
+                        theme={pitchTheme}
                     />
 
                     {canPlan && (
