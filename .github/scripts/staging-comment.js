@@ -82,15 +82,14 @@ async function update({ github, context, core }, stage, info = {}) {
     return;
   }
 
-  // Started without a comment: keep one bot comment on the PR.
-  if (stage === 'starting') return;
+  // Started without a comment: keep one bot comment on the PR. The run
+  // claims it when it starts, so later stages only replace their own status.
   const body = `${BOT_MARK}\n${status}`;
   const mine = await findBotComment(github, owner, repo, pr);
-  if (mine) {
-    if (stage !== 'ready' && !mine.body.includes(runMark(context))) return;
+  if (!mine) {
+    if (stage !== 'stopped') await github.rest.issues.createComment({ owner, repo, issue_number: pr, body });
+  } else if (stage === 'starting' || mine.body.includes(runMark(context))) {
     await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
-  } else if (stage === 'ready' || stage === 'failed') {
-    await github.rest.issues.createComment({ owner, repo, issue_number: pr, body });
   }
 }
 
