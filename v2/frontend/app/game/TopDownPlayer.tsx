@@ -186,8 +186,6 @@ export const TopDownPlayer = memo(function TopDownPlayer({ role, kit, facing, ui
     const tagRight = (facing === 'right') === (rolePlacement === 'front');
     return (
         <svg viewBox="0 0 48 48" className={className} style={style} role="img" aria-label={ROLE_NAMES[role]}>
-            {/* team-colour halo under the player */}
-            <circle cx={24} cy={24} r={22} fill={kit.shirt} fillOpacity={0.22} stroke={kit.shirt} strokeWidth={1.6} />
             <g transform={facing === 'left' ? 'translate(48 0) scale(-1 1)' : undefined}>
                 <g transform="translate(24 24) scale(1.12) translate(-24 -24)">
                     <Body kit={kit} uid={uid} />
