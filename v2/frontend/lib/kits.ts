@@ -64,6 +64,19 @@ export const TEAM_COLORS: { name: string; hex: string }[] = [
     { name: 'Brown', hex: '#92400e' },
 ];
 
+/** Whether two palette colours are too alike to tell apart on the pitch. */
+export function colorsClash(a: number, b: number): boolean {
+    return clash(kitFromColor(TEAM_COLORS[a].hex), kitFromColor(TEAM_COLORS[b].hex));
+}
+
+/** Random home and away colours for a new team; the away one is clearly different from home. */
+export function randomTeamColors(random: () => number = Math.random): { home: number; away: number } {
+    const home = Math.floor(random() * TEAM_COLORS.length);
+    const options = TEAM_COLORS.map((_, id) => id).filter((id) => id !== home && !colorsClash(home, id));
+    const away = options[Math.floor(random() * options.length)] ?? defaultAwayColorId(home);
+    return { home, away };
+}
+
 /** A sensible away colour for a home colour: white, or black for a white home kit. */
 export function defaultAwayColorId(homeId: number): number {
     return homeId === 9 ? 10 : 9;
@@ -151,7 +164,9 @@ export function alternateKit(color: string): TeamKit {
 /** Below this distance two shirts count as a clash. */
 const CLASH_DISTANCE = 150;
 
-const clash = (a: TeamKit, b: TeamKit) => distance(parseHex(a.shirt)!, parseHex(b.shirt)!) < CLASH_DISTANCE;
+function clash(a: TeamKit, b: TeamKit): boolean {
+    return distance(parseHex(a.shirt)!, parseHex(b.shirt)!) < CLASH_DISTANCE;
+}
 
 /**
  * Kits for both sides of a game. Team 1 (home) always wears its home colour;

@@ -134,7 +134,8 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                                                 kit={kits[o.side]}
                                                 facing={facingOf(o.side)}
                                                 className="player-figure"
-                                                showRole={occ.length === 1}
+                                                showRole
+                                                rolePlacement={occ.length > 1 ? 'back' : 'front'}
                                                 style={{ left: `${left}%`, width: `${width}%` }}
                                             />
                                         ) : theme === PitchTheme.TopDown ? (
@@ -144,7 +145,8 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                                                 kit={kits[o.side]}
                                                 facing={facingOf(o.side)}
                                                 className="player-square"
-                                                showRole={occ.length === 1}
+                                                showRole
+                                                rolePlacement={occ.length > 1 ? 'back' : 'front'}
                                                 style={squareStyle(i, occ.length)}
                                             />
                                         ) : (

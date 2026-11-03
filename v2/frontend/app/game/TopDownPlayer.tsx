@@ -175,12 +175,15 @@ export interface TopDownPlayerProps {
     facing: 'left' | 'right';
     uid: string;
     showRole?: boolean;
+    /** Where the role tag sits: in front of the player (default) or behind, e.g. on the outer side in a shared cell. */
+    rolePlacement?: 'front' | 'back';
     className?: string;
     style?: CSSProperties;
 }
 
-export const TopDownPlayer = memo(function TopDownPlayer({ role, kit, facing, uid, showRole, className, style }: TopDownPlayerProps) {
+export const TopDownPlayer = memo(function TopDownPlayer({ role, kit, facing, uid, showRole, rolePlacement = 'front', className, style }: TopDownPlayerProps) {
     const Body = BODY[role];
+    const tagRight = (facing === 'right') === (rolePlacement === 'front');
     return (
         <svg viewBox="0 0 48 48" className={className} style={style} role="img" aria-label={ROLE_NAMES[role]}>
             {/* team-colour halo under the player */}
@@ -192,8 +195,8 @@ export const TopDownPlayer = memo(function TopDownPlayer({ role, kit, facing, ui
             </g>
             {showRole && (
                 <g>
-                    <rect x={facing === 'left' ? 0.5 : 33.5} y={38} width={14} height={9} rx={2.5} fill={OUTLINE} opacity={0.85} />
-                    <text x={facing === 'left' ? 7.5 : 40.5} y={45} textAnchor="middle" fontSize={7} fontWeight={800} fill="#fff" fontFamily="system-ui, sans-serif">
+                    <rect x={tagRight ? 33.5 : 0.5} y={38} width={14} height={9} rx={2.5} fill={OUTLINE} opacity={0.85} />
+                    <text x={tagRight ? 40.5 : 7.5} y={45} textAnchor="middle" fontSize={7} fontWeight={800} fill="#fff" fontFamily="system-ui, sans-serif">
                         {role}
                     </text>
                 </g>

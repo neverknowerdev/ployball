@@ -189,13 +189,16 @@ export interface PlayerFigureProps {
     uid: string;
     /** Small role letter on the base, for when figures are big enough to read it. */
     showRole?: boolean;
+    /** Where the role tag sits: in front of the player (default) or behind, e.g. on the outer side in a shared cell. */
+    rolePlacement?: 'front' | 'back';
     className?: string;
     style?: CSSProperties;
 }
 
 /** A footballer standing on a disc in the team colour. */
-export const PlayerFigure = memo(function PlayerFigure({ role, kit, facing, uid, showRole, className, style }: PlayerFigureProps) {
+export const PlayerFigure = memo(function PlayerFigure({ role, kit, facing, uid, showRole, rolePlacement = 'front', className, style }: PlayerFigureProps) {
     const Body = BODY[role];
+    const tagRight = (facing === 'right') === (rolePlacement === 'front');
     return (
         <svg viewBox="8 4 48 58" className={className} style={style} role="img" aria-label={ROLE_NAMES[role]}>
             {/* base disc in the team colour, so the side is visible even when tiny */}
@@ -206,8 +209,8 @@ export const PlayerFigure = memo(function PlayerFigure({ role, kit, facing, uid,
             </g>
             {showRole && (
                 <g>
-                    <rect x={facing === 'left' ? 8.5 : 41.5} y={51} width={14} height={9} rx={2.5} fill={OUTLINE} opacity={0.85} />
-                    <text x={facing === 'left' ? 15.5 : 48.5} y={58} textAnchor="middle" fontSize={7} fontWeight={800} fill="#fff" fontFamily="system-ui, sans-serif">
+                    <rect x={tagRight ? 41.5 : 8.5} y={51} width={14} height={9} rx={2.5} fill={OUTLINE} opacity={0.85} />
+                    <text x={tagRight ? 48.5 : 15.5} y={58} textAnchor="middle" fontSize={7} fontWeight={800} fill="#fff" fontFamily="system-ui, sans-serif">
                         {role}
                     </text>
                 </g>

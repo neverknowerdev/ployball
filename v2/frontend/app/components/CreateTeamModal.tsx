@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import countriesData from "../../public/countryList.json";
 import { TeamColorsField } from "./TeamColorPicker";
-import { defaultAwayColorId } from "@/lib/kits";
+import { defaultAwayColorId, randomTeamColors } from "@/lib/kits";
 
 interface Country {
     index: number;
@@ -25,8 +25,16 @@ const countries: Country[] = countriesData;
 export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, defaultTeamName }: CreateTeamModalProps) {
     const [teamName, setTeamName] = useState(defaultTeamName || "");
     const [selectedCountry, setSelectedCountry] = useState("");
+    // Random home and away colours as defaults; the player can change them.
     const [colorId, setColorId] = useState(0);
     const [awayColorId, setAwayColorId] = useState(defaultAwayColorId(0));
+    useEffect(() => {
+        if (isOpen) {
+            const { home, away } = randomTeamColors();
+            setColorId(home);
+            setAwayColorId(away);
+        }
+    }, [isOpen]);
     const [errors, setErrors] = useState<{ teamName?: string; country?: string }>({});
 
     // Reset form when modal opens/closes
@@ -34,8 +42,6 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
         if (!isOpen) {
             setTeamName(defaultTeamName || "");
             setSelectedCountry("");
-            setColorId(0);
-            setAwayColorId(defaultAwayColorId(0));
             setErrors({});
         }
     }, [defaultTeamName]);
