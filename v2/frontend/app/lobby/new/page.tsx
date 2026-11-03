@@ -1,23 +1,23 @@
 'use client';
 
-// Create lobby: public or private, an ELO filter, and (private) an invited team.
+// Create lobby: public or private, an Rating filter, and (private) an invited team.
 
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { api, errorText, formatElo, ok, type LobbyOpts, type TeamView } from '@/lib/backend';
+import { api, errorText, formatRating, formatRatingValue, ok, type LobbyOpts, type TeamView } from '@/lib/backend';
 import { lobbyPath } from '@/lib/routes';
 import { useSession } from '../../session';
 import { AuthModal } from '../../components/AuthModal';
 import { Button, Card, Crest, Label, Screen } from '../../components/lobby/ui';
 
 type EloFilter = 'any' | 'near' | 'custom';
-/** "Near me" when settings haven't loaded: ±20.00 ELO (stored ×100). */
-const DEFAULT_NEAR = 2000n;
+/** "Near me" when settings haven't loaded: ±150 on the Glicko-2 1500 scale. */
+const DEFAULT_NEAR = 150n;
 
 export default function CreateLobbyPage() {
     const { team, session, isConnected, settings, ensureSignedIn } = useSession();
     // The range is a canister setting, so a rating rescale needs no deploy.
-    const NEAR = settings?.lobby_near_elo ?? DEFAULT_NEAR;
+    const NEAR = settings?.lobby_near_rating ?? DEFAULT_NEAR;
     const [isPublic, setIsPublic] = useState(true);
     const [elo, setElo] = useState<EloFilter>('any');
     const [min, setMin] = useState('');
@@ -28,9 +28,9 @@ export default function CreateLobbyPage() {
     const [authOpen, setAuthOpen] = useState(false);
     const signedIn = Boolean(session) || isConnected;
 
-    const parseElo = (v: string): bigint | undefined => {
+    const parseRating = (v: string): bigint | undefined => {
         const n = Number(v.replace(',', '.'));
-        return v.trim() === '' || !Number.isFinite(n) || n < 0 ? undefined : BigInt(Math.round(n * 100));
+        return v.trim() === '' || !Number.isFinite(n) || n < 0 ? undefined : BigInt(Math.round(n));
     };
 
     const create = async () => {
@@ -39,12 +39,12 @@ export default function CreateLobbyPage() {
         const opts: LobbyOpts = { public: isPublic };
         if (!isPublic && invited) opts.invited_team = invited.id;
         else if (elo === 'near' && team) {
-            opts.min_elo = team.elo > NEAR ? team.elo - NEAR : 0n;
-            opts.max_elo = team.elo + NEAR;
+            opts.min_rating = team.rating > NEAR ? team.rating - NEAR : 0n;
+            opts.max_rating = team.rating + NEAR;
         } else if (elo === 'custom') {
-            opts.min_elo = parseElo(min);
-            opts.max_elo = parseElo(max);
-            if (opts.min_elo === undefined && opts.max_elo === undefined) return setError('Enter a minimum, a maximum or both.');
+            opts.min_rating = parseRating(min);
+            opts.max_rating = parseRating(max);
+            if (opts.min_rating === undefined && opts.max_rating === undefined) return setError('Enter a minimum, a maximum or both.');
         }
         setBusy(true);
         try {
@@ -79,21 +79,21 @@ export default function CreateLobbyPage() {
 
             {(isPublic || !invited) && (
                 <Card className="mb-4">
-                    <Label>Opponent ELO</Label>
-                    <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="ELO filter">
+                    <Label>Opponent rating</Label>
+                    <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Rating filter">
                         <Choice selected={elo === 'any'} onClick={() => setElo('any')} title="Any" />
-                        <Choice selected={elo === 'near'} onClick={() => setElo('near')} title="Near me" text={team ? `±${formatElo(NEAR).replace('.00', '')}` : undefined} />
+                        <Choice selected={elo === 'near'} onClick={() => setElo('near')} title="Near me" text={team ? `±${formatRatingValue(NEAR)}` : undefined} />
                         <Choice selected={elo === 'custom'} onClick={() => setElo('custom')} title="Custom" />
                     </div>
                     {elo === 'near' && team && (
                         <p className="mt-2 text-xs text-[#A9BCB1]">
-                            ELO {formatElo(team.elo > NEAR ? team.elo - NEAR : 0n)}–{formatElo(team.elo + NEAR)}
+                            Rating {formatRatingValue(team.rating > NEAR ? team.rating - NEAR : 0n)}–{formatRatingValue(team.rating + NEAR)}
                         </p>
                     )}
                     {elo === 'custom' && (
                         <div className="mt-3 grid grid-cols-2 gap-2">
-                            <EloInput label="Min ELO" value={min} onChange={setMin} placeholder={team ? formatElo(team.elo > NEAR ? team.elo - NEAR : 0n) : '90.00'} />
-                            <EloInput label="Max ELO" value={max} onChange={setMax} placeholder={team ? formatElo(team.elo + NEAR) : '120.00'} />
+                            <EloInput label="Min rating" value={min} onChange={setMin} placeholder={team ? formatRatingValue(team.rating > NEAR ? team.rating - NEAR : 0n) : '1400'} />
+                            <EloInput label="Max rating" value={max} onChange={setMax} placeholder={team ? formatRatingValue(team.rating + NEAR) : '1600'} />
                         </div>
                     )}
                 </Card>
@@ -129,7 +129,7 @@ function EloInput({ label, value, onChange, placeholder }: { label: string; valu
         <label className="block">
             <span className="mb-1 block text-xs text-[#A9BCB1]">{label}</span>
             <input
-                inputMode="decimal"
+                inputMode="numeric"
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder={placeholder}
@@ -177,7 +177,7 @@ function TeamSearch({ value, onChange, excludeId }: { value: TeamView | null; on
                 <Crest name={value.name} size={32} />
                 <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold text-white">{value.name}</div>
-                    <div className="text-xs text-[#A9BCB1]">ELO {formatElo(value.elo)}</div>
+                    <div className="text-xs text-[#A9BCB1]">Rating {formatRating(value)}</div>
                 </div>
                 <button type="button" onClick={() => onChange(null)} className="min-h-[44px] px-2 text-sm text-[#A9BCB1] hover:text-white">
                     Change
@@ -227,7 +227,7 @@ function TeamSearch({ value, onChange, excludeId }: { value: TeamView | null; on
                             >
                                 <Crest name={t.name} size={28} />
                                 <span className="flex-1 truncate text-white">{t.name}</span>
-                                <span className="text-xs text-[#A9BCB1]">ELO {formatElo(t.elo)}</span>
+                                <span className="text-xs text-[#A9BCB1]">Rating {formatRating(t)}</span>
                             </button>
                         </li>
                     ))}

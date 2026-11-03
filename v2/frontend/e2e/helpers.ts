@@ -41,7 +41,7 @@ export async function signUpWithTeam(page: Page, team: string, country = 'Brazil
     await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
 }
 
-/** Creates a public lobby with no ELO filter from the Play hub; returns its code. */
+/** Creates a public lobby with no rating filter from the Play hub; returns its code. */
 export async function createPublicLobby(page: Page): Promise<string> {
     await page.goto('/play/');
     await page.getByRole('link', { name: /Create lobby/ }).click();

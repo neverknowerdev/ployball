@@ -52,7 +52,7 @@ test('public lobby: browse, join, ask to start, confirm, watch live', async ({ b
     await visitor.getByTestId('watch-live').click();
     await expect(visitor).toHaveURL(new RegExp(`/game/\\?id=${gameId}`));
 
-    // Live games: the match is there with ELO, turns and a red LIVE badge.
+    // Live games: the match is there with rating, turns and a red LIVE badge.
     await visitor.clock.install();
     await visitor.goto('/live/');
     const card = visitor.getByTestId('live-card').filter({ hasText: hostTeam });
@@ -81,7 +81,7 @@ test('link visitor signs up, creates a team inline, joins; start request can be 
     const guest = await newPlayer(browser);
     await guest.goto(`/lobby/?code=${code}`);
     await expect(guest.getByTestId('lobby-invite')).toContainText(hostTeam);
-    await expect(guest.getByTestId('lobby-invite')).toContainText('Any ELO');
+    await expect(guest.getByTestId('lobby-invite')).toContainText('Any rating');
     await expect(guest.locator('#email')).toHaveCount(0);
     await guest.getByRole('button', { name: /How to play/ }).click();
     await expect(guest.getByTestId('how-to-play')).toContainText('15×11');
@@ -134,13 +134,13 @@ test('private lobby with an invited team found by search', async ({ browser }) =
     await signUpWithTeam(stranger, uniqueName('Sand Cats'));
 
     await host.goto('/lobby/new/');
-    // ELO bounds only appear for Custom.
-    await expect(host.getByLabel('Min ELO')).toHaveCount(0);
+    // Rating bounds only appear for Custom.
+    await expect(host.getByLabel('Min rating')).toHaveCount(0);
     await host.getByRole('radio', { name: /Near me/ }).click();
-    await expect(host.getByLabel('Min ELO')).toHaveCount(0);
+    await expect(host.getByLabel('Min rating')).toHaveCount(0);
     await host.getByRole('radio', { name: /Custom/ }).click();
-    await expect(host.getByLabel('Min ELO')).toBeVisible();
-    await expect(host.getByLabel('Max ELO')).toBeVisible();
+    await expect(host.getByLabel('Min rating')).toBeVisible();
+    await expect(host.getByLabel('Max rating')).toBeVisible();
 
     // Private: type-ahead search by team name, pick with the keyboard.
     await host.getByRole('radio', { name: /Private/ }).click();
@@ -150,7 +150,7 @@ test('private lobby with an invited team found by search', async ({ browser }) =
     await expect(host.getByRole('option', { name: new RegExp(friendTeam) })).toBeVisible();
     await search.press('Enter');
     await expect(host.getByTestId('invited-team')).toContainText(friendTeam);
-    await expect(host.getByLabel('Min ELO')).toHaveCount(0);
+    await expect(host.getByLabel('Min rating')).toHaveCount(0);
     await host.getByTestId('create-lobby').click();
     await expect(host.getByTestId('lobby-visibility')).toContainText(`Invite for ${friendTeam}`);
     const code = new URL(host.url()).searchParams.get('code')!;
@@ -178,7 +178,7 @@ test('quick match joins the newest fitting lobby and asks to start', async ({ br
     const tb = uniqueName('Quick Hares');
     await signUpWithTeam(a, ta);
     await signUpWithTeam(b, tb);
-    // Equal ELO everywhere, so the newest open lobby wins: A's.
+    // Equal rating everywhere, so the newest open lobby wins: A's.
     await createPublicLobby(a);
     await b.goto('/play/');
     await b.getByTestId('quick-match').click();

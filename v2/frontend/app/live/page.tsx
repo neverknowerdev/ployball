@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { api, errorText, formatElo, nsToMs, Side, type LiveGame } from '@/lib/backend';
+import { api, errorText, formatRating, nsToMs, Side, type LiveGame } from '@/lib/backend';
 import { gameUrl } from '@/lib/routes';
 import { Card, LinkButton, Button, Screen, Sheet, TeamLine, durationLabel, useNow } from '../components/lobby/ui';
 
@@ -163,7 +163,7 @@ function LiveCard({ game, now, onOpen }: { game: LiveGame; now: number; onOpen: 
                 <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                     <div className="min-w-0">
                         <div className="truncate font-semibold text-white">{game.team1.name}</div>
-                        <div className="text-xs text-[#A9BCB1]">ELO {formatElo(game.team1.elo)}</div>
+                        <div className="text-xs text-[#A9BCB1]">Rating {formatRating(game.team1)}</div>
                         <Scorers game={game} side={Side.Team1} />
                     </div>
                     <div className="text-2xl font-bold tabular-nums text-white" data-testid="live-score">
@@ -171,7 +171,7 @@ function LiveCard({ game, now, onOpen }: { game: LiveGame; now: number; onOpen: 
                     </div>
                     <div className="min-w-0 text-right">
                         <div className="truncate font-semibold text-white">{game.team2.name}</div>
-                        <div className="text-xs text-[#A9BCB1]">ELO {formatElo(game.team2.elo)}</div>
+                        <div className="text-xs text-[#A9BCB1]">Rating {formatRating(game.team2)}</div>
                         <Scorers game={game} side={Side.Team2} />
                     </div>
                 </div>

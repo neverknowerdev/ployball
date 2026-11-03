@@ -69,7 +69,7 @@ export default function PlayPage() {
                     <span className="text-sm opacity-80">Join the best open lobby, or open one for others</span>
                 </button>
                 <HubLink href="/lobbies/" title="Browse lobbies" text="Pick an opponent from open lobbies" />
-                <HubLink href="/lobby/new/" title="Create lobby" text="Public or private, with an ELO range or an invite" disabled={signedIn && !canPlay} />
+                <HubLink href="/lobby/new/" title="Create lobby" text="Public or private, with an Rating range or an invite" disabled={signedIn && !canPlay} />
                 <HubLink href="/live/" title="Watch live games" text="Matches being played right now" />
             </div>
             <div className="mt-6">

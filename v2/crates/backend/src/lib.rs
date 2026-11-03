@@ -1,7 +1,7 @@
 //! PloyBall v2 backend canister.
 //!
 //! One canister owns users, wallet and email sign-in, teams, the lobby, games, the
-//! engine, randomness, timeout claims, ELO, the event log and (stubbed) the
+//! engine, randomness, timeout claims, ratings (Glicko-2), the event log and (stubbed) the
 //! home-chain ledger outbox. This file only wires the public API to the
 //! modules; each module keeps its logic free of IC calls so it can be tested
 //! natively.
@@ -59,9 +59,12 @@ fn init(args: Option<InitArgs>) {
 
 #[post_upgrade]
 fn post_upgrade(args: Option<InitArgs>) {
-    // Stable structures need no migration; the old turn format (MemoryId 10)
-    // is dropped, its history is not converted.
+    // Must run before anything loads the store: "elo" fields became "rating".
+    state::migrate_renamed_fields();
+    // The old turn format (MemoryId 10) is dropped, its history is not converted.
     state::with_mut(games::clear_legacy_turns);
+    // Ratings moved from Elo (×100 scale) to Glicko-2 (1500 scale).
+    state::with_mut(teams::reset_unrated_ratings);
     // Timers must be re-armed.
     apply_init(args);
 }
@@ -137,8 +140,8 @@ fn apply_settings(s: &mut state::Store, u: SettingsUpdate) -> Res<Settings> {
     if let Some(x) = u.live_stale_secs {
         v.live_stale_secs = Some(x);
     }
-    if let Some(x) = u.lobby_near_elo {
-        v.lobby_near_elo = Some(x);
+    if let Some(x) = u.lobby_near_rating {
+        v.lobby_near_rating = Some(x);
     }
     if v.min_session_ttl_secs > v.default_session_ttl_secs || v.default_session_ttl_secs > v.max_session_ttl_secs {
         return Err("session lengths must satisfy min <= default <= max".into());
@@ -147,7 +150,7 @@ fn apply_settings(s: &mut state::Store, u: SettingsUpdate) -> Res<Settings> {
         return Err("setting out of range".into());
     }
     if !(60..=DAY_SECS).contains(&v.lobby_listed_secs()) || !(10..=600).contains(&v.start_request_secs()) || !(120..=DAY_SECS).contains(&v.live_stale_secs())
-        || !(1..=1_000_000).contains(&v.lobby_near_elo())
+        || !(1..=1000).contains(&v.lobby_near_rating())
     {
         return Err("lobby or live-game setting out of range".into());
     }

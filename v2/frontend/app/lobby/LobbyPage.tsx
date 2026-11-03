@@ -11,7 +11,7 @@ import { api, errorText, LobbyStatus, nsToMs, ok, type HeadToHead, type LobbyVie
 import { gameUrl, lobbyUrl } from '@/lib/routes';
 import { useSession } from '../session';
 import { AuthModal } from '../components/AuthModal';
-import { Button, Card, FormDots, HowToPlay, Label, LinkButton, Screen, TeamLine, createdAgo, eloFits, eloRangeLabel, useNow, useSecondsLeft } from '../components/lobby/ui';
+import { Button, Card, FormDots, HowToPlay, Label, LinkButton, Screen, TeamLine, createdAgo, ratingFits, ratingRangeLabel, useNow, useSecondsLeft } from '../components/lobby/ui';
 import countriesData from '../../public/countryList.json';
 
 const POLL_MS = 2000;
@@ -169,7 +169,7 @@ export default function LobbyPage() {
         // A visitor: sign in, create a team, then join.
         const taken = Boolean(lobby.guest);
         const notInvited = lobby.invited !== undefined && team !== null && lobby.invited.id !== team.id;
-        const outside = team !== null && !eloFits(lobby, team.elo);
+        const outside = team !== null && !ratingFits(lobby, team.rating);
         body = (
             <>
                 <Invite lobby={lobby} now={now} maxTurns={settings?.max_turns} />
@@ -192,7 +192,7 @@ export default function LobbyPage() {
                     ) : notInvited ? (
                         <Card className="text-center text-sm text-[#D5E2DA]">This lobby is an invite for {lobby.invited?.name}.</Card>
                     ) : outside ? (
-                        <Card className="text-center text-sm text-[#D5E2DA]">Your team&apos;s ELO is outside this lobby&apos;s range ({eloRangeLabel(lobby)}).</Card>
+                        <Card className="text-center text-sm text-[#D5E2DA]">Your team&apos;s Rating is outside this lobby&apos;s range ({ratingRangeLabel(lobby)}).</Card>
                     ) : (
                         <Button className="w-full" onClick={join} disabled={busy} data-testid="join-lobby">
                             {busy ? 'Joining…' : `Join as ${team.name}`}
@@ -235,8 +235,8 @@ function Details({ lobby, maxTurns }: { lobby: LobbyView; maxTurns?: number }) {
     return (
         <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
             <div className="rounded-xl bg-[#0E1A14] px-3 py-2">
-                <dt className="text-[11px] uppercase tracking-wider text-[#A9BCB1]">Opponent ELO</dt>
-                <dd className="text-white">{lobby.invited ? `Invite: ${lobby.invited.name}` : eloRangeLabel(lobby)}</dd>
+                <dt className="text-[11px] uppercase tracking-wider text-[#A9BCB1]">Opponent rating</dt>
+                <dd className="text-white">{lobby.invited ? `Invite: ${lobby.invited.name}` : ratingRangeLabel(lobby)}</dd>
             </div>
             <div className="rounded-xl bg-[#0E1A14] px-3 py-2">
                 <dt className="text-[11px] uppercase tracking-wider text-[#A9BCB1]">Match length</dt>

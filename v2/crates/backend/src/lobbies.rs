@@ -1,4 +1,4 @@
-//! Lobbies: a host team opens a lobby (public or private, optional ELO range,
+//! Lobbies: a host team opens a lobby (public or private, optional rating range,
 //! optionally for one invited team) and shares its link. A guest takes the
 //! free seat; then either player asks to start and the other confirms within
 //! `start_request_secs`. An unanswered request just lapses: both stay seated
@@ -51,8 +51,8 @@ fn is_listed(l: &GameLobby, now: Timestamp) -> bool {
     l.public && l.guest_team.is_none() && l.invited_team.is_none() && l.listed_until > now && effective(l, now) == LobbyStatus::Open
 }
 
-fn elo_fits(l: &GameLobby, elo: u64) -> bool {
-    l.min_elo.is_none_or(|m| elo >= m) && l.max_elo.is_none_or(|m| elo <= m)
+fn rating_fits(l: &GameLobby, rating: u64) -> bool {
+    l.min_rating.is_none_or(|m| rating >= m) && l.max_rating.is_none_or(|m| rating <= m)
 }
 
 pub fn view(s: &Store, l: &GameLobby, now: Timestamp) -> Option<LobbyView> {
@@ -62,8 +62,8 @@ pub fn view(s: &Store, l: &GameLobby, now: Timestamp) -> Option<LobbyView> {
         guest: l.guest_team.and_then(|t| team_view(s, t)),
         invited: l.invited_team.and_then(|t| team_view(s, t)),
         public: l.public,
-        min_elo: l.min_elo,
-        max_elo: l.max_elo,
+        min_rating: l.min_rating,
+        max_rating: l.max_rating,
         created_at: l.created_at,
         listed_until: l.listed_until,
         expires_at: l.expires_at,
@@ -153,9 +153,9 @@ fn leave_seat(s: &mut Store, team: TeamId, now: Timestamp) {
 }
 
 fn validate_opts(s: &Store, mine: &Team, opts: &LobbyOpts) -> Res<()> {
-    if let (Some(min), Some(max)) = (opts.min_elo, opts.max_elo) {
+    if let (Some(min), Some(max)) = (opts.min_rating, opts.max_rating) {
         if min > max {
-            return Err("the minimum ELO is above the maximum".into());
+            return Err("the minimum rating is above the maximum".into());
         }
     }
     if let Some(t) = opts.invited_team {
@@ -193,8 +193,8 @@ pub fn create(s: &mut Store, caller: Principal, now: Timestamp, opts: LobbyOpts,
         code: code.clone(),
         host_team: mine.id,
         public: opts.public && opts.invited_team.is_none(),
-        min_elo: opts.min_elo.filter(|e| *e > 0),
-        max_elo: opts.max_elo,
+        min_rating: opts.min_rating.filter(|e| *e > 0),
+        max_rating: opts.max_rating,
         invited_team: opts.invited_team,
         guest_team: None,
         start_request: None,
@@ -256,8 +256,8 @@ pub fn join(s: &mut Store, caller: Principal, now: Timestamp, code: &str) -> Res
     if l.invited_team.is_some_and(|t| t != mine.id) {
         return Err("this lobby is for an invited team only".into());
     }
-    if !elo_fits(&l, mine.elo) {
-        return Err("your ELO is outside this lobby's range".into());
+    if !rating_fits(&l, mine.rating) {
+        return Err("your rating is outside this lobby's range".into());
     }
     if mine.active_game.is_some() {
         return Err("finish your current game first".into());
@@ -369,15 +369,15 @@ pub fn relist(s: &mut Store, caller: Principal, now: Timestamp, code: &str) -> R
     Ok(view(s, &l, now).expect("lobby teams exist"))
 }
 
-/// The best listed lobby for `team`: closest ELO, then newest.
+/// The best listed lobby for `team`: closest rating, then newest.
 fn best_match(s: &Store, team: &Team, now: Timestamp) -> Option<GameLobby> {
     s.lobbies
         .values()
         .map(|l| l.0)
-        .filter(|l| is_listed(l, now) && l.host_team != team.id && elo_fits(l, team.elo))
+        .filter(|l| is_listed(l, now) && l.host_team != team.id && rating_fits(l, team.rating))
         .filter_map(|l| {
             let host = s.team(l.host_team)?;
-            host.active_game.is_none().then(|| (host.elo.abs_diff(team.elo), std::cmp::Reverse(l.created_at), l))
+            host.active_game.is_none().then(|| (host.rating.abs_diff(team.rating), std::cmp::Reverse(l.created_at), l))
         })
         .min_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)))
         .map(|(_, _, l)| l)

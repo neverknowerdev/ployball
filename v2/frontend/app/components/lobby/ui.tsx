@@ -6,7 +6,7 @@
 import React, { useEffect, useState, type ReactNode } from 'react';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { formatElo, nsToMs, Outcome, type LobbyView, type TeamView } from '@/lib/backend';
+import { formatRating, formatRatingValue, nsToMs, Outcome, type LobbyView, type TeamView } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
 
 /** Whole minutes since `ns` (IC time), never negative. */
@@ -54,15 +54,15 @@ export function useSecondsLeft(ns: bigint | undefined): number {
     return ns === undefined ? 0 : Math.max(0, Math.ceil((nsToMs(ns) - now) / 1000));
 }
 
-export function eloRangeLabel(l: Pick<LobbyView, 'min_elo' | 'max_elo'>): string {
-    if (l.min_elo !== undefined && l.max_elo !== undefined) return `ELO ${formatElo(l.min_elo)}–${formatElo(l.max_elo)}`;
-    if (l.min_elo !== undefined) return `ELO ${formatElo(l.min_elo)}+`;
-    if (l.max_elo !== undefined) return `ELO up to ${formatElo(l.max_elo)}`;
-    return 'Any ELO';
+export function ratingRangeLabel(l: Pick<LobbyView, 'min_rating' | 'max_rating'>): string {
+    if (l.min_rating !== undefined && l.max_rating !== undefined) return `Rating ${formatRatingValue(l.min_rating)}–${formatRatingValue(l.max_rating)}`;
+    if (l.min_rating !== undefined) return `Rating ${formatRatingValue(l.min_rating)}+`;
+    if (l.max_rating !== undefined) return `Rating up to ${formatRatingValue(l.max_rating)}`;
+    return 'Any rating';
 }
 
-export function eloFits(l: Pick<LobbyView, 'min_elo' | 'max_elo'>, elo: bigint): boolean {
-    return (l.min_elo === undefined || elo >= l.min_elo) && (l.max_elo === undefined || elo <= l.max_elo);
+export function ratingFits(l: Pick<LobbyView, 'min_rating' | 'max_rating'>, rating: bigint): boolean {
+    return (l.min_rating === undefined || rating >= l.min_rating) && (l.max_rating === undefined || rating <= l.max_rating);
 }
 
 const OUTCOME = {
@@ -97,7 +97,7 @@ export function Crest({ name, size = 40 }: { name: string; size?: number }) {
     );
 }
 
-/** Crest, name, ELO inline and country; optional form dots underneath. */
+/** Crest, name, rating inline and country; optional form dots underneath. */
 export function TeamLine({ team, form = true, right, testId }: { team: TeamView; form?: boolean; right?: ReactNode; testId?: string }) {
     return (
         <div className="flex items-center gap-3" data-testid={testId}>
@@ -105,7 +105,7 @@ export function TeamLine({ team, form = true, right, testId }: { team: TeamView;
             <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
                     <span className="truncate font-semibold text-white">{team.name}</span>
-                    <span className="shrink-0 text-xs text-[#A9BCB1]">ELO {formatElo(team.elo)}</span>
+                    <span className="shrink-0 text-xs text-[#A9BCB1]">Rating {formatRating(team)}</span>
                 </div>
                 <div className="mt-0.5 flex items-center gap-2 text-xs text-[#A9BCB1]">
                     <span title={countryName(team.country)}>{countryFlag(team.country)}</span>
@@ -242,7 +242,7 @@ export function HowToPlay({ compact = false }: { compact?: boolean }) {
                 <ul className="mb-4 space-y-2 text-sm text-[#D5E2DA]">
                     <li>Two teams of 6 players on a 15×11 grid. Both coaches plan their moves for the turn at the same time.</li>
                     <li>When both have committed, the turn plays out: runs, passes, tackles and shots.</li>
-                    <li>Commit within a minute each turn. A match is a fixed number of turns; most goals wins and moves your ELO.</li>
+                    <li>Commit within a minute each turn. A match is a fixed number of turns; most goals wins and moves your rating.</li>
                 </ul>
                 <LinkButton href="/rules-of-game/" kind="secondary" className="w-full">
                     Full rules

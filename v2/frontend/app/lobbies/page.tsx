@@ -7,7 +7,7 @@ import { toast } from 'react-toastify';
 import { api, errorText, ok, type LobbyList, type LobbyView } from '@/lib/backend';
 import { lobbyPath } from '@/lib/routes';
 import { useSession } from '../session';
-import { Button, Card, LinkButton, Screen, TeamLine, createdAgo, eloFits, eloRangeLabel, useNow } from '../components/lobby/ui';
+import { Button, Card, LinkButton, Screen, TeamLine, createdAgo, ratingFits, ratingRangeLabel, useNow } from '../components/lobby/ui';
 
 type Filter = 'fits' | 'all' | 'invites';
 const POLL_MS = 10_000;
@@ -63,10 +63,10 @@ export default function LobbiesPage() {
         : filter === 'invites'
           ? list.invites
           : filter === 'fits' && team
-            ? list.lobbies.filter((l) => eloFits(l, team.elo))
+            ? list.lobbies.filter((l) => ratingFits(l, team.rating))
             : list.lobbies;
     const chips: [Filter, string][] = [
-        ['fits', 'Fits my ELO'],
+        ['fits', 'Fits my rating'],
         ['all', 'All'],
         ['invites', `Invites${list?.invites.length ? ` (${list.invites.length})` : ''}`],
     ];
@@ -92,7 +92,7 @@ export default function LobbiesPage() {
             {list && shown.length === 0 && (
                 <Card className="text-center">
                     <p className="mb-3 text-sm text-[#D5E2DA]">
-                        {filter === 'invites' ? 'No invites for your team right now.' : filter === 'fits' && list.lobbies.length ? 'No open lobby fits your ELO right now.' : 'No open lobbies right now.'}
+                        {filter === 'invites' ? 'No invites for your team right now.' : filter === 'fits' && list.lobbies.length ? 'No open lobby fits your Rating right now.' : 'No open lobbies right now.'}
                     </p>
                     <LinkButton href="/lobby/new/" className="w-full">
                         Create a lobby
@@ -101,7 +101,7 @@ export default function LobbiesPage() {
             )}
             <div className="space-y-3" data-testid="lobby-list">
                 {shown.map((l) => {
-                    const fits = !team || eloFits(l, team.elo);
+                    const fits = !team || ratingFits(l, team.rating);
                     return (
                         <Card key={l.code} testId="lobby-item">
                             <TeamLine team={l.host} />
@@ -109,8 +109,8 @@ export default function LobbiesPage() {
                                 <div className="text-xs text-[#A9BCB1]">
                                     <div>{createdAgo(l.created_at, now)}</div>
                                     <div>
-                                        {l.invited ? 'Invite for your team' : eloRangeLabel(l)}
-                                        {!fits && ' · outside your ELO'}
+                                        {l.invited ? 'Invite for your team' : ratingRangeLabel(l)}
+                                        {!fits && ' · outside your rating'}
                                     </div>
                                 </div>
                                 <Button onClick={() => join(l)} disabled={joining !== null || !fits} className="shrink-0 px-6">

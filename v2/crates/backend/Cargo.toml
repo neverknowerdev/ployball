@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ployball_engine = { path = "../engine", features = ["candid"] }
-candid = "0.10"
+candid = { version = "0.10", features = ["value"] }
 ic-cdk = "0.20"
 ic-cdk-timers = "1"
 ic-stable-structures = "0.7"

@@ -371,7 +371,8 @@ fn full_game_by_invite_ends_after_max_turns() {
     assert_eq!(game.status, GameStatus::Finished);
     assert_eq!((game.score1, game.score2), (0, 0));
     assert_eq!(game.winner, None);
-    assert_eq!(game.team1.elo_after, Some(10_000));
+    // A draw between two new teams leaves both at 1500, now less unsure.
+    assert_eq!((game.team1.rating_after, game.team2.rating_after), (Some(1500), Some(1500)));
     let views = state::with(|s| games::turns(s, game_id, 1, 50));
     assert_eq!(views.len(), 45);
     assert_eq!(views[44].turn, 45);
@@ -384,6 +385,8 @@ fn full_game_by_invite_ends_after_max_turns() {
 
     let team_a = state::with(|s| s.team(ta)).unwrap();
     assert_eq!((team_a.games, team_a.draws, team_a.active_game), (1, 1, None));
+    assert!(team_a.glicko.unwrap().deviation < 350.0);
+    assert_eq!(team_a.rated_at, Some(now));
 
     // Cross-chain game: queued for both home chains.
     let ov = state::with(ledger::overview);
@@ -426,7 +429,9 @@ fn queue_pairs_teams_and_timeout_win_is_claimed() {
     let v = state::with_mut(|s| games::claim_timeout_win(s, a.session, late, game_id)).unwrap();
     assert_eq!((v.status, v.score1, v.score2, v.winner), (GameStatus::FinishedByTimeout, 3, 0, Some(Side::Team1)));
     let (t1, t2) = state::with(|s| (s.team(ta).unwrap(), s.team(tb).unwrap()));
-    assert_eq!((t1.elo, t2.elo), (10_000, 10_000));
+    // A timeout win is rated like any win.
+    assert!(t1.rating > 1500 && t2.rating < 1500, "{} {}", t1.rating, t2.rating);
+    assert_eq!(v.team1.rating_after, Some(t1.rating));
     assert_eq!((t1.wins, t2.losses), (1, 1));
     assert!(t1.active_game.is_none() && t2.active_game.is_none());
     assert!(state::with_mut(|s| games::claim_timeout_win(s, a.session, late, game_id)).is_err());
@@ -473,6 +478,219 @@ fn surrender_and_requests_expire() {
     let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
     let v = state::with_mut(|s| games::surrender(s, b.session, T0, game_id)).unwrap();
     assert_eq!((v.status, v.winner, v.score1, v.score2), (GameStatus::Surrendered, Some(Side::Team1), 3, 0));
+    // Conceding before any turn is played is not rated.
+    let game = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!((game.team1.rating_after, game.team2.rating_after), (None, None));
+    let (t1, t2) = state::with(|s| (s.team(game.team1.team_id).unwrap(), s.team(tb).unwrap()));
+    assert_eq!((t1.rating, t2.rating, t1.glicko, t2.glicko), (1500, 1500, None, None));
+    assert_eq!((t1.wins, t2.losses), (1, 1));
+}
+
+/// Team A invites team B, both play turn 1, then B concedes. Returns the game.
+fn play_a_turn_then_b_surrenders(a: &Wallet, b: &Wallet, tb: TeamId, now: u64) -> Game {
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, now, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, now, req.id)).unwrap();
+    state::with_mut(|s| commit(s, a.session, now + SECOND, game_id, 1, keeper_stays(Side::Team1))).unwrap();
+    assert!(state::with_mut(|s| commit(s, b.session, now + SECOND, game_id, 1, keeper_stays(Side::Team2))).unwrap().resolved);
+    state::with_mut(|s| games::surrender(s, b.session, now + 2 * SECOND, game_id)).unwrap();
+    state::with(|s| s.game(game_id)).unwrap()
+}
+
+#[test]
+fn surrender_after_a_turn_is_a_rated_loss() {
+    let (a, b, ta, tb) = setup_two_teams();
+    let game = play_a_turn_then_b_surrenders(&a, &b, tb, T0);
+    assert_eq!((game.status, game.winner), (GameStatus::Surrendered, Some(Side::Team1)));
+    let (t1, t2) = state::with(|s| (s.team(ta).unwrap(), s.team(tb).unwrap()));
+    assert!(t1.rating > 1500 && t2.rating < 1500, "{} {}", t1.rating, t2.rating);
+    assert_eq!((game.team1.rating_before, game.team1.rating_after), (1500, Some(t1.rating)));
+    assert_eq!((game.team2.rating_before, game.team2.rating_after), (1500, Some(t2.rating)));
+    // New games are marked as Glicko-2 so the UI doesn't read them as Elo ×100.
+    assert_eq!((game.team1.glicko2, game.team2.glicko2), (Some(true), Some(true)));
+    // Two new teams: symmetric change, both less unsure, both still provisional.
+    assert_eq!(t1.rating - 1500, 1500 - t2.rating);
+    let v = state::with(|s| teams::team_view(s, ta)).unwrap();
+    assert!(v.rating_deviation < 350 && v.provisional);
+}
+
+#[test]
+fn only_three_games_per_pair_per_day_are_rated() {
+    let (a, b, ta, tb) = setup_two_teams();
+    let hour = 60 * 60 * SECOND;
+    let mut elos = Vec::new();
+    for i in 0..4 {
+        let game = play_a_turn_then_b_surrenders(&a, &b, tb, T0 + i * hour);
+        elos.push((game.team1.rating_after, state::with(|s| s.team(ta).unwrap().rating)));
+    }
+    assert!(elos[..3].iter().all(|(after, _)| after.is_some()), "{elos:?}");
+    assert!(elos[0].1 < elos[1].1 && elos[1].1 < elos[2].1, "{elos:?}");
+    // The fourth game in 24 hours counts in stats but not in ratings.
+    assert_eq!(elos[3], (None, elos[2].1));
+    let t1 = state::with(|s| s.team(ta)).unwrap();
+    assert_eq!((t1.games, t1.wins), (4, 4));
+    // Padding the window with unrated games (surrender before turn 1)
+    // doesn't push the rated ones out of the count.
+    for i in 0..60 {
+        let now = T0 + 5 * hour + i * SECOND;
+        let req = state::with_mut(|s| lobby::create_request(s, a.session, now, tb)).unwrap();
+        let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, now, req.id)).unwrap();
+        state::with_mut(|s| games::surrender(s, b.session, now, game_id)).unwrap();
+    }
+    let game = play_a_turn_then_b_surrenders(&a, &b, tb, T0 + 6 * hour);
+    assert_eq!(game.team1.rating_after, None);
+    // A day after the first game, a slot frees up again.
+    let game = play_a_turn_then_b_surrenders(&a, &b, tb, T0 + DAY_SECS * SECOND + hour);
+    assert!(game.team1.rating_after.is_some());
+}
+
+#[test]
+fn idle_time_makes_a_rating_less_certain() {
+    let (a, b, ta, tb) = setup_two_teams();
+    play_a_turn_then_b_surrenders(&a, &b, tb, T0);
+    let t = state::with(|s| s.team(ta)).unwrap();
+    let rated_at = t.rated_at.unwrap();
+    let fresh = t.rating_at(rated_at);
+    let later = t.rating_at(rated_at + 60 * DAY_SECS * SECOND);
+    assert_eq!(fresh, t.glicko.unwrap());
+    assert!(later.deviation > fresh.deviation);
+    assert_eq!(later.rating, fresh.rating);
+}
+
+#[test]
+fn upgrade_resets_old_elo_teams_to_1500() {
+    let (a, b, ta, tb) = setup_two_teams();
+    play_a_turn_then_b_surrenders(&a, &b, tb, T0);
+    let rated = state::with(|s| s.team(ta)).unwrap();
+    // A team from before the switch: old ×100 Elo, no Glicko-2 state.
+    let mut old = state::with(|s| s.team(tb)).unwrap();
+    old.rating = 12_345;
+    old.glicko = None;
+    old.rated_at = None;
+    state::with_mut(|s| s.put_team(old));
+    state::with_mut(teams::reset_unrated_ratings);
+    let (t1, t2) = state::with(|s| (s.team(ta).unwrap(), s.team(tb).unwrap()));
+    assert_eq!(t1, rated);
+    assert_eq!((t2.rating, t2.glicko), (1500, None));
+    assert!(state::with(|s| teams::team_view(s, tb)).unwrap().provisional);
+}
+
+#[test]
+fn upgrade_moves_games_in_progress_to_the_new_scale() {
+    let (a, b, ta, tb) = setup_two_teams();
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
+    // As stored before the switch: both teams and the game snapshot on Elo ×100.
+    state::with_mut(|s| {
+        for id in [ta, tb] {
+            let mut t = s.team(id).unwrap();
+            t.rating = 10_000;
+            s.put_team(t);
+        }
+        let mut g = s.game(game_id).unwrap();
+        for gt in [&mut g.team1, &mut g.team2] {
+            gt.rating_before = 10_000;
+            gt.glicko2 = None;
+        }
+        s.put_game(g);
+    });
+    state::with_mut(teams::reset_unrated_ratings);
+    let g = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!((g.team1.rating_before, g.team1.glicko2, g.team2.rating_before, g.team2.glicko2), (1500, Some(true), 1500, Some(true)));
+    // Finishing it records the change on one scale, starting from 1500.
+    state::with_mut(|s| commit(s, a.session, T0 + SECOND, game_id, 1, keeper_stays(Side::Team1))).unwrap();
+    state::with_mut(|s| commit(s, b.session, T0 + SECOND, game_id, 1, keeper_stays(Side::Team2))).unwrap();
+    state::with_mut(|s| games::surrender(s, b.session, T0 + 2 * SECOND, game_id)).unwrap();
+    let g = state::with(|s| s.game(game_id)).unwrap();
+    let after = g.team1.rating_after.unwrap();
+    assert!(after > 1500 && after < 1800, "{after}");
+}
+
+#[test]
+fn teams_stored_before_glicko_still_decode() {
+    #[derive(candid::CandidType)]
+    struct OldTeam {
+        id: TeamId,
+        owner: UserId,
+        name: String,
+        country: u16,
+        elo: u64,
+        created_at: Timestamp,
+        games: u64,
+        wins: u64,
+        draws: u64,
+        losses: u64,
+        goals_for: u64,
+        goals_against: u64,
+        active_game: Option<GameId>,
+        outgoing_request: Option<RequestId>,
+    }
+    let old = OldTeam {
+        id: 7, owner: 3, name: "Old FC".into(), country: 1, elo: 10_000, created_at: T0,
+        games: 2, wins: 1, draws: 0, losses: 1, goals_for: 3, goals_against: 2, active_game: None, outgoing_request: None,
+    };
+    // Stored before Glicko-2 and before "elo" became "rating": the field is
+    // renamed on read and the missing Glicko fields decode as None.
+    let bytes = candid::encode_one(&old).unwrap();
+    assert!(candid::decode_one::<Team>(&bytes).is_err());
+    let team: Team = candid::decode_one(&state::convert_renamed_fields::<Team>(&bytes).unwrap()).unwrap();
+    assert_eq!((team.id, team.rating, team.wins, team.glicko, team.rated_at), (7, 10_000, 1, None, None));
+}
+
+/// Encodes `value` the way it was stored when the rating fields were still
+/// called elo / elo_before / elo_after.
+fn encode_with_old_field_names<T: candid::CandidType>(value: &T) -> Vec<u8> {
+    fn back(v: &mut candid::IDLValue) {
+        use candid::IDLValue;
+        match v {
+            IDLValue::Record(fields) => {
+                for f in fields.iter_mut() {
+                    for (new, old) in [("rating", "elo"), ("rating_before", "elo_before"), ("rating_after", "elo_after")] {
+                        if f.id.get_id() == candid::idl_hash(new) {
+                            f.id = candid::types::Label::Named(old.into());
+                        }
+                    }
+                    back(&mut f.val);
+                }
+                fields.sort_by_key(|f| f.id.get_id());
+            }
+            IDLValue::Opt(inner) => back(inner),
+            IDLValue::Vec(items) => items.iter_mut().for_each(back),
+            IDLValue::Variant(variant) => back(&mut variant.0.val),
+            _ => {}
+        }
+    }
+    let mut args = candid::IDLArgs::from_bytes(&candid::encode_one(value).unwrap()).unwrap();
+    args.args.iter_mut().for_each(back);
+    args.to_bytes().unwrap()
+}
+
+#[test]
+fn records_with_old_elo_field_names_are_migrated_on_upgrade() {
+    // Build a real team and game in another thread (its own fresh canister
+    // state), so this thread's state is untouched until the upgrade runs.
+    let (team, game) = std::thread::spawn(|| {
+        let (a, b, ta, tb) = setup_two_teams();
+        let game = play_a_turn_then_b_surrenders(&a, &b, tb, T0);
+        (state::with(|s| s.team(ta)).unwrap(), game)
+    })
+    .join()
+    .unwrap();
+
+    // Old-format bytes don't decode as-is, and convert back to the same value.
+    let old_team = encode_with_old_field_names(&team);
+    let old_game = encode_with_old_field_names(&game);
+    assert!(candid::decode_one::<Team>(&old_team).is_err());
+    assert!(candid::decode_one::<Game>(&old_game).is_err());
+
+    // As stored before the release; post_upgrade migrates before the store loads.
+    state::put_raw(false, team.id, old_team);
+    state::put_raw(true, game.id, old_game);
+    state::migrate_renamed_fields();
+    assert_eq!(state::with(|s| s.team(team.id)).unwrap(), team);
+    assert_eq!(state::with(|s| s.game(game.id)).unwrap(), game);
+    // Running it again on migrated data changes nothing.
+    state::migrate_renamed_fields();
+    assert_eq!(state::with(|s| s.game(game.id)).unwrap(), game);
 }
 
 #[test]
@@ -678,10 +896,10 @@ fn third_team(seed: u8, name: &str) -> (Wallet, TeamId) {
     (c, t.id)
 }
 
-fn set_elo(team: TeamId, elo: u64) {
+fn set_rating(team: TeamId, rating: u64) {
     state::with_mut(|s| {
         let mut t = s.team(team).unwrap();
-        t.elo = elo;
+        t.rating = rating;
         s.put_team(t);
     });
 }
@@ -802,14 +1020,14 @@ fn private_lobbies_invites_and_elo_ranges() {
     // Inviting yourself or a missing team fails; min above max fails.
     assert!(state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { invited_team: Some(tb), ..Default::default() }, &rnd(2))).is_err());
     assert!(state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { invited_team: Some(999), ..Default::default() }, &rnd(2))).is_err());
-    assert!(state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { min_elo: Some(200), max_elo: Some(100), ..Default::default() }, &rnd(2))).is_err());
+    assert!(state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { min_rating: Some(200), max_rating: Some(100), ..Default::default() }, &rnd(2))).is_err());
 
-    // ELO range: C (10000 = 100.00) is below a 105.00 minimum, then fits.
-    let ranged = state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { public: true, min_elo: Some(10_500), max_elo: Some(12_000), ..Default::default() }, &rnd(3))).unwrap();
-    assert!(state::with_mut(|s| lobbies::join(s, c.session, T0, &ranged.code)).unwrap_err().contains("ELO"));
-    set_elo(tc, 12_500);
-    assert!(state::with_mut(|s| lobbies::join(s, c.session, T0, &ranged.code)).unwrap_err().contains("ELO"));
-    set_elo(tc, 11_000);
+    // Rating range: C (1500) is below a 1550 minimum, then fits.
+    let ranged = state::with_mut(|s| lobbies::create(s, b.session, T0, LobbyOpts { public: true, min_rating: Some(1550), max_rating: Some(1700), ..Default::default() }, &rnd(3))).unwrap();
+    assert!(state::with_mut(|s| lobbies::join(s, c.session, T0, &ranged.code)).unwrap_err().contains("rating"));
+    set_rating(tc, 1750);
+    assert!(state::with_mut(|s| lobbies::join(s, c.session, T0, &ranged.code)).unwrap_err().contains("rating"));
+    set_rating(tc, 1600);
     assert_eq!(state::with_mut(|s| lobbies::join(s, c.session, T0, &ranged.code)).unwrap().guest.map(|t| t.id), Some(tc));
     // B now hosts one lobby and sits in A's: both are in B's overview.
     let o = state::with(|s| lobby::lobby(s, b.session, T0)).unwrap();
@@ -851,8 +1069,8 @@ fn browse_is_newest_first_and_unlists_after_the_listing_window() {
 fn quick_match_joins_the_closest_elo_or_opens_a_lobby() {
     let (a, b, ta, tb) = setup_two_teams();
     let (c, tc) = third_team(11, "Green Owls");
-    set_elo(ta, 9_000);
-    set_elo(tb, 10_400);
+    set_rating(ta, 1400);
+    set_rating(tb, 1540);
     // Nothing open: C gets its own public lobby, and asking again returns it.
     let own = match state::with_mut(|s| lobbies::quick_match(s, c.session, T0, &rnd(1))).unwrap() {
         QuickMatch::Created(l) => l,
@@ -863,7 +1081,7 @@ fn quick_match_joins_the_closest_elo_or_opens_a_lobby() {
         QuickMatch::Created(l) => assert_eq!(l.code, own.code),
         other => panic!("{other:?}"),
     }
-    // A opens one too; B (104.00) is closer to C (100.00) than to A (90.00).
+    // A opens one too; B (1540) is closer to C (1500) than to A (1400).
     state::with_mut(|s| lobbies::create(s, a.session, T0 + SECOND, public(), &rnd(3))).unwrap();
     match state::with_mut(|s| lobbies::quick_match(s, b.session, T0 + 2 * SECOND, &rnd(4))).unwrap() {
         QuickMatch::Joined(l) => {
@@ -990,8 +1208,8 @@ fn live_games_hide_quiet_games_and_list_goals() {
 fn team_rank_follows_the_leaderboard_order() {
     let (_a, _b, ta, tb) = setup_two_teams();
     let (_c, tc) = third_team(11, "Green Owls");
-    set_elo(tb, 12_000);
-    set_elo(tc, 11_000);
+    set_rating(tb, 1700);
+    set_rating(tc, 1600);
     let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, 0, 10)).iter().map(|t| t.id).collect();
     assert_eq!(board, vec![tb, tc, ta]);
     for (i, t) in board.iter().enumerate() {
@@ -1006,10 +1224,10 @@ fn lobby_settings_are_validated() {
     assert!(state::with_mut(|s| crate::apply_settings(s, bad)).is_err());
     let good = SettingsUpdate { start_request_secs: Some(15), lobby_listed_secs: Some(600), live_stale_secs: Some(300), ..Default::default() };
     let v = state::with_mut(|s| crate::apply_settings(s, good)).unwrap();
-    assert_eq!((v.start_request_secs(), v.lobby_listed_secs(), v.live_stale_secs(), v.lobby_near_elo()), (15, 600, 300, 2000));
-    let v = state::with_mut(|s| crate::apply_settings(s, SettingsUpdate { lobby_near_elo: Some(15_000), ..Default::default() })).unwrap();
-    assert_eq!(v.lobby_near_elo(), 15_000);
-    assert!(state::with_mut(|s| crate::apply_settings(s, SettingsUpdate { lobby_near_elo: Some(0), ..Default::default() })).is_err());
+    assert_eq!((v.start_request_secs(), v.lobby_listed_secs(), v.live_stale_secs(), v.lobby_near_rating()), (15, 600, 300, 150));
+    let v = state::with_mut(|s| crate::apply_settings(s, SettingsUpdate { lobby_near_rating: Some(200), ..Default::default() })).unwrap();
+    assert_eq!(v.lobby_near_rating(), 200);
+    assert!(state::with_mut(|s| crate::apply_settings(s, SettingsUpdate { lobby_near_rating: Some(0), ..Default::default() })).is_err());
 }
 
 #[test]
