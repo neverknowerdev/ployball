@@ -19,11 +19,30 @@ pub const DAY_SECS: u64 = 24 * 60 * 60;
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ChainConfig {
-    /// EIP-155 chain id, e.g. 8453 for Base.
+    /// EIP-155 chain id, e.g. 8453 for Base. 0 for non-EVM chains, which set `caip2`.
     pub chain_id: u64,
     pub name: String,
     pub testnet: bool,
     pub enabled: bool,
+    /// CAIP-2 id for non-EVM chains, e.g. "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp".
+    /// `None` for EVM chains (the id is then "eip155:<chain_id>").
+    pub caip2: Option<String>,
+}
+
+impl ChainConfig {
+    /// The CAIP-2 chain id.
+    pub fn id(&self) -> String {
+        self.caip2.clone().unwrap_or_else(|| format!("eip155:{}", self.chain_id))
+    }
+}
+
+/// Where the canister reads an EVM chain through the EVM RPC canister.
+#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct EvmRpcUrl {
+    /// CAIP-2 id, e.g. "eip155:4663".
+    pub chain: String,
+    /// JSON-RPC endpoint. May carry an API key, so only admins can read it back.
+    pub url: String,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +105,11 @@ pub struct Settings {
     /// "preview.ployball.fun" on preview). `None` (local, staging): the host
     /// of the origin the passkey is made on.
     pub passkey_rp_id: Option<String>,
+    /// JSON-RPC endpoints for smart-wallet (ERC-1271 / ERC-6492) checks, per
+    /// EVM chain. Base mainnet falls back to the EVM RPC canister's own
+    /// providers; every other chain needs an entry. Admin-only: `get_settings`
+    /// hides it from everyone else.
+    pub evm_rpc_urls: Option<Vec<EvmRpcUrl>>,
 }
 
 /// Default housekeeping period (one day).
@@ -118,17 +142,25 @@ impl Default for Settings {
             admins: vec![],
             housekeeping_interval_secs: None,
             passkey_rp_id: None,
+            evm_rpc_urls: None,
         }
     }
 }
 
+/// CAIP-2 references (first 32 base58 chars of the genesis hash) of Solana clusters.
+pub const SOLANA_MAINNET: &str = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+pub const SOLANA_DEVNET: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+
 pub fn default_chains() -> Vec<ChainConfig> {
-    let c = |chain_id, name: &str, testnet| ChainConfig { chain_id, name: name.to_string(), testnet, enabled: true };
+    let c = |chain_id, name: &str, testnet| ChainConfig { chain_id, name: name.to_string(), testnet, enabled: true, caip2: None };
+    let sol = |reference: &str, name: &str, testnet| ChainConfig { chain_id: 0, name: name.to_string(), testnet, enabled: true, caip2: Some(format!("solana:{reference}")) };
     vec![
         c(8453, "Base", false),
         c(84532, "Base Sepolia", true),
         c(4663, "Robinhood Chain", false),
         c(46630, "Robinhood Chain Testnet", true),
+        sol(SOLANA_MAINNET, "Solana", false),
+        sol(SOLANA_DEVNET, "Solana Devnet", true),
     ]
 }
 
@@ -149,6 +181,7 @@ pub struct SettingsUpdate {
     pub housekeeping_interval_secs: Option<u64>,
     /// An empty string clears the setting.
     pub passkey_rp_id: Option<String>,
+    pub evm_rpc_urls: Option<Vec<EvmRpcUrl>>,
 }
 
 /// Init / upgrade argument. Everything is optional so `()` and `(null)` work.
@@ -238,7 +271,10 @@ pub struct PendingAuth {
     pub purpose: AuthPurpose,
     /// Lower-case 0x address.
     pub address: String,
+    /// EIP-155 id; 0 for Solana (see `chain`).
     pub chain_id: u64,
+    /// CAIP-2 chain. `None` in challenges made before Solana support (EVM, see `chain_id`).
+    pub chain: Option<String>,
     pub message: String,
     pub expires_at: Timestamp,
     pub session_expires_at: Timestamp,
@@ -248,9 +284,12 @@ pub struct PendingAuth {
 
 #[derive(CandidType, Deserialize, Clone, Debug)]
 pub struct PrepareSignIn {
-    /// 0x-prefixed EVM address of the wallet.
+    /// 0x-prefixed EVM address, or the base58 public key of a Solana wallet.
     pub address: String,
-    pub chain_id: u64,
+    /// CAIP-2 chain, e.g. "eip155:8453" or "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp".
+    pub chain: Option<String>,
+    /// Deprecated: EIP-155 chain id. Used only when `chain` is not set.
+    pub chain_id: Option<u64>,
     /// `window.location.host` of the frontend; must be an allowed domain.
     pub domain: String,
 }

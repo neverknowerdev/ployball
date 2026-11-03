@@ -146,7 +146,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   /** Switches the wallet to a sign-in chain if needed and returns that chain. */
   const signInChain = useCallback(async (): Promise<number> => {
     if (!settings) throw new Error('Still connecting to the game server');
-    const enabled = settings.chains.filter((c) => c.enabled).map((c) => Number(c.chain_id));
+    const enabled = settings.chains.filter((c) => c.enabled && !c.caip2).map((c) => Number(c.chain_id));
     const useChain = chainId && enabled.includes(chainId) ? chainId : enabled[0];
     if (useChain === undefined) throw new Error('No sign-in chain is enabled');
     if (useChain !== chainId) {
@@ -183,7 +183,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const useChain = await signInChain();
       const prepared = await serializeAuth(async () => {
         if (stale()) throw cancelled();
-        return ok(await api().auth_prepare({ address, chain_id: BigInt(useChain), domain: window.location.host }));
+        return ok(await api().auth_prepare({ address, chain: `eip155:${useChain}`, domain: window.location.host }));
       });
       // Cancelled while the challenge was on its way: don't open the wallet.
       if (stale()) throw cancelled();
@@ -236,7 +236,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const linkWallet = useCallback(async () => {
     if (!address) throw new Error('Connect a wallet first');
     const useChain = await signInChain();
-    const prepared = ok(await serializeAuth(() => api().auth_prepare_link({ address, chain_id: BigInt(useChain), domain: window.location.host })));
+    const prepared = ok(await serializeAuth(() => api().auth_prepare_link({ address, chain: `eip155:${useChain}`, domain: window.location.host })));
     const signature = await signMessageAsync({ message: prepared.message });
     ok(await serializeAuth(() => api().auth_link(signature)));
     await refresh();

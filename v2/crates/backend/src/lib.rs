@@ -14,6 +14,8 @@ pub mod games;
 pub mod ledger;
 pub mod lobby;
 pub mod passkey;
+pub mod smart_wallet;
+pub mod solana;
 pub mod state;
 pub mod stats;
 pub mod teams;
@@ -225,6 +227,18 @@ fn apply_settings(s: &mut state::Store, u: SettingsUpdate) -> Res<Settings> {
     if let Some(x) = u.housekeeping_interval_secs {
         v.housekeeping_interval_secs = Some(x);
     }
+    if let Some(x) = u.evm_rpc_urls {
+        if x.len() > 32 {
+            return Err("too many RPC URLs".into());
+        }
+        for u in &x {
+            let id = u.chain.strip_prefix("eip155:").and_then(|c| c.parse::<u64>().ok());
+            if id.is_none() || !u.url.starts_with("https://") || u.url.len() > 512 {
+                return Err(format!("invalid RPC entry for {}: need an eip155 chain and an https URL", u.chain));
+            }
+        }
+        v.evm_rpc_urls = (!x.is_empty()).then_some(x);
+    }
     if let Some(x) = u.passkey_rp_id {
         let x = x.trim().to_ascii_lowercase();
         if !x.is_empty() && !x.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')) {
@@ -262,7 +276,12 @@ fn health() -> Health {
 
 #[query]
 fn get_settings() -> Settings {
-    state::with(|s| s.settings())
+    let mut v = state::with(|s| s.settings());
+    // RPC URLs can carry API keys.
+    if !state::with(|s| is_admin(s, &msg_caller())) {
+        v.evm_rpc_urls = None;
+    }
+    v
 }
 
 #[update]
@@ -287,9 +306,16 @@ fn auth_prepare(req: PrepareSignIn) -> Res<SignInMessage> {
     state::with_mut(|s| auth::prepare(s, msg_caller(), time(), req, AuthPurpose::Login))
 }
 
+/// The EVM RPC access for smart-wallet checks, from the current settings.
+fn evm_rpc() -> smart_wallet::IcEvmRpc {
+    smart_wallet::IcEvmRpc { urls: state::with(|s| s.settings().evm_rpc_urls.unwrap_or_default()) }
+}
+
 #[update]
-fn auth_login(signature: String) -> Res<SessionInfo> {
-    state::with_mut(|s| auth::login(s, msg_caller(), time(), &signature))
+async fn auth_login(signature: String) -> Res<SessionInfo> {
+    let caller = msg_caller();
+    let smart = auth::smart_precheck(&evm_rpc(), caller, time(), AuthPurpose::Login, &signature).await?;
+    state::with_mut(|s| auth::login_with(s, caller, time(), &signature, smart.as_deref()))
 }
 
 #[update]
@@ -298,8 +324,10 @@ fn auth_prepare_link(req: PrepareSignIn) -> Res<SignInMessage> {
 }
 
 #[update]
-fn auth_link(signature: String) -> Res<AddResult> {
-    state::with_mut(|s| auth::link_wallet(s, msg_caller(), time(), &signature))
+async fn auth_link(signature: String) -> Res<AddResult> {
+    let caller = msg_caller();
+    let smart = auth::smart_precheck(&evm_rpc(), caller, time(), AuthPurpose::LinkWallet, &signature).await?;
+    state::with_mut(|s| auth::link_wallet_with(s, caller, time(), &signature, smart.as_deref()))
 }
 
 #[update]
@@ -403,8 +431,10 @@ fn auth_prepare_step_up(req: PrepareSignIn) -> Res<SignInMessage> {
 }
 
 #[update]
-fn step_up_wallet(signature: String) -> Res<()> {
-    state::with_mut(|s| account::step_up_wallet(s, msg_caller(), time(), &signature))
+async fn step_up_wallet(signature: String) -> Res<()> {
+    let caller = msg_caller();
+    let smart = auth::smart_precheck(&evm_rpc(), caller, time(), AuthPurpose::StepUp, &signature).await?;
+    state::with_mut(|s| account::step_up_wallet_with(s, caller, time(), &signature, smart.as_deref()))
 }
 
 #[update]

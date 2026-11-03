@@ -227,7 +227,7 @@ export default function App() {
     };
   }, [session, teamInfo?.id, teamInfo?.active_game]);
 
-  const signInChains = settings?.chains.filter((c) => c.enabled).map((c) => Number(c.chain_id)) ?? [];
+  const signInChains = settings?.chains.filter((c) => c.enabled && !c.caip2).map((c) => Number(c.chain_id)) ?? [];
   const wrongChain = isConnected && settings && !signInChains.includes(chainId) && !session;
   const teamAgeDays = teamInfo ? Math.floor((Date.now() - nsToMs(teamInfo.created_at)) / 86_400_000) : 0;
 

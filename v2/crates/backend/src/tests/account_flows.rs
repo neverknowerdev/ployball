@@ -6,6 +6,8 @@ use crate::{account, passkey, webauthn};
 use p256::ecdsa::signature::hazmat::PrehashSigner;
 use sha2::{Digest, Sha256};
 
+mod chains;
+
 const ORIGIN: &str = "https://ployball.fun";
 const RP: &str = "ployball.fun";
 const MIN: u64 = 60 * SECOND;
@@ -411,7 +413,7 @@ fn the_last_sign_in_method_cannot_be_removed() {
     assert!(err.contains("last sign-in method"), "{err}");
     // Two methods: either can go, then the other is the last.
     let w = Wallet { session: session(1), ..Wallet::new(7) };
-    let msg = state::with_mut(|s| auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
+    let msg = state::with_mut(|s| auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
     added(state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap());
     let wallet_id = format!("eip155:{}", w.address);
     let left = state::with_mut(|s| account::remove_identity(s, session(1), T0, &a.identity())).unwrap();
@@ -427,7 +429,7 @@ fn removing_a_method_needs_a_recent_proof_by_any_method() {
     let w = Wallet::new(7);
     pk_sign_up(&a, session(1), T0);
     let wallet_session = Wallet { session: session(1), ..Wallet::new(7) };
-    let msg = state::with_mut(|s| auth::prepare(s, session(1), T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
+    let msg = state::with_mut(|s| auth::prepare(s, session(1), T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
     added(state::with_mut(|s| auth::link_wallet(s, session(1), T0, &wallet_session.sign(&msg.message))).unwrap());
     state::with_mut(|s| email::link(s, session(1), T0, creds("a@example.com", "pw"))).unwrap();
     let wallet_id = format!("eip155:{}", w.address);
@@ -464,11 +466,11 @@ fn removing_a_method_needs_a_recent_proof_by_any_method() {
 
     // By wallet signature (SIWE purpose StepUp): the wallet must be on the account.
     let w2 = Wallet { session: session(1), ..Wallet::new(11) };
-    assert!(state::with_mut(|s| auth::prepare(s, session(1), after_lock, PrepareSignIn { address: w2.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::StepUp)).is_err());
-    let msg = state::with_mut(|s| auth::prepare(s, session(1), after_lock, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
+    assert!(state::with_mut(|s| auth::prepare(s, session(1), after_lock, PrepareSignIn { address: w2.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::StepUp)).is_err());
+    let msg = state::with_mut(|s| auth::prepare(s, session(1), after_lock, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
     added(state::with_mut(|s| auth::link_wallet(s, session(1), after_lock, &wallet_session.sign(&msg.message))).unwrap());
     let way_later = after_lock + 11 * MIN;
-    let msg = state::with_mut(|s| auth::prepare(s, session(1), way_later, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::StepUp)).unwrap();
+    let msg = state::with_mut(|s| auth::prepare(s, session(1), way_later, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::StepUp)).unwrap();
     assert!(msg.message.contains("Confirm it's you"));
     state::with_mut(|s| account::step_up_wallet(s, session(1), way_later, &wallet_session.sign(&msg.message))).unwrap();
     assert!(state::with_mut(|s| account::step_up_wallet(s, session(1), way_later, &wallet_session.sign(&msg.message))).is_err(), "single use");
@@ -496,7 +498,7 @@ fn removing_a_method_ends_the_sessions_that_used_it_except_the_current_one() {
 
     // Removing the passkey you are signed in with leaves this session alone.
     let w = Wallet { session: session(1), ..Wallet::new(7) };
-    let msg = state::with_mut(|s| auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
+    let msg = state::with_mut(|s| auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
     added(state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap());
     state::with_mut(|s| account::remove_identity(s, session(4), T0, &a.identity())).unwrap();
     assert!(has_session(session(4), T0), "the session doing the removal stays");
@@ -602,7 +604,7 @@ fn main_wallet_follows_the_wallets() {
     assert_eq!(first.user.main_wallet.as_deref(), Some(format!("eip155:{}", w1.address).as_str()));
     let id1 = format!("eip155:{}", w1.address);
     let w2 = Wallet { session: w1.session, ..Wallet::new(11) };
-    let msg = state::with_mut(|s| auth::prepare(s, w1.session, T0, PrepareSignIn { address: w2.address.clone(), chain_id: 4663, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
+    let msg = state::with_mut(|s| auth::prepare(s, w1.session, T0, PrepareSignIn { address: w2.address.clone(), chain: None, chain_id: Some(4663), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)).unwrap();
     added(state::with_mut(|s| auth::link_wallet(s, w1.session, T0, &w2.sign(&msg.message))).unwrap());
     let id2 = format!("eip155:{}", w2.address);
     let main = || account::main_wallet(&user_of(w1.session, T0)).unwrap();
@@ -631,7 +633,7 @@ fn main_wallet_follows_the_wallets() {
 // ---------------------------------------------------------------- merge
 
 fn link_wallet_msg(w: &Wallet, now: u64) -> Res<AddResult> {
-    let msg = state::with_mut(|s| auth::prepare(s, w.session, now, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet))?;
+    let msg = state::with_mut(|s| auth::prepare(s, w.session, now, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::LinkWallet))?;
     state::with_mut(|s| auth::link_wallet(s, w.session, now, &w.sign(&msg.message)))
 }
 

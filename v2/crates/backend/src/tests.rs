@@ -48,7 +48,7 @@ impl Wallet {
 
     fn sign_in(&self, chain_id: u64, now: u64) -> SessionInfo {
         let msg = state::with_mut(|s| {
-            auth::prepare(s, self.session, now, PrepareSignIn { address: self.address.clone(), chain_id, domain: DOMAIN.into() }, AuthPurpose::Login)
+            auth::prepare(s, self.session, now, PrepareSignIn { address: self.address.clone(), chain: None, chain_id: Some(chain_id), domain: DOMAIN.into() }, AuthPurpose::Login)
         })
         .unwrap();
         state::with_mut(|s| auth::login(s, self.session, now, &self.sign(&msg.message))).unwrap()
@@ -74,7 +74,7 @@ fn setup_two_teams() -> (Wallet, Wallet, TeamId, TeamId) {
 fn sign_in_message_is_siwe_and_binds_the_session() {
     let a = Wallet::new(7);
     let msg = state::with_mut(|s| {
-        auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.to_uppercase().replace("0X", "0x"), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::Login)
+        auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.to_uppercase().replace("0X", "0x"), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::Login)
     })
     .unwrap();
     assert!(msg.message.starts_with("ployball.fun wants you to sign in with your Ethereum account:\n0x"));
@@ -98,7 +98,7 @@ fn sign_in_rejects_wrong_wallet_other_session_and_expiry() {
     let a = Wallet::new(7);
     let b = Wallet::new(9);
     let prep = |w: &Wallet| {
-        state::with_mut(|s| auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::Login)).unwrap()
+        state::with_mut(|s| auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::Login)).unwrap()
     };
     let msg = prep(&a);
     // Signed by another wallet.
@@ -110,8 +110,8 @@ fn sign_in_rejects_wrong_wallet_other_session_and_expiry() {
     let msg = prep(&a);
     assert!(state::with_mut(|s| auth::login(s, a.session, T0 + 11 * 60 * SECOND, &a.sign(&msg.message))).is_err());
     // Unsupported chain and anonymous caller.
-    assert!(state::with_mut(|s| auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.clone(), chain_id: 1, domain: DOMAIN.into() }, AuthPurpose::Login)).is_err());
-    assert!(state::with_mut(|s| auth::prepare(s, Principal::anonymous(), T0, PrepareSignIn { address: a.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::Login)).is_err());
+    assert!(state::with_mut(|s| auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.clone(), chain: None, chain_id: Some(1), domain: DOMAIN.into() }, AuthPurpose::Login)).is_err());
+    assert!(state::with_mut(|s| auth::prepare(s, Principal::anonymous(), T0, PrepareSignIn { address: a.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::Login)).is_err());
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn allowed_domains_are_enforced() {
         v.allowed_domains = vec!["ployball.fun".into()];
         s.settings.set(state::Stored(v));
     });
-    let r = |d: &str| state::with_mut(|s| auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.clone(), chain_id: 8453, domain: d.into() }, AuthPurpose::Login));
+    let r = |d: &str| state::with_mut(|s| auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.clone(), chain: None, chain_id: Some(8453), domain: d.into() }, AuthPurpose::Login));
     assert!(r("ployball.fun").is_ok());
     assert!(r("evil.example").is_err());
 }
@@ -148,7 +148,7 @@ fn linked_wallets_share_one_user_across_chains() {
     let second = Wallet { session: a.session, ..Wallet::new(11) };
     let first = a.sign_in(8453, T0);
     let msg = state::with_mut(|s| {
-        auth::prepare(s, a.session, T0, PrepareSignIn { address: second.address.clone(), chain_id: 4663, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
+        auth::prepare(s, a.session, T0, PrepareSignIn { address: second.address.clone(), chain: None, chain_id: Some(4663), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
     let user = added(state::with_mut(|s| auth::link_wallet(s, a.session, T0, &second.sign(&msg.message))).unwrap());
@@ -279,7 +279,7 @@ fn email_account_links_a_wallet_and_gets_its_home_chain() {
     let user = state::with_mut(|s| email::sign_up(s, session(1), T0, creds("a@example.com", "pw"))).unwrap().user;
     let w = Wallet { session: session(1), ..Wallet::new(7) };
     let msg = state::with_mut(|s| {
-        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 4663, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
+        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(4663), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
     let linked = added(state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap());
@@ -299,7 +299,7 @@ fn a_wallet_link_only_completes_for_the_account_that_started_it() {
     let b = state::with_mut(|s| email::sign_up(s, session(9), T0, creds("b@example.com", "pw"))).unwrap().user;
     let w = Wallet { session: session(1), ..Wallet::new(7) };
     let msg = state::with_mut(|s| {
-        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
+        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
     state::with_mut(|s| email::login(s, session(1), T0, creds("b@example.com", "pw"))).unwrap();
@@ -310,7 +310,7 @@ fn a_wallet_link_only_completes_for_the_account_that_started_it() {
     // The wallet is still free, so A can link it.
     state::with_mut(|s| email::login(s, session(1), T0, creds("a@example.com", "pw"))).unwrap();
     let msg = state::with_mut(|s| {
-        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
+        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
     let linked = added(state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap());
@@ -324,7 +324,7 @@ fn tabs_sharing_a_session_key_keep_their_own_challenges() {
     let a = Wallet { session: shared, ..Wallet::new(11) };
     let b = Wallet { session: shared, ..Wallet::new(12) };
     let prep = |w: &Wallet| {
-        state::with_mut(|s| auth::prepare(s, shared, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::Login)).unwrap()
+        state::with_mut(|s| auth::prepare(s, shared, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::Login)).unwrap()
     };
     let msg_a = prep(&a);
     let msg_b = prep(&b);

@@ -384,9 +384,13 @@ fn end_sessions_of(s: &mut Store, user_id: UserId, identity: &str, except: Princ
 /// "Confirm it's you" by wallet signature (SIWE purpose StepUp, prepared with
 /// `auth_prepare_step_up`).
 pub fn step_up_wallet(s: &mut Store, caller: Principal, now: Timestamp, signature: &str) -> Res<()> {
+    step_up_wallet_with(s, caller, now, signature, None)
+}
+
+/// `smart`: see `auth::take_verified`.
+pub fn step_up_wallet_with(s: &mut Store, caller: Principal, now: Timestamp, signature: &str, smart: Option<&str>) -> Res<()> {
     let user = require_user(s, &caller, now)?;
-    let pending = auth::take_verified(s, &caller, now, AuthPurpose::StepUp, signature)?;
-    let identity = auth::evm_identity(&pending.address);
+    let (pending, identity) = auth::take_verified(s, &caller, now, AuthPurpose::StepUp, signature, smart)?;
     if pending.user_id != Some(user.id) || !user.identities.contains(&identity) {
         return Err("this wallet is not on your account".into());
     }
@@ -465,7 +469,7 @@ fn default_chain_for(s: &Store, identity: &str, current: &str) -> String {
         if current.starts_with("eip155:") {
             return current.to_string();
         }
-        return s.settings().chains.iter().find(|c| c.enabled && !c.testnet).map(|c| auth::caip2(c.chain_id)).unwrap_or_default();
+        return s.settings().chains.iter().find(|c| c.enabled && !c.testnet).map(|c| c.id()).unwrap_or_default();
     }
     if current.starts_with("solana:") {
         return current.to_string();
@@ -529,10 +533,10 @@ pub fn set_main_wallet(s: &mut Store, caller: Principal, now: Timestamp, identit
     }
     let ok = if let Some(rest) = identity.strip_prefix("eip155:") {
         let wanted = rest.split_once(':').map(|(id, _)| format!("eip155:{id}"));
-        let enabled = s.settings().chains.iter().any(|c| c.enabled && auth::caip2(c.chain_id) == chain);
+        let enabled = s.settings().chains.iter().any(|c| c.enabled && c.id() == chain);
         enabled && wanted.is_none_or(|w| w == chain)
     } else {
-        chain.starts_with("solana:")
+        chain.starts_with("solana:") && s.settings().chains.iter().any(|c| c.enabled && c.id() == chain)
     };
     if !ok {
         return Err(format!("chain {chain} is not supported for this wallet"));

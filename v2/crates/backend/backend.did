@@ -31,9 +31,12 @@ type Board = record {
   ball_owner : opt Side;
 };
 type ChainConfig = record {
+  // CAIP-2 id for non-EVM chains, e.g. "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp".
+  // `None` for EVM chains (the id is then "eip155:<chain_id>").
+  caip2 : opt text;
   name : text;
   enabled : bool;
-  // EIP-155 chain id, e.g. 8453 for Base.
+  // EIP-155 chain id, e.g. 8453 for Base. 0 for non-EVM chains, which set `caip2`.
   chain_id : nat64;
   testnet : bool;
 };
@@ -104,6 +107,13 @@ type EventKind = variant {
   UserCreated : record { user_id : nat64; home_chain : text; identity : text };
   WalletLinked : record { user_id : nat64; identity : text };
   GameStarted : record { team1 : nat64; team2 : nat64; game_id : nat64 };
+};
+// Where the canister reads an EVM chain through the EVM RPC canister.
+type EvmRpcUrl = record {
+  // JSON-RPC endpoint. May carry an API key, so only admins can read it back.
+  url : text;
+  // CAIP-2 id, e.g. "eip155:4663".
+  chain : text;
 };
 type GameMode = variant {
   // Direct invite to a chosen team.
@@ -307,8 +317,11 @@ type Pos = record { x : nat8; y : nat8 };
 type PrepareSignIn = record {
   // `window.location.host` of the frontend; must be an allowed domain.
   domain : text;
-  chain_id : nat64;
-  // 0x-prefixed EVM address of the wallet.
+  // CAIP-2 chain, e.g. "eip155:8453" or "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp".
+  chain : opt text;
+  // Deprecated: EIP-155 chain id. Used only when `chain` is not set.
+  chain_id : opt nat64;
+  // 0x-prefixed EVM address, or the base58 public key of a Solana wallet.
   address : text;
 };
 type Result = variant { Ok : nat64; Err : text };
@@ -357,6 +370,11 @@ type Settings = record {
   // Extra admins besides the canister controllers.
   admins : vec principal;
   chains : vec ChainConfig;
+  // JSON-RPC endpoints for smart-wallet (ERC-1271 / ERC-6492) checks, per
+  // EVM chain. Base mainnet falls back to the EVM RPC canister's own
+  // providers; every other chain needs an entry. Admin-only: `get_settings`
+  // hides it from everyone else.
+  evm_rpc_urls : opt vec EvmRpcUrl;
   min_session_ttl_secs : nat64;
   // How long a sign-in message stays valid before it must be signed.
   sign_in_ttl_secs : nat64;
@@ -375,6 +393,7 @@ type SettingsUpdate = record {
   allowed_domains : opt vec text;
   admins : opt vec principal;
   chains : opt vec ChainConfig;
+  evm_rpc_urls : opt vec EvmRpcUrl;
   min_session_ttl_secs : opt nat64;
   sign_in_ttl_secs : opt nat64;
 };
