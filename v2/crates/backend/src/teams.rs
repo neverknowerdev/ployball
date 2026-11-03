@@ -9,6 +9,15 @@ use ployball_engine::Side;
 
 pub const NAME_MIN: usize = 3;
 pub const NAME_MAX: usize = 24;
+/// Size of the kit colour palette; the frontend owns the actual colours.
+pub const TEAM_COLORS: u8 = 12;
+
+fn check_color(color: Option<u8>) -> Res<()> {
+    match color {
+        Some(c) if c >= TEAM_COLORS => Err(format!("team colour must be below {TEAM_COLORS}")),
+        _ => Ok(()),
+    }
+}
 
 pub fn clean_name(name: &str) -> Res<String> {
     let collapsed = name.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -22,7 +31,8 @@ pub fn clean_name(name: &str) -> Res<String> {
     Ok(collapsed)
 }
 
-pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: String, country: u16) -> Res<TeamView> {
+pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: String, country: u16, color: Option<u8>) -> Res<TeamView> {
+    check_color(color)?;
     let mut user = require_user(s, &caller, now)?;
     if user.team_id.is_some() {
         return Err("you already have a team".into());
@@ -54,6 +64,7 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
         outgoing_request: None,
         glicko: None,
         rated_at: None,
+        color,
     };
     s.put_team(team);
     s.team_names.insert(key, id);
@@ -61,6 +72,16 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
     s.put_user(user.clone());
     s.emit(now, EventKind::TeamCreated { team_id: id, user_id: user.id, name });
     Ok(team_view(s, id).expect("team just created"))
+}
+
+pub fn set_color(s: &mut Store, caller: Principal, now: Timestamp, color: u8) -> Res<TeamView> {
+    check_color(Some(color))?;
+    let user = require_user(s, &caller, now)?;
+    let id = user.team_id.ok_or("you have no team")?;
+    let mut team = s.team(id).ok_or("team not found")?;
+    team.color = Some(color);
+    s.put_team(team);
+    Ok(team_view(s, id).expect("team exists"))
 }
 
 pub fn view_of(s: &Store, t: &Team) -> TeamView {
@@ -83,6 +104,7 @@ pub fn view_of(s: &Store, t: &Team) -> TeamView {
         active_game: t.active_game,
         created_at: t.created_at,
         form: form(s, t.id),
+        color: t.color,
     }
 }
 

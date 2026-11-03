@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import countriesData from "../../public/countryList.json";
+import { TeamColorPicker } from "./TeamColorPicker";
 
 interface Country {
     index: number;
@@ -12,7 +13,7 @@ interface Country {
 interface CreateTeamModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSubmit: (teamName: string, countryIndex: string) => void;
+    onSubmit: (teamName: string, countryIndex: string, colorId: number) => void;
     isLoading?: boolean;
     defaultTeamName?: string;
 }
@@ -23,6 +24,7 @@ const countries: Country[] = countriesData;
 export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, defaultTeamName }: CreateTeamModalProps) {
     const [teamName, setTeamName] = useState(defaultTeamName || "");
     const [selectedCountry, setSelectedCountry] = useState("");
+    const [colorId, setColorId] = useState(0);
     const [errors, setErrors] = useState<{ teamName?: string; country?: string }>({});
 
     // Reset form when modal opens/closes
@@ -30,6 +32,7 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
         if (!isOpen) {
             setTeamName(defaultTeamName || "");
             setSelectedCountry("");
+            setColorId(0);
             setErrors({});
         }
     }, [defaultTeamName]);
@@ -57,7 +60,7 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
         e.preventDefault();
 
         if (validateForm()) {
-            onSubmit(teamName.trim(), selectedCountry.toString());
+            onSubmit(teamName.trim(), selectedCountry.toString(), colorId);
         }
     };
 
@@ -138,6 +141,13 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
                         {errors.country && (
                             <p className="mt-1 text-sm text-red-600">{errors.country}</p>
                         )}
+                    </div>
+
+                    {/* Team colour */}
+                    <div>
+                        <span className="block text-sm font-medium text-gray-700 mb-2">Team Colour</span>
+                        <TeamColorPicker value={colorId} onChange={setColorId} disabled={isLoading} />
+                        <p className="mt-1 text-xs text-gray-500">Your players wear it on the pitch. You can change it later.</p>
                     </div>
 
                     {/* Action Buttons */}

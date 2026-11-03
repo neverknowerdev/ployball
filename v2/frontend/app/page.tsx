@@ -38,6 +38,11 @@ import { countryFlag, countryName } from '@/lib/countries';
 import { chainName, homeChainName } from '@/lib/chains';
 import { gameUrl } from '@/lib/routes';
 import { useSession } from './session';
+import { SettingsModal } from './components/SettingsModal';
+import { KitShirt } from './game/KitBadge';
+import { kitFromColor, teamColorHex, DEFAULT_TEAM_COLOR } from '@/lib/kits';
+import { usePitchTheme } from '@/lib/pitchTheme';
+import { Side } from '@/lib/backend';
 
 const LOBBY_POLL_MS = 3000;
 
@@ -52,6 +57,17 @@ export default function App() {
   const [linkingWallet, setLinkingWallet] = useState(false);
   const chainId = useChainId();
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [pitchTheme, setPitchTheme] = usePitchTheme();
+  const saveTeamColor = useCallback(async (id: number) => {
+    try {
+      ok(await api().set_team_color(id));
+      await refresh();
+      toast.success("Team colour saved", { position: "top-center", autoClose: 2000 });
+    } catch (error) {
+      toast.error("Could not save the colour: " + errorText(error), { position: "top-center", autoClose: 5000 });
+    }
+  }, [refresh]);
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
   const [isSearchOpponentModalOpen, setIsSearchOpponentModalOpen] = useState(false);
   const [gameRequest, setGameRequest] = useState<GameRequestView | null>(null);
@@ -131,7 +147,7 @@ export default function App() {
     setIsSearchOpponentModalOpen(false);
   }, []);
 
-  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string) => {
+  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string, colorId: number) => {
     if (!address && !session) {
       setAuthModal("login");
       return;
@@ -147,7 +163,7 @@ export default function App() {
       // Signed in with email already, or one wallet signature starts the
       // session; the canister records the chain a wallet signed in from.
       await ensureSignedIn();
-      ok(await api().create_team(teamName, countryIndexNum));
+      ok(await api().create_team(teamName, countryIndexNum, colorId));
       await refresh();
 
       toast.success(`Team "${teamName}" created successfully!`, {
@@ -381,9 +397,9 @@ export default function App() {
                   <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Your Team</h3>
                 </div>
                 <div className="flex items-start gap-4">
-                  {/* Shield logo */}
-                  <div className="h-16 w-16 bg-yellow-400 rounded-lg border-2 border-black flex items-center justify-center">
-                    <div className="text-black text-lg font-bold">{teamInfo.name?.substring(0, 2).toUpperCase() || 'TM'}</div>
+                  {/* Team shirt in the team colour */}
+                  <div className="h-16 w-16 bg-gray-50 rounded-lg border border-gray-200 flex items-center justify-center" title="Team colour">
+                    <KitShirt kit={kitFromColor(teamColorHex(teamInfo.color, DEFAULT_TEAM_COLOR[Side.Team1]))} className="w-12 h-12" />
                   </div>
                   <div className="flex-1">
                     <div className="flex justify-between items-start mb-2">
@@ -457,6 +473,7 @@ export default function App() {
                 {!session && (
                   <button onClick={() => setAuthModal("login")} className="text-blue-600 hover:underline">Sign in another way</button>
                 )}
+                <button onClick={() => setIsSettingsOpen(true)} className="text-blue-600 hover:underline">Settings</button>
                 {session && (
                   <button onClick={() => signOut()} className="text-gray-500 hover:underline">Sign out</button>
                 )}
@@ -525,6 +542,14 @@ export default function App() {
       </div>
 
       {/* Create Team Modal */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        teamColor={teamInfo?.color}
+        onSaveColor={session && teamInfo ? saveTeamColor : undefined}
+        theme={pitchTheme}
+        onTheme={setPitchTheme}
+      />
       <CreateTeamModal
         isOpen={isCreateTeamModalOpen}
         onClose={() => setIsCreateTeamModalOpen(false)}

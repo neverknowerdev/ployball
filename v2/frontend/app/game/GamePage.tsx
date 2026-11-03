@@ -12,10 +12,10 @@ import {
 } from '@/lib/backend';
 import { availableCells, ballHolder, FrameKind, loadEngine, modesFor, newGameBoardFor, planMove, previewBoard, replayTurn, samePos, team, validateMoves, type Frame } from '@/lib/engine';
 import { useSession } from '@/app/session';
-import { ChainBadge } from '@/app/components/ChainBadge';
 import GameTipsModal from './GameTipsModal';
 import { Pitch } from './Pitch';
-import { resolveKits } from '@/lib/kits';
+import { DEFAULT_TEAM_COLOR, resolveKitsInfo, teamColorHex } from '@/lib/kits';
+import { ScoreCard } from './ScoreCard';
 import { PITCH_THEMES, PitchTheme, usePitchTheme } from '@/lib/pitchTheme';
 import { AuthModal } from '@/app/components/AuthModal';
 
@@ -280,9 +280,13 @@ export default function GamePage() {
     }, [params]);
 
     const mySide = game?.my_side;
-    // Teams don't store a colour yet, so both sides get the default kits.
-    // Once they do, pass the two team colours here.
-    const kits = useMemo(() => resolveKits(undefined, undefined), []);
+    // Team 1 (home) wears its colour; team 2 (away) switches to its away kit if the two clash.
+    const color1 = game?.team1.color;
+    const color2 = game?.team2.color;
+    const { kits, team2Away } = useMemo(
+        () => resolveKitsInfo(teamColorHex(color1, DEFAULT_TEAM_COLOR[Side.Team1]), teamColorHex(color2, DEFAULT_TEAM_COLOR[Side.Team2])),
+        [color1, color2],
+    );
     const [pitchTheme, setPitchTheme] = usePitchTheme();
     const active = game?.status === GameStatus.Active;
     const latest = currentHistoryIndex >= history.length - 1;
@@ -531,18 +535,15 @@ export default function GamePage() {
                     {/* Game Info */}
                     <div className="mb-6">
                         {/* Scores Row */}
-                        <div className="flex justify-center gap-6 sm:gap-12 mb-4">
-                            <div className={`text-center ${mySide === Side.Team1 ? 'ring-4 ring-yellow-400 ring-opacity-75 rounded-lg p-3' : ''}`}>
-                                <div className={`text-lg font-semibold text-blue-600`}>{game.team1.name} <ChainBadge chain={game.team1.home_chain} /></div>
-                                <div className={`text-3xl font-bold text-blue-600`}>{game.score1}</div>
-                                {mySide === Side.Team1 && <div className="text-xs text-yellow-600 font-semibold mt-1">YOUR TEAM</div>}
-                            </div>
-                            <div className={`text-center ${mySide === Side.Team2 ? 'ring-4 ring-yellow-400 ring-opacity-75 rounded-lg p-3' : ''}`}>
-                                <div className={`text-lg font-semibold text-red-600`}>{game.team2.name} <ChainBadge chain={game.team2.home_chain} /></div>
-                                <div className={`text-3xl font-bold text-red-600`}>{game.score2}</div>
-                                {mySide === Side.Team2 && <div className="text-xs text-yellow-600 font-semibold mt-1">YOUR TEAM</div>}
-                            </div>
-                        </div>
+                        <ScoreCard
+                            team1={game.team1}
+                            team2={game.team2}
+                            score1={game.score1}
+                            score2={game.score2}
+                            kits={kits}
+                            team2Away={team2Away}
+                            mySide={mySide}
+                        />
 
                         {/* Game Info Row */}
                         <div className="text-center">

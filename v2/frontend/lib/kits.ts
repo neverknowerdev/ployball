@@ -44,24 +44,41 @@ export function roleOf(playerId: number, formation = 0): Role {
     return roles[playerId] ?? Role.Midfielder;
 }
 
-/** Colours a team can pick from. Any #rrggbb works; these are the suggested ones. */
-export const TEAM_COLORS = [
-    '#2563eb', // blue
-    '#dc2626', // red
-    '#16a34a', // green
-    '#f59e0b', // amber
-    '#7c3aed', // purple
-    '#0891b2', // teal
-    '#ec4899', // pink
-    '#111827', // black
-    '#f8fafc', // white
-    '#ea580c', // orange
+/**
+ * The colours a team can pick, chosen to stand out on the green pitch (no
+ * greens). The canister stores a team's colour as an index into this list,
+ * so only append: never reorder or remove an entry.
+ */
+export const TEAM_COLORS: { name: string; hex: string }[] = [
+    { name: 'Blue', hex: '#2563eb' },
+    { name: 'Red', hex: '#dc2626' },
+    { name: 'Yellow', hex: '#facc15' },
+    { name: 'Orange', hex: '#f97316' },
+    { name: 'Purple', hex: '#7c3aed' },
+    { name: 'Pink', hex: '#ec4899' },
+    { name: 'Sky', hex: '#38bdf8' },
+    { name: 'Navy', hex: '#1e3a8a' },
+    { name: 'Maroon', hex: '#9f1239' },
+    { name: 'White', hex: '#f8fafc' },
+    { name: 'Black', hex: '#111827' },
+    { name: 'Brown', hex: '#92400e' },
 ];
 
-export const DEFAULT_TEAM_COLOR: Record<Side, string> = {
-    [Side.Team1]: '#2563eb',
-    [Side.Team2]: '#dc2626',
+/** Palette index used when a team never picked one: team 1 blue, team 2 red. */
+export const DEFAULT_TEAM_COLOR_ID: Record<Side, number> = {
+    [Side.Team1]: 0,
+    [Side.Team2]: 1,
 };
+
+export const DEFAULT_TEAM_COLOR: Record<Side, string> = {
+    [Side.Team1]: TEAM_COLORS[0].hex,
+    [Side.Team2]: TEAM_COLORS[1].hex,
+};
+
+/** Hex of a stored colour index; unknown or missing ids fall back to `fallback`. */
+export function teamColorHex(id: number | undefined | null, fallback: string): string {
+    return id !== undefined && id !== null && TEAM_COLORS[id] ? TEAM_COLORS[id].hex : fallback;
+}
 
 type Rgb = [number, number, number];
 
@@ -134,12 +151,18 @@ const CLASH_DISTANCE = 150;
  * switches to its alternate kit when the shirts are too alike.
  */
 export function resolveKits(color1: string | undefined, color2: string | undefined): Record<Side, TeamKit> {
+    return resolveKitsInfo(color1, color2).kits;
+}
+
+/** As `resolveKits`, plus whether team 2 had to switch to its away kit. */
+export function resolveKitsInfo(color1: string | undefined, color2: string | undefined): { kits: Record<Side, TeamKit>; team2Away: boolean } {
     const k1 = kitFromColor(color1 || DEFAULT_TEAM_COLOR[Side.Team1]);
     let k2 = kitFromColor(color2 || DEFAULT_TEAM_COLOR[Side.Team2]);
     if (distance(parseHex(k1.shirt)!, parseHex(k2.shirt)!) < CLASH_DISTANCE) {
         k2 = alternateKit(color2 || DEFAULT_TEAM_COLOR[Side.Team2]);
         // Still too close (e.g. team 1 plays in white): fall back to black.
         if (distance(parseHex(k1.shirt)!, parseHex(k2.shirt)!) < CLASH_DISTANCE) k2 = kitFromColor('#111827');
+        return { kits: { [Side.Team1]: k1, [Side.Team2]: k2 }, team2Away: true };
     }
-    return { [Side.Team1]: k1, [Side.Team2]: k2 };
+    return { kits: { [Side.Team1]: k1, [Side.Team2]: k2 }, team2Away: false };
 }

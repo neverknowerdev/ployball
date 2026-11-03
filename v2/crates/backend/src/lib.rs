@@ -340,8 +340,15 @@ fn set_home_chain(chain_id: u64) -> Res<User> {
 // ---------------------------------------------------------------- teams
 
 #[update]
-fn create_team(name: String, country: u16) -> Res<TeamView> {
-    state::with_mut(|s| teams::create_team(s, msg_caller(), time(), name, country))
+fn create_team(name: String, country: u16, color: Option<u8>) -> Res<TeamView> {
+    state::with_mut(|s| teams::create_team(s, msg_caller(), time(), name, country, color))
+}
+
+/// Change the caller's kit colour (palette index below 12). Games already
+/// running keep the colour they started with.
+#[update]
+fn set_team_color(color: u8) -> Res<TeamView> {
+    state::with_mut(|s| teams::set_color(s, msg_caller(), time(), color))
 }
 
 #[query]

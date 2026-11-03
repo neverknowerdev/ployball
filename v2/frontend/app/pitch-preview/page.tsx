@@ -10,7 +10,11 @@ import { PlayerFigure } from '@/app/game/PlayerFigure';
 import { TopDownPlayer } from '@/app/game/TopDownPlayer';
 import { TokenPlayer } from '@/app/game/TokenPlayer';
 import { PITCH_THEMES, PitchTheme, usePitchTheme } from '@/lib/pitchTheme';
-import { DEFAULT_TEAM_COLOR, resolveKits, Role, ROLE_NAMES, TEAM_COLORS } from '@/lib/kits';
+import { DEFAULT_TEAM_COLOR_ID, kitFromColor, resolveKits, Role, ROLE_NAMES, TEAM_COLORS } from '@/lib/kits';
+import { TeamColorPicker } from '@/app/components/TeamColorPicker';
+import { SettingsModal } from '@/app/components/SettingsModal';
+import { ScoreCard } from '@/app/game/ScoreCard';
+import { resolveKitsInfo } from '@/lib/kits';
 
 const p = (x: number, y: number) => ({ x, y });
 
@@ -36,29 +40,28 @@ const SCENES: Record<string, { label: string; board: Board }> = {
     },
 };
 
-function ColorPicker({ label, value, onChange }: { label: string; value: string; onChange: (c: string) => void }) {
+function ColorPicker({ label, value, onChange }: { label: string; value: number; onChange: (c: number) => void }) {
     return (
         <div className="flex items-center gap-2 flex-wrap">
             <span className="text-sm font-semibold w-16">{label}</span>
-            {TEAM_COLORS.map((c) => (
-                <button
-                    key={c}
-                    onClick={() => onChange(c)}
-                    aria-label={c}
-                    className={`w-7 h-7 rounded-full border-2 ${value === c ? 'border-black scale-110' : 'border-gray-300'}`}
-                    style={{ background: c }}
-                />
-            ))}
-            <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="w-8 h-8" />
+            <TeamColorPicker value={value} onChange={onChange} />
         </div>
     );
 }
 
 export default function PitchPreview() {
-    const [c1, setC1] = useState(DEFAULT_TEAM_COLOR[Side.Team1]);
-    const [c2, setC2] = useState(DEFAULT_TEAM_COLOR[Side.Team2]);
+    const [c1, setC1] = useState(DEFAULT_TEAM_COLOR_ID[Side.Team1]);
+    const [c2, setC2] = useState(DEFAULT_TEAM_COLOR_ID[Side.Team2]);
+    const [autoAway, setAutoAway] = useState(true);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const team2Away = useMemo(() => resolveKitsInfo(TEAM_COLORS[c1].hex, TEAM_COLORS[c2].hex).team2Away, [c1, c2]);
     const [scene, setScene] = useState<keyof typeof SCENES>('duels');
-    const kits = useMemo(() => resolveKits(c1, c2), [c1, c2]);
+    const kits = useMemo(
+        () => (autoAway
+            ? resolveKits(TEAM_COLORS[c1].hex, TEAM_COLORS[c2].hex)
+            : { [Side.Team1]: kitFromColor(TEAM_COLORS[c1].hex), [Side.Team2]: kitFromColor(TEAM_COLORS[c2].hex) }),
+        [c1, c2, autoAway],
+    );
     const [theme, setTheme] = usePitchTheme();
 
     return (
@@ -69,6 +72,10 @@ export default function PitchPreview() {
                 <div className="bg-white rounded-lg p-3 space-y-2 shadow">
                     <ColorPicker label="Team 1" value={c1} onChange={setC1} />
                     <ColorPicker label="Team 2" value={c2} onChange={setC2} />
+                    <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={autoAway} onChange={(e) => setAutoAway(e.target.checked)} data-testid="auto-away" />
+                        Away kit when colours clash
+                    </label>
                     <div className="flex gap-2 pt-1">
                         {PITCH_THEMES.map((t) => (
                             <button key={t.id} onClick={() => setTheme(t.id)} className={`px-3 py-1 rounded ${theme === t.id ? 'bg-green-700 text-white' : 'bg-gray-200'}`}>
@@ -83,6 +90,27 @@ export default function PitchPreview() {
                             </button>
                         ))}
                     </div>
+                </div>
+
+                <div className="bg-white rounded-lg p-3 shadow">
+                    <ScoreCard
+                        team1={{ name: 'Lions FC', home_chain: 'eip155:8453' }}
+                        team2={{ name: 'Night Owls', home_chain: 'eip155:4663' }}
+                        score1={1}
+                        score2={0}
+                        kits={kits}
+                        team2Away={autoAway && team2Away}
+                        mySide={Side.Team1}
+                    />
+                    <button onClick={() => setSettingsOpen(true)} className="text-sm text-blue-600 hover:underline">Open settings</button>
+                    <SettingsModal
+                        isOpen={settingsOpen}
+                        onClose={() => setSettingsOpen(false)}
+                        teamColor={c1}
+                        onSaveColor={async (id) => setC1(id)}
+                        theme={theme}
+                        onTheme={setTheme}
+                    />
                 </div>
 
                 <div className="bg-white rounded-lg p-3 shadow" data-testid="lineup">
@@ -106,6 +134,24 @@ export default function PitchPreview() {
 
                 <div data-testid="pitch">
                     <Pitch board={SCENES[scene].board} kits={kits} idPrefix="preview" theme={theme} />
+                </div>
+
+                <div className="rounded-lg p-3 shadow grid grid-cols-3 sm:grid-cols-4 gap-2" style={{ background: '#16a34a' }} data-testid="palette">
+                    {TEAM_COLORS.map((c, id) => {
+                        const kit = kitFromColor(c.hex);
+                        return (
+                            <div key={c.hex} className="flex flex-col items-center rounded p-1" style={{ background: 'rgba(34,197,94,0.3)' }}>
+                                <div className="flex">
+                                    {theme === PitchTheme.Figures
+                                        ? [Role.Goalkeeper, Role.Forward].map((r) => <PlayerFigure key={r} uid={`pal-${id}-${r}`} role={r} kit={kit} facing="right" className="w-12 h-14" />)
+                                        : theme === PitchTheme.TopDown
+                                            ? [Role.Goalkeeper, Role.Forward].map((r) => <TopDownPlayer key={r} uid={`pal-${id}-${r}`} role={r} kit={kit} facing="right" className="w-12 h-12" />)
+                                            : [Role.Goalkeeper, Role.Forward].map((r) => <TokenPlayer key={r} role={r} kit={kit} facing="right" className="w-12 h-12" />)}
+                                </div>
+                                <span className="text-xs text-white font-semibold">{c.name}</span>
+                            </div>
+                        );
+                    })}
                 </div>
             </div>
         </div>
