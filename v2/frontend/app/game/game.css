@@ -249,8 +249,7 @@
     pointer-events: none;
     background:
         linear-gradient(90deg, var(--c1) 0 50%, var(--c2) 50% 100%) top / 100% 4px no-repeat,
-        linear-gradient(90deg, var(--c1) 0 50%, var(--c2) 50% 100%) bottom / 100% 4px no-repeat,
-        rgba(255, 255, 255, 0.28);
+        linear-gradient(90deg, var(--c1) 0 50%, var(--c2) 50% 100%) bottom / 100% 4px no-repeat;
     border-radius: 3px;
 }
 
