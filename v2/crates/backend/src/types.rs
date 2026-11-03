@@ -91,12 +91,20 @@ pub struct Settings {
     /// the Glicko-2 1500 scale. `None` = 150. A setting so a rating
     /// rescale only needs a settings update.
     pub lobby_near_rating: Option<u64>,
+    /// Seconds between storage housekeeping runs; `None` = one day. Expiry is
+    /// checked on read, so this only bounds how long dead records linger.
+    pub housekeeping_interval_secs: Option<u64>,
 }
 
 pub const DEFAULT_LOBBY_NEAR_RATING: u64 = 150;
 pub const DEFAULT_LOBBY_LISTED_SECS: u64 = 30 * 60;
 pub const DEFAULT_START_REQUEST_SECS: u64 = 30;
 pub const DEFAULT_LIVE_STALE_SECS: u64 = 15 * 60;
+
+/// Default housekeeping period (one day).
+pub const DEFAULT_HOUSEKEEPING_SECS: u64 = DAY_SECS;
+/// Allowed range for `housekeeping_interval_secs`: one hour to one week.
+pub const HOUSEKEEPING_SECS_RANGE: std::ops::RangeInclusive<u64> = 3_600..=7 * DAY_SECS;
 
 impl Settings {
     pub fn lobby_listed_secs(&self) -> u64 {
@@ -110,6 +118,9 @@ impl Settings {
     }
     pub fn lobby_near_rating(&self) -> u64 {
         self.lobby_near_rating.unwrap_or(DEFAULT_LOBBY_NEAR_RATING)
+    }
+    pub fn housekeeping_secs(&self) -> u64 {
+        self.housekeeping_interval_secs.unwrap_or(DEFAULT_HOUSEKEEPING_SECS)
     }
 }
 
@@ -134,6 +145,7 @@ impl Default for Settings {
             start_request_secs: None,
             live_stale_secs: None,
             lobby_near_rating: None,
+            housekeeping_interval_secs: None,
         }
     }
 }
@@ -166,6 +178,7 @@ pub struct SettingsUpdate {
     pub start_request_secs: Option<u64>,
     pub live_stale_secs: Option<u64>,
     pub lobby_near_rating: Option<u64>,
+    pub housekeeping_interval_secs: Option<u64>,
 }
 
 /// Init / upgrade argument. Everything is optional so `()` and `(null)` work.

@@ -225,6 +225,17 @@ impl Store {
         r
     }
 
+    /// Folds `bytes` into the private entropy pool: `sha256(pool || bytes)`.
+    pub fn mix_entropy(&mut self, bytes: &[u8]) {
+        use sha2::{Digest, Sha256};
+        self.update_meta(|m| {
+            let mut h = Sha256::new();
+            h.update(&m.entropy);
+            h.update(bytes);
+            m.entropy = h.finalize().to_vec();
+        })
+    }
+
     pub fn user(&self, id: UserId) -> Option<User> {
         self.users.get(&id).map(|u| u.0)
     }

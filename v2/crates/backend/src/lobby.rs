@@ -20,6 +20,12 @@ pub fn check_policy(s: &Store, user: &User, mode: GameMode) -> Res<()> {
     Ok(())
 }
 
+/// A queue entry is live for `request_ttl_secs` after it was made; expiry is
+/// decided at read time, `expire` only reclaims the storage.
+pub fn queue_entry_live(joined_at: Timestamp, request_ttl_secs: u64, now: Timestamp) -> bool {
+    joined_at + request_ttl_secs * SECOND > now
+}
+
 fn my_team(s: &Store, user: &User) -> Res<Team> {
     user.team_id.and_then(|id| s.team(id)).ok_or_else(|| "create a team first".to_string())
 }
@@ -127,6 +133,11 @@ pub fn join_queue(s: &mut Store, caller: Principal, now: Timestamp) -> Res<Optio
     if mine.active_game.is_some() {
         return Err("finish your current game first".into());
     }
+    let ttl = s.settings().request_ttl_secs;
+    let stale: Vec<TeamId> = s.queue.iter().filter(|e| !queue_entry_live(e.value(), ttl, now)).map(|e| *e.key()).collect();
+    for t in stale {
+        s.queue.remove(&t);
+    }
     let opponent = s.queue.iter().map(|e| (*e.key(), e.value())).filter(|(t, _)| *t != mine.id).min_by_key(|(_, at)| *at).map(|(t, _)| t);
     match opponent {
         Some(other) => {
@@ -168,18 +179,19 @@ pub fn lobby(s: &Store, caller: Principal, now: Timestamp) -> Res<Lobby> {
     }
     let hosting = crate::lobbies::hosted_by(s, team.id, now).and_then(|l| crate::lobbies::view(s, &l, now));
     let joined = crate::lobbies::joined_by(s, team.id, now).and_then(|l| crate::lobbies::view(s, &l, now));
-    Ok(Lobby { incoming, outgoing, in_queue: s.queue.contains_key(&team.id), active_game: team.active_game, hosting, joined })
+    let in_queue = s.queue.get(&team.id).is_some_and(|at| queue_entry_live(at, s.settings().request_ttl_secs, now));
+    Ok(Lobby { incoming, outgoing, in_queue, active_game: team.active_game, hosting, joined })
 }
 
-/// Timer job: drops expired invites and stale queue entries.
+/// Housekeeping: drops expired invites and stale queue entries.
 pub fn expire(s: &mut Store, now: Timestamp) {
     let expired: Vec<RequestId> = s.requests.values().map(|r| r.0).filter(|r| r.expires_at <= now).map(|r| r.id).collect();
     for id in expired {
         close_request(s, now, id, "expired");
     }
     crate::lobbies::expire(s, now);
-    let ttl = s.settings().request_ttl_secs * SECOND;
-    let stale: Vec<TeamId> = s.queue.iter().filter(|e| e.value() + ttl <= now).map(|e| *e.key()).collect();
+    let ttl = s.settings().request_ttl_secs;
+    let stale: Vec<TeamId> = s.queue.iter().filter(|e| !queue_entry_live(e.value(), ttl, now)).map(|e| *e.key()).collect();
     for t in stale {
         s.queue.remove(&t);
     }

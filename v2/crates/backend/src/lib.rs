@@ -35,12 +35,13 @@ pub const VERSION: &str = match option_env!("PLOYBALL_VERSION") {
     Some(v) => v,
     None => env!("CARGO_PKG_VERSION"),
 };
-const TICK_SECS: u64 = 5;
-/// Refresh the entropy pool every 12 ticks (one minute).
-const ENTROPY_EVERY: u64 = 12;
 
 thread_local! {
-    static TICKS: Cell<u64> = const { Cell::new(0) };
+    /// The housekeeping interval, kept so a settings change can re-arm it.
+    static HOUSEKEEPING_TIMER: Cell<Option<ic_cdk_timers::TimerId>> = const { Cell::new(None) };
+    /// Game -> the turn its resolution retry chain is for (at most one chain
+    /// per game). A chain for an older turn never blocks or clears a newer one.
+    static RETRYING: std::cell::RefCell<std::collections::BTreeMap<GameId, u32>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
 // ---------------------------------------------------------------- lifecycle
@@ -71,21 +72,117 @@ fn post_upgrade(args: Option<InitArgs>) {
 
 fn start_timers() {
     ic_cdk_timers::set_timer(Duration::ZERO, refresh_entropy());
-    ic_cdk_timers::set_timer_interval(Duration::from_secs(TICK_SECS), || async {
-        let now = time();
-        state::with_mut(|s| lobby::expire(s, now));
-        let tick = TICKS.with(|t| {
-            t.set(t.get() + 1);
-            t.get()
-        });
-        for (game_id, turn) in state::with(games::games_awaiting_resolution) {
-            ic_cdk::futures::spawn(async move {
-                resolve_with_fresh_randomness(game_id, turn, None).await;
-            });
+    arm_housekeeping();
+    for (game_id, turn) in state::with(games::games_awaiting_resolution) {
+        schedule_resolution_retry(game_id, turn, Duration::ZERO);
+    }
+}
+
+/// (Re)starts the housekeeping interval from the current setting.
+fn arm_housekeeping() {
+    if let Some(old) = HOUSEKEEPING_TIMER.with(|t| t.take()) {
+        ic_cdk_timers::clear_timer(old);
+    }
+    let secs = state::with(|s| s.settings().housekeeping_secs());
+    let id = ic_cdk_timers::set_timer_interval(Duration::from_secs(secs), || async {
+        housekeeping().await;
+    });
+    HOUSEKEEPING_TIMER.with(|t| t.set(Some(id)));
+}
+
+/// Storage-only cleanup: reads already treat expired records as absent.
+pub fn purge_expired(s: &mut state::Store, now: Timestamp) {
+    lobby::expire(s, now);
+    auth::cleanup(s, now);
+}
+
+/// Daily job: purge expired records, retry any game still awaiting its
+/// randomness (safety net behind the failure-driven retries), top up entropy.
+async fn housekeeping() {
+    state::with_mut(|s| purge_expired(s, time()));
+    for (game_id, turn) in state::with(games::games_awaiting_resolution) {
+        schedule_resolution_retry(game_id, turn, Duration::ZERO);
+    }
+    refresh_entropy().await;
+}
+
+/// Runs housekeeping now. Admins and controllers only.
+#[update]
+async fn admin_housekeeping() -> Res<()> {
+    let caller = msg_caller();
+    if !state::with(|s| is_admin(s, &caller)) {
+        return Err("admins only".into());
+    }
+    housekeeping().await;
+    Ok(())
+}
+
+/// Seconds to wait before retry number `attempt` (0-based): 5, 15, 60, then
+/// 300 each, `None` once about an hour of attempts has been spent.
+pub fn retry_delay(attempt: u32) -> Option<u64> {
+    const BUDGET_SECS: u64 = 3_600;
+    let delay = |n: u32| match n {
+        0 => 5,
+        1 => 15,
+        2 => 60,
+        _ => 300,
+    };
+    let spent: u64 = (0..attempt).map(delay).sum();
+    (spent < BUDGET_SECS).then(|| delay(attempt))
+}
+
+fn still_awaiting(game_id: GameId, turn: u32) -> bool {
+    state::with(|s| s.game(game_id).is_some_and(|g| games::awaiting_resolution(&g, turn)))
+}
+
+/// Starts a retry chain for `(game_id, turn)` unless one for that turn is
+/// already scheduled. A chain left over from an earlier turn is superseded.
+/// The first attempt runs after `first_delay`, later ones follow `retry_delay`.
+fn schedule_resolution_retry(game_id: GameId, turn: u32, first_delay: Duration) {
+    if RETRYING.with(|r| claim_retry_slot(&mut r.borrow_mut(), game_id, turn)) {
+        arm_retry(game_id, turn, 0, first_delay);
+    }
+}
+
+/// Records `turn` as the game's retry chain. False if that turn already has one.
+pub fn claim_retry_slot(slots: &mut std::collections::BTreeMap<GameId, u32>, game_id: GameId, turn: u32) -> bool {
+    slots.insert(game_id, turn) != Some(turn)
+}
+
+/// Frees the game's slot only if it still belongs to `turn`.
+pub fn release_retry_slot(slots: &mut std::collections::BTreeMap<GameId, u32>, game_id: GameId, turn: u32) {
+    if slots.get(&game_id) == Some(&turn) {
+        slots.remove(&game_id);
+    }
+}
+
+/// True while `(game_id, turn)` still owns the game's retry slot.
+fn owns_retry(game_id: GameId, turn: u32) -> bool {
+    RETRYING.with(|r| r.borrow().get(&game_id) == Some(&turn))
+}
+
+/// Ends this chain, leaving a newer turn's chain in place.
+fn end_retry(game_id: GameId, turn: u32) {
+    RETRYING.with(|r| release_retry_slot(&mut r.borrow_mut(), game_id, turn));
+}
+
+fn arm_retry(game_id: GameId, turn: u32, attempt: u32, delay: Duration) {
+    ic_cdk_timers::set_timer(delay, async move {
+        if !owns_retry(game_id, turn) {
+            return; // superseded by a newer turn's chain
         }
-        if tick.is_multiple_of(ENTROPY_EVERY) {
-            state::with_mut(|s| auth::cleanup(s, now));
-            refresh_entropy().await;
+        if !still_awaiting(game_id, turn) {
+            end_retry(game_id, turn);
+            return;
+        }
+        if let Fresh::Applied(_) = resolve_with_fresh_randomness(game_id, turn, None).await {
+            end_retry(game_id, turn);
+            return;
+        }
+        match retry_delay(attempt + 1) {
+            Some(secs) if owns_retry(game_id, turn) && still_awaiting(game_id, turn) => arm_retry(game_id, turn, attempt + 1, Duration::from_secs(secs)),
+            // Resolved meanwhile, superseded, or out of budget: housekeeping covers the rest.
+            _ => end_retry(game_id, turn),
         }
     });
 }
@@ -93,15 +190,7 @@ fn start_timers() {
 /// Mixes fresh `raw_rand` bytes into the private entropy pool.
 async fn refresh_entropy() {
     if let Some(bytes) = raw_rand().await {
-        use sha2::{Digest, Sha256};
-        state::with_mut(|s| {
-            s.update_meta(|m| {
-                let mut h = Sha256::new();
-                h.update(&m.entropy);
-                h.update(&bytes);
-                m.entropy = h.finalize().to_vec();
-            })
-        });
+        state::with_mut(|s| s.mix_entropy(&bytes));
     }
 }
 
@@ -142,6 +231,12 @@ fn apply_settings(s: &mut state::Store, u: SettingsUpdate) -> Res<Settings> {
     }
     if let Some(x) = u.lobby_near_rating {
         v.lobby_near_rating = Some(x);
+    }
+    if let Some(x) = u.housekeeping_interval_secs {
+        v.housekeeping_interval_secs = Some(x);
+    }
+    if !HOUSEKEEPING_SECS_RANGE.contains(&v.housekeeping_secs()) {
+        return Err("housekeeping interval must be between 1 hour and 7 days".into());
     }
     if v.min_session_ttl_secs > v.default_session_ttl_secs || v.default_session_ttl_secs > v.max_session_ttl_secs {
         return Err("session lengths must satisfy min <= default <= max".into());
@@ -190,6 +285,7 @@ fn admin_update_settings(update: SettingsUpdate) -> Res<Settings> {
         s.emit(now, EventKind::SettingsChanged { by: caller });
         Ok(v)
     })
+    .inspect(|_| arm_housekeeping())
 }
 
 // ---------------------------------------------------------------- auth
@@ -406,15 +502,19 @@ async fn commit_moves(game_id: GameId, turn: u32, moves: Vec<Move>) -> Res<Commi
         return Ok(committed);
     }
     match resolve_with_fresh_randomness(game_id, turn, Some(caller)).await {
-        Some(r) => Ok(r),
-        // `raw_rand` failed: the turn stays committed and the timer retries.
-        None => Ok(committed),
+        Fresh::Applied(Some(r)) => Ok(r),
+        Fresh::Applied(None) | Fresh::InFlight => Ok(committed),
+        // `raw_rand` failed: the turn stays committed; retry with backoff.
+        Fresh::RandFailed => {
+            schedule_resolution_retry(game_id, turn, Duration::from_secs(retry_delay(0).unwrap_or(5)));
+            Ok(committed)
+        }
     }
 }
 
 thread_local! {
-    /// Games with a `raw_rand` call in flight, so the timer doesn't start a
-    /// second one. Not stable: after an upgrade the timer just retries.
+    /// Games with a `raw_rand` call in flight, so a retry doesn't start a
+    /// second one. Not stable: after an upgrade `start_timers` retries.
     static RESOLVING: std::cell::RefCell<std::collections::BTreeSet<GameId>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
 }
 
@@ -423,17 +523,32 @@ async fn raw_rand() -> Option<Vec<u8>> {
     res.ok().and_then(|r| r.candid::<Vec<u8>>().ok())
 }
 
-async fn resolve_with_fresh_randomness(game_id: GameId, turn: u32, caller: Option<Principal>) -> Option<CommitResult> {
+/// Outcome of `resolve_with_fresh_randomness`.
+enum Fresh {
+    /// Another `raw_rand` call for this game is already in flight.
+    InFlight,
+    /// `raw_rand` failed; nothing was changed.
+    RandFailed,
+    /// The randomness was applied (`None` if the turn was no longer pending).
+    Applied(Option<CommitResult>),
+}
+
+async fn resolve_with_fresh_randomness(game_id: GameId, turn: u32, caller: Option<Principal>) -> Fresh {
     if !RESOLVING.with(|r| r.borrow_mut().insert(game_id)) {
-        return None;
+        return Fresh::InFlight;
     }
     let bytes = raw_rand().await;
     RESOLVING.with(|r| r.borrow_mut().remove(&game_id));
-    let bytes = bytes?;
-    state::with_mut(|s| {
+    let Some(bytes) = bytes else {
+        return Fresh::RandFailed;
+    };
+    Fresh::Applied(state::with_mut(|s| {
         let viewer = caller.and_then(|c| auth::require_user(s, &c, time()).ok()).map(|u| u.id);
-        games::resolve_pending(s, viewer, time(), game_id, turn, &bytes).ok()
-    })
+        let r = games::resolve_pending(s, viewer, time(), game_id, turn, &bytes).ok();
+        // The bytes are used; fold them into the pool too.
+        s.mix_entropy(&bytes);
+        r
+    }))
 }
 
 /// Ends the game 3:0 for the caller when they moved in time and the
