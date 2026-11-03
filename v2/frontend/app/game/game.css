@@ -639,5 +639,5 @@ field lines
 }
 /* The viewer's own players: a white outline, so they're easy to find. */
 .player.mine svg {
-    filter: drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff);
+    filter: drop-shadow(0 0 0.6px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 0.4px rgba(255, 255, 255, 0.6));
 }
