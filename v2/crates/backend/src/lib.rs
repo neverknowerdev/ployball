@@ -58,11 +58,10 @@ fn init(args: Option<InitArgs>) {
 
 #[post_upgrade]
 fn post_upgrade(args: Option<InitArgs>) {
-    // Stable structures need no migration; the old turn format (MemoryId 10)
-    // is dropped, its history is not converted.
+    // Must run before anything loads the store: "elo" fields became "rating".
+    state::migrate_renamed_fields();
+    // The old turn format (MemoryId 10) is dropped, its history is not converted.
     state::with_mut(games::clear_legacy_turns);
-    // "elo" fields were renamed to "rating"; store everything in the new format.
-    state::with_mut(state::rewrite_teams_and_games);
     // Ratings moved from Elo (×100 scale) to Glicko-2 (1500 scale).
     state::with_mut(teams::reset_unrated_ratings);
     // Timers must be re-armed.

@@ -24,30 +24,50 @@ impl<T: CandidType + for<'de> Deserialize<'de>> Storable for Stored<T> {
         candid::encode_one(&self.0).expect("candid encode")
     }
     fn from_bytes(bytes: Cow<[u8]>) -> Self {
-        match candid::decode_one(&bytes) {
-            Ok(v) => Stored(v),
-            Err(e) => Stored(decode_with_renamed_fields(&bytes).unwrap_or_else(|| panic!("candid decode: {e}"))),
-        }
+        Stored(candid::decode_one(&bytes).expect("candid decode"))
     }
     const BOUND: Bound = Bound::Unbounded;
 }
 
-/// Record fields renamed since data was first stored, as (old, new). A record
-/// that no longer decodes is retried with these renamed. `post_upgrade`
-/// rewrites teams and games once, so this is only a safety net after that.
-const RENAMED_FIELDS: &[(&str, &str)] = &[
-    // Elo -> Glicko-2 (2026-11): "ELO" became "rating" everywhere.
-    ("elo", "rating"),
-    ("elo_before", "rating_before"),
-    ("elo_after", "rating_after"),
-];
+// ---------------------------------------------------------------- one-off migration
+// Elo -> Glicko-2 release (2026-11): "elo" fields became "rating". Delete this
+// section (and candid's `value` feature) once that release is deployed.
 
-fn decode_with_renamed_fields<T: CandidType + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Option<T> {
+const RENAMED_FIELDS: &[(&str, &str)] = &[("elo", "rating"), ("elo_before", "rating_before"), ("elo_after", "rating_after")];
+
+/// Rewrites stored teams and games that still use the old field names. Runs
+/// in `post_upgrade` before the store is first loaded, on the raw bytes, so
+/// the normal decoder never sees the old format. A record that can't be
+/// converted traps, which rolls the upgrade back.
+pub fn migrate_renamed_fields() {
+    migrate_map::<Team>(TEAMS);
+    migrate_map::<Game>(GAMES);
+}
+
+fn migrate_map<T: CandidType + for<'de> Deserialize<'de>>(id: MemoryId) {
+    let mut map: StableBTreeMap<u64, Vec<u8>, Mem> = StableBTreeMap::init(mem(id));
+    let old: Vec<(u64, Vec<u8>)> = map.iter().map(|e| (*e.key(), e.value())).filter(|(_, b)| candid::decode_one::<T>(b).is_err()).collect();
+    for (key, bytes) in old {
+        let converted = convert_renamed_fields::<T>(&bytes).unwrap_or_else(|| ic_cdk::trap(format!("can't migrate record {key} in memory {id:?}")));
+        map.insert(key, converted);
+    }
+}
+
+/// Writes raw bytes into the teams or games map, for migration tests.
+#[cfg(test)]
+pub fn put_raw(games: bool, key: u64, bytes: Vec<u8>) {
+    let mut map: StableBTreeMap<u64, Vec<u8>, Mem> = StableBTreeMap::init(mem(if games { GAMES } else { TEAMS }));
+    map.insert(key, bytes);
+}
+
+/// `bytes` with the old field names renamed, re-encoded so they decode as `T`.
+pub fn convert_renamed_fields<T: CandidType + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut args = candid::IDLArgs::from_bytes(bytes).ok()?;
     args.args.iter_mut().for_each(rename_fields);
     // Re-encoding with the values' own types is safe: an empty vec or a
     // missing `opt` is typed `empty`, which decodes into any target type.
-    candid::decode_one(&args.to_bytes().ok()?).ok()
+    let value: T = candid::decode_one(&args.to_bytes().ok()?).ok()?;
+    candid::encode_one(&value).ok()
 }
 
 fn rename_fields(v: &mut candid::IDLValue) {
@@ -67,22 +87,6 @@ fn rename_fields(v: &mut candid::IDLValue) {
         IDLValue::Opt(inner) => rename_fields(inner),
         IDLValue::Vec(items) => items.iter_mut().for_each(rename_fields),
         _ => {}
-    }
-}
-
-/// Rewrites every team and game in the current format (see RENAMED_FIELDS).
-pub fn rewrite_teams_and_games(s: &mut Store) {
-    let teams: Vec<u64> = s.teams.keys().collect();
-    for id in teams {
-        if let Some(t) = s.teams.get(&id) {
-            s.teams.insert(id, t);
-        }
-    }
-    let games: Vec<u64> = s.games.keys().collect();
-    for id in games {
-        if let Some(g) = s.games.get(&id) {
-            s.games.insert(id, g);
-        }
     }
 }
 

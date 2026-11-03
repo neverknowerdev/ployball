@@ -4,8 +4,6 @@
 use crate::types::*;
 use crate::{auth, email, eth, games, ledger, lobby, state, teams};
 use candid::Principal;
-use ic_stable_structures::Storable;
-use std::borrow::Cow;
 use k256::ecdsa::SigningKey;
 use ployball_engine::{Move, MoveType, Pos, Side};
 
@@ -634,7 +632,7 @@ fn teams_stored_before_glicko_still_decode() {
     // renamed on read and the missing Glicko fields decode as None.
     let bytes = candid::encode_one(&old).unwrap();
     assert!(candid::decode_one::<Team>(&bytes).is_err());
-    let team = <state::Stored<Team> as Storable>::from_bytes(Cow::Owned(bytes)).0;
+    let team: Team = candid::decode_one(&state::convert_renamed_fields::<Team>(&bytes).unwrap()).unwrap();
     assert_eq!((team.id, team.rating, team.wins, team.glicko, team.rated_at), (7, 10_000, 1, None, None));
 }
 
@@ -668,21 +666,30 @@ fn encode_with_old_field_names<T: candid::CandidType>(value: &T) -> Vec<u8> {
 
 #[test]
 fn records_with_old_elo_field_names_are_migrated_on_upgrade() {
-    let (a, b, ta, tb) = setup_two_teams();
-    let game = play_a_turn_then_b_surrenders(&a, &b, tb, T0);
-    let team = state::with(|s| s.team(ta)).unwrap();
+    // Build a real team and game in another thread (its own fresh canister
+    // state), so this thread's state is untouched until the upgrade runs.
+    let (team, game) = std::thread::spawn(|| {
+        let (a, b, ta, tb) = setup_two_teams();
+        let game = play_a_turn_then_b_surrenders(&a, &b, tb, T0);
+        (state::with(|s| s.team(ta)).unwrap(), game)
+    })
+    .join()
+    .unwrap();
 
-    // Old-format bytes decode into the current types unchanged.
-    let old_game = encode_with_old_field_names(&game);
-    assert!(candid::decode_one::<Game>(&old_game).is_err());
-    assert_eq!(<state::Stored<Game> as Storable>::from_bytes(Cow::Owned(old_game)).0, game);
+    // Old-format bytes don't decode as-is, and convert back to the same value.
     let old_team = encode_with_old_field_names(&team);
+    let old_game = encode_with_old_field_names(&game);
     assert!(candid::decode_one::<Team>(&old_team).is_err());
-    assert_eq!(<state::Stored<Team> as Storable>::from_bytes(Cow::Owned(old_team)).0, team);
+    assert!(candid::decode_one::<Game>(&old_game).is_err());
 
-    // The upgrade pass rewrites stored records; they read back the same.
-    state::with_mut(state::rewrite_teams_and_games);
-    assert_eq!(state::with(|s| s.team(ta)).unwrap(), team);
+    // As stored before the release; post_upgrade migrates before the store loads.
+    state::put_raw(false, team.id, old_team);
+    state::put_raw(true, game.id, old_game);
+    state::migrate_renamed_fields();
+    assert_eq!(state::with(|s| s.team(team.id)).unwrap(), team);
+    assert_eq!(state::with(|s| s.game(game.id)).unwrap(), game);
+    // Running it again on migrated data changes nothing.
+    state::migrate_renamed_fields();
     assert_eq!(state::with(|s| s.game(game.id)).unwrap(), game);
 }
 
