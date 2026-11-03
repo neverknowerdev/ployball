@@ -2,6 +2,7 @@
 
 use candid::{CandidType, Principal};
 use serde::{Deserialize, Serialize};
+use ployball_engine::rating::Rating;
 use ployball_engine::{Board, Clash, Frame, Move, Side};
 
 pub type UserId = u64;
@@ -239,7 +240,8 @@ pub struct Team {
     pub name: String,
     /// Country id from countryList.json, as in v1.
     pub country: u16,
-    pub elo: u64,
+    /// Rounded Glicko-2 rating (1500 scale), kept for sorting and views.
+    pub rating: u64,
     pub created_at: Timestamp,
     pub games: u64,
     pub wins: u64,
@@ -249,6 +251,22 @@ pub struct Team {
     pub goals_against: u64,
     pub active_game: Option<GameId>,
     pub outgoing_request: Option<RequestId>,
+    /// Full Glicko-2 state; `None` means a team that has not played a rated
+    /// game yet (1500 ± 350).
+    pub glicko: Option<Rating>,
+    /// When `glicko` was last updated; RD grows from here while idle.
+    pub rated_at: Option<Timestamp>,
+}
+
+impl Team {
+    /// Glicko-2 state as of `now`, with RD grown for the idle time.
+    pub fn rating_at(&self, now: Timestamp) -> Rating {
+        let r = self.glicko.unwrap_or_default();
+        match self.rated_at {
+            Some(at) => r.decayed(now.saturating_sub(at)),
+            None => r,
+        }
+    }
 }
 
 /// A team as other players see it, with the owner's chain badge.
@@ -257,7 +275,11 @@ pub struct TeamView {
     pub id: TeamId,
     pub name: String,
     pub country: u16,
-    pub elo: u64,
+    pub rating: u64,
+    /// Rating deviation ("1620 ± 40") as of the last rated game.
+    pub rating_deviation: u64,
+    /// RD above 110: the rating is still settling.
+    pub provisional: bool,
     pub home_chain: String,
     pub verified_human: bool,
     pub games: u64,
@@ -312,13 +334,14 @@ pub enum GameStatus {
     Active,
     /// Played all turns.
     Finished,
-    /// One side missed the turn deadline and the other claimed the win: 3:0
-    /// (no ELO change, as in v1).
+    /// One side missed the turn deadline and the other claimed the win: 3:0,
+    /// rated as a win.
     FinishedByTimeout,
     /// No longer produced: games no longer end on time by themselves. Kept so
     /// stored games still decode.
     Abandoned,
-    /// A player conceded; the opponent wins 3:0, no ELO change.
+    /// A player conceded; the opponent wins 3:0, rated as a win unless no
+    /// turn was played.
     Surrendered,
 }
 
@@ -329,8 +352,12 @@ pub struct GameTeam {
     pub name: String,
     pub country: u16,
     pub home_chain: String,
-    pub elo_before: u64,
-    pub elo_after: Option<u64>,
+    pub rating_before: u64,
+    /// `None` while active and for unrated games.
+    pub rating_after: Option<u64>,
+    /// `Some(true)` for games started on the Glicko-2 1500 scale; `None` for
+    /// older games, whose `rating_before`/`rating_after` are Elo ×100 (10000 = 100.00).
+    pub glicko2: Option<bool>,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]

@@ -12,7 +12,7 @@ use ployball_engine::{new_game_board_for, rating, resolve_turn, validate_moves, 
 fn game_team(s: &Store, team_id: TeamId) -> GameTeam {
     let t = s.team(team_id).expect("team exists");
     let home_chain = s.user(t.owner).map(|u| u.home_chain).unwrap_or_default();
-    GameTeam { team_id, user_id: t.owner, name: t.name, country: t.country, home_chain, elo_before: t.elo, elo_after: None }
+    GameTeam { team_id, user_id: t.owner, name: t.name, country: t.country, home_chain, rating_before: t.rating, rating_after: None, glicko2: Some(true) }
 }
 
 pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, mode: GameMode) -> GameId {
@@ -267,10 +267,61 @@ pub fn claim_timeout_win(s: &mut Store, caller: Principal, now: Timestamp, game_
     Ok(view(&game, Some(user.id)))
 }
 
+/// Rated games between the same two teams in a rolling 24 hours; later ones
+/// still count in history and stats but leave ratings alone, so farming a
+/// second account pays little.
+pub const RATED_GAMES_PER_PAIR_PER_DAY: usize = 3;
+
+/// How many games between `a` and `b` finished since `since` and were rated.
+fn recent_rated_games(s: &Store, a: TeamId, b: TeamId, since: Timestamp) -> usize {
+    // A team plays one game at a time, so each game started after the
+    // previous one finished. Walking back from the newest, once a game
+    // started before `since`, every older one finished before it: stop
+    // there. This covers the whole window however many (unrated) games it
+    // holds, so padding it with instant surrenders can't hide rated ones.
+    let mut count = 0;
+    for entry in s.team_games.range((a, 0)..=(a, u64::MAX)).rev() {
+        let Some(g) = s.game(entry.key().1) else { continue };
+        let in_window = g.finished_at.is_some_and(|f| f >= since);
+        if in_window && g.team1.rating_after.is_some() && (g.team1.team_id == b || g.team2.team_id == b) {
+            count += 1;
+        }
+        if g.created_at < since {
+            break;
+        }
+    }
+    count
+}
+
+/// Whether a game that ended with `status` changes ratings.
+fn is_rated(s: &Store, game: &Game, now: Timestamp, status: GameStatus) -> bool {
+    let rated_status = match status {
+        GameStatus::Finished | GameStatus::FinishedByTimeout => true,
+        // Conceding before a single turn is played is a free exit
+        // (accidental match); after that it is a loss like any other.
+        GameStatus::Surrendered => game.turns_played > 0,
+        GameStatus::Abandoned | GameStatus::Active => false,
+    };
+    let since = now.saturating_sub(DAY_SECS * SECOND);
+    rated_status && recent_rated_games(s, game.team1.team_id, game.team2.team_id, since) < RATED_GAMES_PER_PAIR_PER_DAY
+}
+
+fn apply_ratings(game: &mut Game, t1: &mut Team, t2: &mut Team, now: Timestamp) {
+    let (r1, r2) = rating::rate_game(t1.rating_at(now), t2.rating_at(now), game.score1, game.score2);
+    for (t, r) in [(&mut *t1, r1), (&mut *t2, r2)] {
+        t.glicko = Some(r);
+        t.rated_at = Some(now);
+        t.rating = r.display();
+    }
+    game.team1.rating_after = Some(t1.rating);
+    game.team2.rating_after = Some(t2.rating);
+}
+
 /// `technical_winner` is the side awarded a 3:0 for a timeout or surrender.
 fn finish(s: &mut Store, game: &mut Game, now: Timestamp, status: GameStatus, technical_winner: Option<Side>) {
     let mut t1 = s.team(game.team1.team_id).expect("team exists");
     let mut t2 = s.team(game.team2.team_id).expect("team exists");
+    let rated = is_rated(s, game, now, status);
 
     match status {
         GameStatus::Finished => {
@@ -279,18 +330,13 @@ fn finish(s: &mut Store, game: &mut Game, now: Timestamp, status: GameStatus, te
                 core::cmp::Ordering::Less => Some(Side::Team2),
                 core::cmp::Ordering::Equal => None,
             };
-            let (e1, e2) = rating::new_ratings(game.team1.elo_before, game.team2.elo_before, game.score1, game.score2);
-            t1.elo = e1;
-            t2.elo = e2;
-            game.team1.elo_after = Some(e1);
-            game.team2.elo_after = Some(e2);
             t1.goals_for += game.score1 as u64;
             t1.goals_against += game.score2 as u64;
             t2.goals_for += game.score2 as u64;
             t2.goals_against += game.score1 as u64;
         }
         GameStatus::FinishedByTimeout | GameStatus::Surrendered => {
-            // Technical 3:0; no ELO change (v1 rule for timeouts).
+            // Technical 3:0, rated as a plain win/loss.
             let winner = technical_winner.unwrap_or(Side::Team1);
             game.winner = Some(winner);
             (game.score1, game.score2) = if winner == Side::Team1 { (3, 0) } else { (0, 3) };
@@ -298,6 +344,9 @@ fn finish(s: &mut Store, game: &mut Game, now: Timestamp, status: GameStatus, te
         GameStatus::Abandoned | GameStatus::Active => {
             game.winner = None;
         }
+    }
+    if rated {
+        apply_ratings(game, &mut t1, &mut t2, now);
     }
     if status != GameStatus::Abandoned {
         t1.games += 1;
@@ -334,7 +383,7 @@ fn finish(s: &mut Store, game: &mut Game, now: Timestamp, status: GameStatus, te
     }
 }
 
-/// Lets a player concede: a technical 0:3 loss without ELO change.
+/// Lets a player concede: a technical 0:3 loss, rated once a turn was played.
 pub fn surrender(s: &mut Store, caller: Principal, now: Timestamp, game_id: GameId) -> Res<GameView> {
     let user = require_user(s, &caller, now)?;
     let mut game = s.game(game_id).ok_or("game not found")?;

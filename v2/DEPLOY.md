@@ -5,7 +5,7 @@ Do the steps in order: local first, then preview, then production.
 
 Everything runs as two canisters:
 
-- **backend**: the Rust canister in `crates/backend`. It holds all game state: users, sessions, teams, games, ELO and the sync outbox.
+- **backend**: the Rust canister in `crates/backend`. It holds all game state: users, sessions, teams, games, ratings and the sync outbox.
 - **frontend**: an asset canister serving `frontend/out`, the v1 Next.js app exported as static files. Players open this web app. It runs the same Rust game engine in the browser, compiled to WASM, to plan moves.
 
 Players sign in with an EVM wallet on Base or Robinhood Chain, or with email and password. With a wallet, they sign a text message and the canister checks the signature; no gas or transaction is needed. One account can have both.

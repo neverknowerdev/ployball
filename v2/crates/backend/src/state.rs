@@ -29,6 +29,67 @@ impl<T: CandidType + for<'de> Deserialize<'de>> Storable for Stored<T> {
     const BOUND: Bound = Bound::Unbounded;
 }
 
+// ---------------------------------------------------------------- one-off migration
+// Elo -> Glicko-2 release (2026-11): "elo" fields became "rating". Delete this
+// section (and candid's `value` feature) once that release is deployed.
+
+const RENAMED_FIELDS: &[(&str, &str)] = &[("elo", "rating"), ("elo_before", "rating_before"), ("elo_after", "rating_after")];
+
+/// Rewrites stored teams and games that still use the old field names. Runs
+/// in `post_upgrade` before the store is first loaded, on the raw bytes, so
+/// the normal decoder never sees the old format. A record that can't be
+/// converted traps, which rolls the upgrade back.
+pub fn migrate_renamed_fields() {
+    migrate_map::<Team>(TEAMS);
+    migrate_map::<Game>(GAMES);
+}
+
+fn migrate_map<T: CandidType + for<'de> Deserialize<'de>>(id: MemoryId) {
+    let mut map: StableBTreeMap<u64, Vec<u8>, Mem> = StableBTreeMap::init(mem(id));
+    let old: Vec<(u64, Vec<u8>)> = map.iter().map(|e| (*e.key(), e.value())).filter(|(_, b)| candid::decode_one::<T>(b).is_err()).collect();
+    for (key, bytes) in old {
+        let converted = convert_renamed_fields::<T>(&bytes).unwrap_or_else(|| ic_cdk::trap(format!("can't migrate record {key} in memory {id:?}")));
+        map.insert(key, converted);
+    }
+}
+
+/// Writes raw bytes into the teams or games map, for migration tests.
+#[cfg(test)]
+pub fn put_raw(games: bool, key: u64, bytes: Vec<u8>) {
+    let mut map: StableBTreeMap<u64, Vec<u8>, Mem> = StableBTreeMap::init(mem(if games { GAMES } else { TEAMS }));
+    map.insert(key, bytes);
+}
+
+/// `bytes` with the old field names renamed, re-encoded so they decode as `T`.
+pub fn convert_renamed_fields<T: CandidType + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut args = candid::IDLArgs::from_bytes(bytes).ok()?;
+    args.args.iter_mut().for_each(rename_fields);
+    // Re-encoding with the values' own types is safe: an empty vec or a
+    // missing `opt` is typed `empty`, which decodes into any target type.
+    let value: T = candid::decode_one(&args.to_bytes().ok()?).ok()?;
+    candid::encode_one(&value).ok()
+}
+
+fn rename_fields(v: &mut candid::IDLValue) {
+    use candid::types::Label;
+    use candid::IDLValue;
+    match v {
+        IDLValue::Record(fields) => {
+            for f in fields.iter_mut() {
+                if let Some((_, new)) = RENAMED_FIELDS.iter().find(|(old, _)| f.id.get_id() == candid::idl_hash(old)) {
+                    f.id = Label::Named((*new).to_string());
+                }
+                rename_fields(&mut f.val);
+            }
+            fields.sort_by_key(|f| f.id.get_id());
+        }
+        IDLValue::Variant(variant) => rename_fields(&mut variant.0.val),
+        IDLValue::Opt(inner) => rename_fields(inner),
+        IDLValue::Vec(items) => items.iter_mut().for_each(rename_fields),
+        _ => {}
+    }
+}
+
 /// Counters and small singletons, kept in one stable cell.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Meta {
