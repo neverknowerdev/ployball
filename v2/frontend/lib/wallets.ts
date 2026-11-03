@@ -69,6 +69,8 @@ export interface WalletListOptions {
   mobile?: boolean;
   /** Put this wallet first (the last-used one, sign-in only). */
   firstId?: string;
+  /** Rows to leave out (WalletConnect when no project id is set). */
+  hiddenIds?: string[];
 }
 
 export interface WalletList {
@@ -80,7 +82,8 @@ export interface WalletList {
 /** Wallets for one chain: detected first (last-used before that), then the rest. */
 export function walletsForChain(chain: ChainId, opts: WalletListOptions = {}): WalletList {
   const detected = new Set(opts.detectedIds ?? []);
-  const pool = WALLETS.filter((w) => !opts.mobile || w.mobile !== false || detected.has(w.id));
+  const hidden = new Set(opts.hiddenIds ?? []);
+  const pool = WALLETS.filter((w) => !hidden.has(w.id) && (!opts.mobile || w.mobile !== false || detected.has(w.id)));
   const rank = (w: WalletInfo) => (w.id === opts.firstId ? 0 : detected.has(w.id) ? 1 : w.id === "walletconnect" ? 3 : 2);
   const available = pool.filter((w) => w.chains.includes(chain)).sort((a, b) => rank(a) - rank(b));
   const unavailable = pool.filter((w) => !w.chains.includes(chain) && detected.has(w.id));
