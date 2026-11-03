@@ -8,7 +8,7 @@ Everything runs as two canisters:
 - **backend**: the Rust canister in `crates/backend`. It holds all game state: users, sessions, teams, games, ratings and the sync outbox.
 - **frontend**: an asset canister serving `frontend/out`, the v1 Next.js app exported as static files. Players open this web app. It runs the same Rust game engine in the browser, compiled to WASM, to plan moves.
 
-Players sign in with an EVM wallet on Base or Robinhood Chain, or with email and password. With a wallet, they sign a text message and the canister checks the signature; no gas or transaction is needed. One account can have both.
+Players sign in with an EVM wallet on Base or Robinhood Chain (regular or smart-contract wallets), a Solana wallet, a passkey, or email and password. With a wallet, they sign a text message and the canister checks the signature; no gas or transaction is needed. One account can have both.
 
 ## 1. Install the tools (once)
 
@@ -158,7 +158,7 @@ Claude runs in a cloud container that starts fresh each session, so it needs thr
 
 You can take access back at any time with `--remove-controller <claude principal>`. To keep production in your own hands, add Claude as a controller of preview only; Claude then prepares a release, and you run `./scripts/deploy-ic.sh production`.
 
-No chain keys or RPC keys are needed today. Wallet sign-in only checks signatures, and the home-chain sync is a stub. When the sync is built, the canister will sign its own transactions with ICP threshold ECDSA, so there is still no private key to hand over.
+No chain keys are needed today. Wallet sign-in only checks signatures (smart wallets also need a chain read, see "Solana and smart wallets" below), and the home-chain sync is a stub. When the sync is built, the canister will sign its own transactions with ICP threshold ECDSA, so there is still no private key to hand over.
 
 ## 7. Upgrading the canisters
 
@@ -187,9 +187,35 @@ Shipping a new version is the same command as the first deploy: `./scripts/deplo
 | Change a setting | `icp canister call backend admin_update_settings '(record { default_session_ttl_secs = opt (604800 : nat64) })' -e production` |
 | Turn a chain off | `admin_update_settings` with the full `chains` list, using `enabled = false` for that chain |
 | Passkey RP id | `admin_update_settings '(record { passkey_rp_id = opt "ployball.fun" })'` (`opt ""` clears it). `deploy-ic.sh` sets `ployball.fun` for production and `preview.ployball.fun` for preview when a matching `--domain` is passed. Unset (local, staging): the host the passkey is made on. Changing it later strands passkeys made under the old id. |
+| Smart-wallet RPC URLs | `admin_update_settings '(record { evm_rpc_urls = opt vec { record { chain = "eip155:4663"; url = "https://..." } } })'` replaces the whole list (`opt vec {}` clears it). See "Solana and smart wallets" below. |
 | Pending chain sync | `icp canister call backend sync_overview -e production --query` |
 
 Settings live in canister state. `init_args` in `icp.yaml` is re-applied on every upgrade, but it only sets the fields it lists (`chains`). Changes made with `admin_update_settings`, such as allowed domains, admins and session length, survive upgrades.
+
+### Solana and smart wallets
+
+**Solana** (Sign In With Solana: the wallet signs the message with ed25519, the canister checks it; no RPC needed). Chains are CAIP-2 ids in the same `chains` setting: Solana mainnet is `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, devnet is `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`.
+
+- Local and staging use the built-in defaults, which enable every chain, Solana included.
+- Preview and production list their chains in `icp.yaml`, and Solana is **not** in that list, so it is off. To turn it on, add a record to that environment's `chains` and deploy, e.g. `record { chain_id = 0 : nat64; name = "Solana"; testnet = false; enabled = true; caip2 = opt "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" }` (devnet on preview: `name = "Solana Devnet"; testnet = true` and the devnet id). `admin_update_settings` needs the full `chains` list, like for any other chain; `init_args` re-applies the `icp.yaml` list on every upgrade, so keep the two in step.
+- `chain_id` is 0 for non-EVM chains; the id is in `caip2`.
+
+**Smart wallets** (Coinbase Smart Wallet, Safe and other contract wallets, also not yet deployed ones) sign with ERC-1271 / ERC-6492. The canister checks them with an `eth_call` through the [EVM RPC canister](https://github.com/dfinity/evm-rpc-canister) (`7hfb6-caaaa-aaaar-qadga-cai` on mainnet). A smart wallet is one account per chain (`eip155:<chainId>:0x...`), because the same address can be a different contract on another chain.
+
+- Base mainnet (`eip155:8453`) uses the EVM RPC canister's built-in providers, so nothing needs configuring.
+- Every other EVM chain (Base Sepolia, Robinhood Chain 4663 and 46630) needs a JSON-RPC URL in the `evm_rpc_urls` setting (a list of `chain` + `url`, https only), set by an admin:
+
+  ```bash
+  icp canister call backend admin_update_settings '(record { evm_rpc_urls = opt vec {
+    record { chain = "eip155:46630"; url = "https://<robinhood testnet rpc>" };
+    record { chain = "eip155:4663"; url = "https://<robinhood mainnet rpc>" };
+    record { chain = "eip155:84532"; url = "https://<base sepolia rpc>" };
+  } })' -e preview
+  ```
+
+  The setting survives upgrades (it is not in `icp.yaml`). URLs can carry API keys, so `get_settings` only returns them to admins. Without an entry, a smart-wallet sign-in on that chain fails with a clear message and regular wallets are not affected.
+- Each smart-wallet check attaches 5B cycles to the call; the EVM RPC canister refunds what it does not use (a check costs a few hundred million). The backend canister needs a cycles balance for this. Checks are limited to 10 per minute per browser session.
+- The RPC provider is trusted for the answer. Use a provider you trust for a chain you enable.
 
 Before upgrading production, test the same build on preview. Stable memory keeps all data across upgrades. If you change a stored type, add only optional fields.
 
