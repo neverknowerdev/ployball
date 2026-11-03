@@ -224,3 +224,35 @@ test('a finished game shows in form dots and head to head at the next lobby', as
     await expect(a.getByTestId('head-to-head')).toContainText('1W 0D 0L', { timeout: 15_000 });
     await expect(a.getByTestId('matchup').getByTestId('form-dots').nth(1)).toHaveAttribute('title', /Last 1: Loss/);
 });
+
+test('a team hosting its own lobby still sees the lobby it joined and can confirm a start', async ({ browser }) => {
+    const host = await newPlayer(browser);
+    const guest = await newPlayer(browser);
+    const hostTeam = uniqueName('Gold Bears');
+    const guestTeam = uniqueName('Grey Wolves');
+    await signUpWithTeam(host, hostTeam);
+    await signUpWithTeam(guest, guestTeam);
+
+    // Both open a lobby; the guest then takes a seat in the host's.
+    const code = await createPublicLobby(host);
+    await createPublicLobby(guest);
+    await guest.goto(`/lobby/?code=${code}`);
+    await guest.getByTestId('join-lobby').click();
+    await expect(guest.getByTestId('matchup')).toContainText(hostTeam);
+
+    // Home shows both cards: the guest's own lobby and the seat.
+    await guest.goto('/');
+    await expect(guest.getByTestId('open-lobby-card')).toContainText('Your lobby is open');
+    await expect(guest.getByTestId('joined-lobby-card')).toContainText(`${hostTeam}'s lobby`);
+
+    // The host asks to start; the seat card says so and leads to the confirm dialog.
+    await expect(host.getByTestId('matchup')).toContainText(guestTeam, { timeout: 15_000 });
+    await host.getByTestId('start-game').click();
+    const seat = guest.getByTestId('joined-lobby-card');
+    await expect(seat).toContainText(`${hostTeam} wants to start the game`, { timeout: 15_000 });
+    await seat.getByRole('link', { name: 'Confirm start' }).click();
+    await expect(guest.getByTestId('start-confirm')).toContainText(`${hostTeam} is ready`);
+    await guest.getByTestId('confirm-start').click();
+    await expect(guest).toHaveURL(/\/game\/\?id=\d+/);
+    await expect(host).toHaveURL(/\/game\/\?id=\d+/, { timeout: 15_000 });
+});
