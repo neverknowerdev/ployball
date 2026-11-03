@@ -130,6 +130,12 @@ const TEAM_GAMES: MemoryId = MemoryId::new(16);
 const EMAILS: MemoryId = MemoryId::new(17);
 const PENDING_AUTHS: MemoryId = MemoryId::new(18);
 const STORED_TURNS: MemoryId = MemoryId::new(19);
+// Passkeys and account management (ids 20-24).
+const PASSKEYS: MemoryId = MemoryId::new(20);
+const IDENTITY_INFO: MemoryId = MemoryId::new(21);
+const USER_HANDLES: MemoryId = MemoryId::new(22);
+const PASSKEY_CHALLENGES: MemoryId = MemoryId::new(23);
+const PENDING_MERGES: MemoryId = MemoryId::new(24);
 
 pub struct Store {
     pub settings: StableCell<Stored<Settings>, Mem>,
@@ -162,6 +168,19 @@ pub struct Store {
     pub team_games: StableBTreeMap<(u64, u64), (), Mem>,
     /// lower-cased email -> password hash and lockout state
     pub emails: StableBTreeMap<String, Stored<EmailCredential>, Mem>,
+    /// credential id -> passkey
+    pub passkeys: StableBTreeMap<Vec<u8>, Stored<PasskeyCredential>, Mem>,
+    /// identity key (any kind) -> added / last used, for the Account page
+    pub identity_info: StableBTreeMap<String, Stored<IdentityInfo>, Mem>,
+    /// WebAuthn user handle -> user id
+    pub user_handles: StableBTreeMap<Vec<u8>, u64, Mem>,
+    /// session principal -> open passkey challenges, oldest first
+    pub passkey_challenges: StableBTreeMap<Principal, Stored<Vec<PasskeyChallenge>>, Mem>,
+    /// session principal -> merge it may confirm
+    pub pending_merges: StableBTreeMap<Principal, Stored<PendingMerge>, Mem>,
+    /// Per-caller request counters for rate limits: (window start in secs, count).
+    /// Not stable: a limit that resets on upgrade is fine.
+    pub rate: std::collections::BTreeMap<(Principal, &'static str), (u64, u32)>,
 }
 
 thread_local! {
@@ -195,6 +214,12 @@ impl Store {
             nullifiers: StableBTreeMap::init(mem(NULLIFIERS)),
             team_games: StableBTreeMap::init(mem(TEAM_GAMES)),
             emails: StableBTreeMap::init(mem(EMAILS)),
+            passkeys: StableBTreeMap::init(mem(PASSKEYS)),
+            identity_info: StableBTreeMap::init(mem(IDENTITY_INFO)),
+            user_handles: StableBTreeMap::init(mem(USER_HANDLES)),
+            passkey_challenges: StableBTreeMap::init(mem(PASSKEY_CHALLENGES)),
+            pending_merges: StableBTreeMap::init(mem(PENDING_MERGES)),
+            rate: Default::default(),
         }
     }
 

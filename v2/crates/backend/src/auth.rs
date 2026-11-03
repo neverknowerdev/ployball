@@ -143,9 +143,12 @@ pub fn prepare(s: &mut Store, caller: Principal, now: Timestamp, req: PrepareSig
 
     let session_ttl = match purpose {
         AuthPurpose::Login => session_ttl(s, s.identities.get(&evm_identity(&address)).and_then(|uid| s.user(uid)).as_ref()),
-        AuthPurpose::LinkWallet => {
-            let (session, _) = session_user(s, &caller, now).ok_or("sign in before linking another wallet")?;
-            // Linking does not extend the current session.
+        AuthPurpose::LinkWallet | AuthPurpose::StepUp => {
+            let (session, user) = session_user(s, &caller, now).ok_or("sign in first")?;
+            if purpose == AuthPurpose::StepUp && !user.identities.contains(&evm_identity(&address)) {
+                return Err("this wallet is not on your account".into());
+            }
+            // Linking and confirming do not extend the current session.
             (session.expires_at.saturating_sub(now)) / SECOND
         }
     };
@@ -155,12 +158,13 @@ pub fn prepare(s: &mut Store, caller: Principal, now: Timestamp, req: PrepareSig
     let statement = match purpose {
         AuthPurpose::Login => STATEMENT.to_string(),
         AuthPurpose::LinkWallet => format!("Link this wallet to your PloyBall account. Signed in on {}.", chain.name),
+        AuthPurpose::StepUp => "Confirm it's you on PloyBall. This does not send a transaction or cost gas.".to_string(),
     };
     let message = build_message(&domain, &eth::to_checksum(&address), &statement, req.chain_id, &nonce, now, expires_at, &caller, session_expires_at);
 
     let user_id = match purpose {
         AuthPurpose::Login => None,
-        AuthPurpose::LinkWallet => session_user(s, &caller, now).map(|(session, _)| session.user_id),
+        AuthPurpose::LinkWallet | AuthPurpose::StepUp => session_user(s, &caller, now).map(|(session, _)| session.user_id),
     };
     let mut open: Vec<PendingAuth> = s.pending_auth.get(&caller).map(|p| p.0).unwrap_or_default();
     open.retain(|p| p.expires_at > now);
@@ -177,7 +181,7 @@ pub fn prepare(s: &mut Store, caller: Principal, now: Timestamp, req: PrepareSig
 const MAX_OPEN_CHALLENGES: usize = 4;
 
 /// Finds the caller's open challenge that `signature` signs, and consumes it.
-fn take_verified(s: &mut Store, caller: &Principal, now: Timestamp, purpose: AuthPurpose, signature: &str) -> Res<PendingAuth> {
+pub fn take_verified(s: &mut Store, caller: &Principal, now: Timestamp, purpose: AuthPurpose, signature: &str) -> Res<PendingAuth> {
     let mut open: Vec<PendingAuth> = s.pending_auth.get(caller).map(|p| p.0).unwrap_or_default();
     let had_any = open.iter().any(|p| p.purpose == purpose);
     open.retain(|p| p.expires_at > now);
@@ -216,17 +220,22 @@ pub fn create_user(s: &mut Store, now: Timestamp, identity: &str, public_identit
         m.next_user_id += 1;
         id
     });
+    let is_wallet = crate::account::kind_of(identity) == Some(MethodKind::Wallet);
     let user = User {
         id,
         created_at: now,
+        main_wallet: (is_wallet && !home_chain.is_empty()).then(|| identity.to_string()),
         home_chain,
         identities: vec![identity.to_string()],
         team_id: None,
         verifications: vec![],
         session_ttl_secs: None,
         last_login_at: now,
+        user_handle: None,
+        backup_nudge_seen: None,
     };
     s.identities.insert(identity.to_string(), id);
+    s.identity_info.insert(identity.to_string(), Stored(IdentityInfo { added_at: now, last_used_at: now, label: None }));
     s.put_user(user.clone());
     s.emit(now, EventKind::UserCreated { user_id: id, identity: public_identity.to_string(), home_chain: user.home_chain.clone() });
     user
@@ -242,12 +251,14 @@ pub fn session_ttl(s: &Store, user: Option<&User>) -> u64 {
 pub fn start_session(s: &mut Store, caller: Principal, now: Timestamp, mut user: User, identity: String, chain_id: u64, expires_at: Timestamp, new_user: bool) -> SessionInfo {
     user.last_login_at = now;
     s.put_user(user.clone());
-    s.sessions.insert(caller, Stored(Session { user_id: user.id, identity, chain_id, created_at: now, expires_at }));
+    crate::account::touch_identity(s, &user, &identity, now);
+    s.sessions.insert(caller, Stored(Session { user_id: user.id, identity, chain_id, created_at: now, expires_at, device: None, verified_at: Some(now) }));
+    crate::account::cap_sessions(s, user.id, Some(caller));
     let team = user.team_id.and_then(|t| crate::teams::team_view(s, t));
     SessionInfo { user, team, session_expires_at: expires_at, new_user }
 }
 
-pub fn link_wallet(s: &mut Store, caller: Principal, now: Timestamp, signature: &str) -> Res<User> {
+pub fn link_wallet(s: &mut Store, caller: Principal, now: Timestamp, signature: &str) -> Res<AddResult> {
     let mut user = require_user(s, &caller, now)?;
     let pending = take_verified(s, &caller, now, AuthPurpose::LinkWallet, signature)?;
     // The session key may have signed in to another account since the link
@@ -257,19 +268,19 @@ pub fn link_wallet(s: &mut Store, caller: Principal, now: Timestamp, signature: 
     }
     let identity = evm_identity(&pending.address);
     match s.identities.get(&identity) {
-        Some(owner) if owner == user.id => return Ok(user),
-        Some(_) => return Err("this wallet already belongs to another PloyBall account".into()),
+        Some(owner) if owner == user.id => return Ok(AddResult::Added(user)),
+        Some(other) => return crate::account::offer_merge(s, caller, now, &user, other, &identity),
         None => {}
     }
-    s.identities.insert(identity.clone(), user.id);
-    user.identities.push(identity.clone());
-    // An email-only account gets its first wallet's chain as its home chain.
+    crate::account::attach_identity(s, now, &mut user, &identity, None)?;
+    // An account without a wallet yet gets this one as its main wallet.
     if user.home_chain.is_empty() {
         user.home_chain = caip2(pending.chain_id);
+        user.main_wallet = Some(identity.clone());
+        s.put_user(user.clone());
     }
-    s.put_user(user.clone());
     s.emit(now, EventKind::WalletLinked { user_id: user.id, identity });
-    Ok(user)
+    Ok(AddResult::Added(user))
 }
 
 pub fn set_home_chain(s: &mut Store, caller: Principal, now: Timestamp, chain_id: u64) -> Res<User> {
@@ -311,6 +322,8 @@ pub fn cleanup(s: &mut Store, now: Timestamp) {
     for p in stale {
         s.pending_auth.remove(&p);
     }
+    crate::passkey::cleanup(s, now);
+    crate::account::cleanup_rates(s, now);
 }
 
 #[cfg(test)]

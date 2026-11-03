@@ -7,6 +7,8 @@ use candid::Principal;
 use k256::ecdsa::SigningKey;
 use ployball_engine::{Move, MoveType, Pos, Side};
 
+mod account_flows;
+
 const T0: u64 = 1_791_633_365 * SECOND;
 const DOMAIN: &str = "ployball.fun";
 
@@ -149,7 +151,7 @@ fn linked_wallets_share_one_user_across_chains() {
         auth::prepare(s, a.session, T0, PrepareSignIn { address: second.address.clone(), chain_id: 4663, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
-    let user = state::with_mut(|s| auth::link_wallet(s, a.session, T0, &second.sign(&msg.message))).unwrap();
+    let user = added(state::with_mut(|s| auth::link_wallet(s, a.session, T0, &second.sign(&msg.message))).unwrap());
     assert_eq!(user.identities.len(), 2);
 
     // Signing in later with the linked wallet, from a new session, reaches the same user.
@@ -161,6 +163,13 @@ fn linked_wallets_share_one_user_across_chains() {
     // The same EOA on another EVM chain is the same user too.
     let again = Wallet { session: Principal::self_authenticating([43]), ..Wallet::new(7) };
     assert_eq!(again.sign_in(4663, T0 + SECOND).user.id, first.user.id);
+}
+
+fn added(r: AddResult) -> User {
+    match r {
+        AddResult::Added(u) => u,
+        other => panic!("expected Added, got {other:?}"),
+    }
 }
 
 fn creds(email: &str, password: &str) -> EmailCredentials {
@@ -246,7 +255,7 @@ fn password_can_be_changed() {
 fn wallet_account_adds_an_email_login() {
     let a = Wallet::new(7);
     let first = a.sign_in(8453, T0);
-    let user = state::with_mut(|s| email::link(s, a.session, T0, creds("A@example.com", "pw"))).unwrap();
+    let user = added(state::with_mut(|s| email::link(s, a.session, T0, creds("A@example.com", "pw"))).unwrap());
     assert_eq!(user.identities, vec![format!("eip155:{}", a.address), "email:a@example.com".to_string()]);
     assert!(state::with_mut(|s| email::link(s, a.session, T0, creds("b@example.com", "pw"))).unwrap_err().contains("already has an email"));
 
@@ -258,7 +267,9 @@ fn wallet_account_adds_an_email_login() {
     assert!(state::with_mut(|s| email::sign_up(s, session(10), T0, creds("a@example.com", "pw"))).is_err());
     let b = Wallet::new(9);
     b.sign_in(4663, T0);
-    assert!(state::with_mut(|s| email::link(s, b.session, T0, creds("a@example.com", "pw"))).unwrap_err().contains("another"));
+    // Linking it needs its password; with it, both accounts being empty, a merge is offered.
+    assert!(state::with_mut(|s| email::link(s, b.session, T0, creds("a@example.com", "wrong"))).is_err());
+    assert!(matches!(state::with_mut(|s| email::link(s, b.session, T0, creds("a@example.com", "pw"))), Ok(AddResult::OwnedByOther(o)) if o.can_merge));
     // Linking needs a session.
     assert!(state::with_mut(|s| email::link(s, session(11), T0, creds("c@example.com", "pw"))).is_err());
 }
@@ -271,7 +282,7 @@ fn email_account_links_a_wallet_and_gets_its_home_chain() {
         auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 4663, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
-    let linked = state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap();
+    let linked = added(state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap());
     assert_eq!(linked.home_chain, "eip155:4663");
     assert_eq!(linked.identities.len(), 2);
 
@@ -302,7 +313,7 @@ fn a_wallet_link_only_completes_for_the_account_that_started_it() {
         auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
-    let linked = state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap();
+    let linked = added(state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap());
     assert_eq!(linked.id, a.id);
 }
 

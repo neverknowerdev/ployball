@@ -6,16 +6,19 @@
 //! modules; each module keeps its logic free of IC calls so it can be tested
 //! natively.
 
+pub mod account;
 pub mod auth;
 pub mod email;
 pub mod eth;
 pub mod games;
 pub mod ledger;
 pub mod lobby;
+pub mod passkey;
 pub mod state;
 pub mod stats;
 pub mod teams;
 pub mod types;
+pub mod webauthn;
 
 #[cfg(test)]
 mod tests;
@@ -202,7 +205,7 @@ fn inspect() {
     if caller == Principal::anonymous() {
         return;
     }
-    let needs_session = !matches!(method.as_str(), "auth_prepare" | "auth_login" | "auth_email_sign_up" | "auth_email_login" | "sign_out") && !method.starts_with("admin_");
+    let needs_session = !matches!(method.as_str(), "auth_prepare" | "auth_login" | "auth_email_sign_up" | "auth_email_login" | "sign_out" | "email_status" | "passkey_begin" | "passkey_sign_up" | "passkey_login") && !method.starts_with("admin_");
     if needs_session && state::with(|s| auth::session_user(s, &caller, time()).is_none()) {
         return;
     }
@@ -221,6 +224,13 @@ fn apply_settings(s: &mut state::Store, u: SettingsUpdate) -> Res<Settings> {
     set!(default_session_ttl_secs, min_session_ttl_secs, max_session_ttl_secs, sign_in_ttl_secs, allowed_domains, chains, move_timeout_secs, max_turns, request_ttl_secs, game_modes, admins);
     if let Some(x) = u.housekeeping_interval_secs {
         v.housekeeping_interval_secs = Some(x);
+    }
+    if let Some(x) = u.passkey_rp_id {
+        let x = x.trim().to_ascii_lowercase();
+        if !x.is_empty() && !x.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')) {
+            return Err("invalid passkey rp id".into());
+        }
+        v.passkey_rp_id = (!x.is_empty()).then_some(x);
     }
     if !HOUSEKEEPING_SECS_RANGE.contains(&v.housekeeping_secs()) {
         return Err("housekeeping interval must be between 1 hour and 7 days".into());
@@ -288,7 +298,7 @@ fn auth_prepare_link(req: PrepareSignIn) -> Res<SignInMessage> {
 }
 
 #[update]
-fn auth_link(signature: String) -> Res<User> {
+fn auth_link(signature: String) -> Res<AddResult> {
     state::with_mut(|s| auth::link_wallet(s, msg_caller(), time(), &signature))
 }
 
@@ -304,7 +314,7 @@ fn auth_email_login(creds: EmailCredentials) -> Res<SessionInfo> {
 
 /// Adds an email login to the signed-in account.
 #[update]
-fn auth_link_email(creds: EmailCredentials) -> Res<User> {
+fn auth_link_email(creds: EmailCredentials) -> Res<AddResult> {
     state::with_mut(|s| email::link(s, msg_caller(), time(), creds))
 }
 
@@ -335,6 +345,134 @@ fn set_session_length(secs: Option<u64>) -> Res<User> {
 #[update]
 fn set_home_chain(chain_id: u64) -> Res<User> {
     state::with_mut(|s| auth::set_home_chain(s, msg_caller(), time(), chain_id))
+}
+
+/// Whether an email already has an account, for the sign-in "Continue" step.
+/// An update call so it can be rate-limited (20 per minute per caller).
+#[update]
+fn email_status(email: String) -> Res<EmailStatus> {
+    state::with_mut(|s| account::email_status(s, msg_caller(), time(), &email))
+}
+
+// ---------------------------------------------------------------- passkeys
+
+#[update]
+fn passkey_begin(purpose: PasskeyPurpose) -> Res<PasskeyOptions> {
+    state::with_mut(|s| passkey::begin(s, msg_caller(), time(), purpose))
+}
+
+#[update]
+fn passkey_sign_up(registration: PasskeyRegistration, device: Option<String>) -> Res<SessionInfo> {
+    state::with_mut(|s| passkey::sign_up(s, msg_caller(), time(), registration, device))
+}
+
+#[update]
+fn passkey_login(assertion: PasskeyAssertion, device: Option<String>) -> Res<SessionInfo> {
+    state::with_mut(|s| passkey::login(s, msg_caller(), time(), assertion, device))
+}
+
+#[update]
+fn passkey_add(registration: PasskeyRegistration, name: String) -> Res<AddResult> {
+    state::with_mut(|s| passkey::add(s, msg_caller(), time(), registration, name))
+}
+
+/// Adds a passkey that already belongs to an account by signing with it
+/// (an `Add` challenge). Another account's passkey offers a merge.
+#[update]
+fn passkey_link_existing(assertion: PasskeyAssertion) -> Res<AddResult> {
+    state::with_mut(|s| passkey::link_existing(s, msg_caller(), time(), assertion))
+}
+
+#[update]
+fn passkey_rename(credential_id: serde_bytes::ByteBuf, name: String) -> Res<()> {
+    state::with_mut(|s| passkey::rename(s, msg_caller(), time(), &credential_id, &name))
+}
+
+// ---------------------------------------------------------------- account
+
+/// "Confirm it's you" with a passkey (`passkey_begin(StepUp)` first).
+#[update]
+fn step_up_passkey(assertion: PasskeyAssertion) -> Res<()> {
+    state::with_mut(|s| passkey::step_up(s, msg_caller(), time(), assertion))
+}
+
+/// "Confirm it's you" with a wallet: the message comes from `auth_prepare_step_up`.
+#[update]
+fn auth_prepare_step_up(req: PrepareSignIn) -> Res<SignInMessage> {
+    state::with_mut(|s| auth::prepare(s, msg_caller(), time(), req, AuthPurpose::StepUp))
+}
+
+#[update]
+fn step_up_wallet(signature: String) -> Res<()> {
+    state::with_mut(|s| account::step_up_wallet(s, msg_caller(), time(), &signature))
+}
+
+#[update]
+fn step_up_password(password_key: serde_bytes::ByteBuf) -> Res<()> {
+    state::with_mut(|s| account::step_up_password(s, msg_caller(), time(), &password_key))
+}
+
+/// Removes any sign-in method. Needs a recent "Confirm it's you".
+#[update]
+fn remove_identity(identity: String) -> Res<User> {
+    state::with_mut(|s| account::remove_identity(s, msg_caller(), time(), &identity))
+}
+
+#[update]
+fn change_email(creds: EmailCredentials) -> Res<User> {
+    state::with_mut(|s| account::change_email(s, msg_caller(), time(), creds))
+}
+
+#[update]
+fn set_password_after_step_up(new_key: serde_bytes::ByteBuf) -> Res<()> {
+    state::with_mut(|s| account::set_password_after_step_up(s, msg_caller(), time(), &new_key))
+}
+
+#[query]
+fn my_account() -> Res<AccountView> {
+    state::with(|s| account::my_account(s, msg_caller(), time()))
+}
+
+#[query]
+fn list_devices() -> Res<Vec<DeviceView>> {
+    state::with(|s| account::list_devices(s, msg_caller(), time()))
+}
+
+/// Labels the caller's session, e.g. "iPhone · Safari".
+#[update]
+fn set_session_device(device: Option<String>) -> Res<()> {
+    state::with_mut(|s| account::set_device(s, msg_caller(), time(), device))
+}
+
+#[update]
+fn sign_out_device(id: String) -> Res<()> {
+    state::with_mut(|s| account::sign_out_device(s, msg_caller(), time(), &id))
+}
+
+/// Signs out every other device; returns how many. Needs a recent proof.
+#[update]
+fn sign_out_others() -> Res<u64> {
+    state::with_mut(|s| account::sign_out_others(s, msg_caller(), time()))
+}
+
+#[query]
+fn merge_preview() -> Res<MergePreview> {
+    state::with(|s| account::merge_preview(s, msg_caller(), time()))
+}
+
+#[update]
+fn confirm_merge() -> Res<SessionInfo> {
+    state::with_mut(|s| account::confirm_merge(s, msg_caller(), time()))
+}
+
+#[update]
+fn set_main_wallet(identity: String, chain: String) -> Res<User> {
+    state::with_mut(|s| account::set_main_wallet(s, msg_caller(), time(), &identity, &chain))
+}
+
+#[update]
+fn dismiss_backup_nudge() -> Res<()> {
+    state::with_mut(|s| account::dismiss_backup_nudge(s, msg_caller(), time()))
 }
 
 // ---------------------------------------------------------------- teams
@@ -517,3 +655,11 @@ fn game_sync_status(game_id: GameId) -> Vec<SyncEntry> {
 }
 
 ic_cdk::export_candid!();
+
+/// `getrandom` has no source on this target; randomness comes from `raw_rand`.
+#[cfg(target_arch = "wasm32")]
+fn no_getrandom(_: &mut [u8]) -> Result<(), getrandom::Error> {
+    Err(getrandom::Error::UNSUPPORTED)
+}
+#[cfg(target_arch = "wasm32")]
+getrandom::register_custom_getrandom!(no_getrandom);

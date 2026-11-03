@@ -82,6 +82,10 @@ pub struct Settings {
     /// Seconds between storage housekeeping runs; `None` = one day. Expiry is
     /// checked on read, so this only bounds how long dead records linger.
     pub housekeeping_interval_secs: Option<u64>,
+    /// WebAuthn RP id passkeys are bound to ("ployball.fun" in production,
+    /// "preview.ployball.fun" on preview). `None` (local, staging): the host
+    /// of the origin the passkey is made on.
+    pub passkey_rp_id: Option<String>,
 }
 
 /// Default housekeeping period (one day).
@@ -113,6 +117,7 @@ impl Default for Settings {
             ],
             admins: vec![],
             housekeeping_interval_secs: None,
+            passkey_rp_id: None,
         }
     }
 }
@@ -142,6 +147,8 @@ pub struct SettingsUpdate {
     pub game_modes: Option<Vec<GameModePolicy>>,
     pub admins: Option<Vec<Principal>>,
     pub housekeeping_interval_secs: Option<u64>,
+    /// An empty string clears the setting.
+    pub passkey_rp_id: Option<String>,
 }
 
 /// Init / upgrade argument. Everything is optional so `()` and `(null)` work.
@@ -168,6 +175,15 @@ pub struct User {
     /// The user's own session length; `None` uses the default.
     pub session_ttl_secs: Option<u64>,
     pub last_login_at: Timestamp,
+    /// The wallet that will receive rewards later, with `home_chain` as its
+    /// chain. `None` until set; then the first wallet counts (see
+    /// `account::main_wallet`).
+    pub main_wallet: Option<String>,
+    /// WebAuthn `user.id` (16 random bytes), made with the first passkey so
+    /// the passkey never carries the internal user id.
+    pub user_handle: Option<Vec<u8>>,
+    /// The "add an email" sheet for passkey-only accounts was dismissed.
+    pub backup_nudge_seen: Option<bool>,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -177,6 +193,11 @@ pub struct Session {
     pub chain_id: u64,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
+    /// Short label sent by the browser, e.g. "iPhone · Safari".
+    pub device: Option<String>,
+    /// Last time the player proved it is them in this session (sign-in or
+    /// "Confirm it's you"); `None` counts as `created_at`.
+    pub verified_at: Option<Timestamp>,
 }
 
 /// Stored email login; see `crate::email`.
@@ -208,6 +229,8 @@ pub struct EmailCredentials {
 pub enum AuthPurpose {
     Login,
     LinkWallet,
+    /// "Confirm it's you" with a wallet signature.
+    StepUp,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -245,6 +268,233 @@ pub struct SessionInfo {
     pub team: Option<TeamView>,
     pub session_expires_at: Timestamp,
     pub new_user: bool,
+}
+
+// ---------------------------------------------------------------- passkeys & account
+
+/// Stored passkey; see `crate::passkey`. Keyed by credential id.
+#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PasskeyCredential {
+    pub user_id: UserId,
+    /// The RP id the passkey was made for, e.g. "ployball.fun".
+    pub rp_id: String,
+    /// COSE_Key as sent at registration.
+    #[serde(with = "serde_bytes")]
+    pub public_key: Vec<u8>,
+    /// -7 ES256, -8 EdDSA, -257 RS256.
+    pub alg: i32,
+    /// 0 for synced passkeys.
+    pub sign_count: u32,
+    /// Which password manager or device made it.
+    #[serde(with = "serde_bytes")]
+    pub aaguid: Vec<u8>,
+    pub backup_eligible: bool,
+    pub transports: Vec<String>,
+    pub name: String,
+    pub created_at: Timestamp,
+    pub last_used_at: Timestamp,
+}
+
+/// Per-identity facts for the Account page; created lazily.
+#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct IdentityInfo {
+    pub added_at: Timestamp,
+    pub last_used_at: Timestamp,
+    pub label: Option<String>,
+}
+
+#[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasskeyPurpose {
+    SignUp,
+    Login,
+    Add,
+    StepUp,
+}
+
+/// An open passkey challenge, per session principal.
+#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PasskeyChallenge {
+    #[serde(with = "serde_bytes")]
+    pub challenge: Vec<u8>,
+    pub purpose: PasskeyPurpose,
+    pub expires_at: Timestamp,
+    /// The account that asked (Add, StepUp).
+    pub user_id: Option<UserId>,
+    /// The WebAuthn user handle handed out with a SignUp or Add challenge.
+    pub user_handle: Option<Vec<u8>>,
+}
+
+/// What the browser needs to start a WebAuthn ceremony.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct PasskeyOptions {
+    #[serde(with = "serde_bytes")]
+    pub challenge: Vec<u8>,
+    /// The RP id to use; `None` = the page's own host.
+    pub rp_id: Option<String>,
+    pub expires_at: Timestamp,
+    /// WebAuthn `user.id` for SignUp and Add.
+    pub user_handle: Option<Vec<u8>>,
+    /// Add: the account's passkeys, so the device doesn't make a duplicate.
+    pub exclude_credentials: Vec<serde_bytes::ByteBuf>,
+    /// StepUp: the account's passkeys.
+    pub allow_credentials: Vec<serde_bytes::ByteBuf>,
+}
+
+/// Result of `navigator.credentials.create()`.
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct PasskeyRegistration {
+    #[serde(with = "serde_bytes")]
+    pub credential_id: Vec<u8>,
+    #[serde(with = "serde_bytes")]
+    pub client_data_json: Vec<u8>,
+    #[serde(with = "serde_bytes")]
+    pub attestation_object: Vec<u8>,
+    pub transports: Vec<String>,
+}
+
+/// Result of `navigator.credentials.get()`.
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct PasskeyAssertion {
+    #[serde(with = "serde_bytes")]
+    pub credential_id: Vec<u8>,
+    #[serde(with = "serde_bytes")]
+    pub client_data_json: Vec<u8>,
+    #[serde(with = "serde_bytes")]
+    pub authenticator_data: Vec<u8>,
+    #[serde(with = "serde_bytes")]
+    pub signature: Vec<u8>,
+    pub user_handle: Option<Vec<u8>>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmailStatus {
+    Existing,
+    New,
+}
+
+/// The method being added already belongs to another account.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct OwnedByOther {
+    /// The other account's team, if it has one.
+    pub team: Option<TeamView>,
+    pub rating: u64,
+    pub games: u64,
+    /// False when both accounts have history (or the merged account would
+    /// break a limit); `reason` says why.
+    pub can_merge: bool,
+    pub reason: Option<String>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub enum AddResult {
+    Added(User),
+    /// Nothing was added. If `can_merge`, `merge_preview` and `confirm_merge`
+    /// work for the next 5 minutes.
+    OwnedByOther(OwnedByOther),
+}
+
+/// Kept for 5 minutes after an add flow proved ownership of a method that
+/// belongs to another account.
+#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PendingMerge {
+    pub user_id: UserId,
+    pub other_user_id: UserId,
+    pub identity: String,
+    pub expires_at: Timestamp,
+}
+
+/// One side of a merge, as shown on the confirmation screen.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct MergeSide {
+    pub team: Option<TeamView>,
+    pub rating: u64,
+    pub games: u64,
+    /// "passkey", "email" or "wallet", one entry per method.
+    pub methods: Vec<String>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct MergePreview {
+    /// The method being added.
+    pub identity: String,
+    /// The signed-in account.
+    pub mine: MergeSide,
+    /// The account that owns the method.
+    pub other: MergeSide,
+    /// True when the signed-in account is the one that survives (the other is folded in).
+    pub keep_mine: bool,
+    pub expires_at: Timestamp,
+}
+
+#[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MethodKind {
+    Passkey,
+    Email,
+    Wallet,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct PasskeyView {
+    pub name: String,
+    #[serde(with = "serde_bytes")]
+    pub aaguid: Vec<u8>,
+    pub backup_eligible: bool,
+    pub transports: Vec<String>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct MethodView {
+    pub identity: String,
+    pub kind: MethodKind,
+    pub added_at: Timestamp,
+    pub last_used_at: Timestamp,
+    pub label: Option<String>,
+    pub passkey: Option<PasskeyView>,
+    /// The method this session signed in with.
+    pub this_session: bool,
+    pub is_main_wallet: bool,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct MainWallet {
+    pub identity: String,
+    /// CAIP-2 chain that will receive rewards.
+    pub chain: String,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct DeviceView {
+    /// Short hash of the session principal; principals are never shown.
+    pub id: String,
+    pub device: Option<String>,
+    /// The identity kind it signed in with.
+    pub method: MethodKind,
+    pub signed_in_at: Timestamp,
+    pub last_verified_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub current: bool,
+}
+
+/// Everything the Account page shows.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct AccountView {
+    pub user_id: UserId,
+    pub created_at: Timestamp,
+    pub team: Option<TeamView>,
+    pub methods: Vec<MethodView>,
+    pub devices: Vec<DeviceView>,
+    pub main_wallet: Option<MainWallet>,
+    pub session_ttl_secs: Option<u64>,
+    pub default_session_ttl_secs: u64,
+    pub session_expires_at: Timestamp,
+    /// "Confirm it's you" is fresh until then; `None` or in the past = needed.
+    pub verified_until: Option<Timestamp>,
+    pub has_email: bool,
+    /// Passkey-only (no email): show the backup warning.
+    pub show_backup_nudge: bool,
+    pub max_passkeys: u32,
+    pub max_wallets: u32,
+    pub max_devices: u32,
 }
 
 // ---------------------------------------------------------------- teams & lobby

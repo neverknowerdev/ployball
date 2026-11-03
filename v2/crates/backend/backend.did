@@ -1,3 +1,29 @@
+// Everything the Account page shows.
+type AccountView = record {
+  methods : vec MethodView;
+  // Passkey-only (no email): show the backup warning.
+  show_backup_nudge : bool;
+  team : opt TeamView;
+  session_expires_at : nat64;
+  max_wallets : nat32;
+  created_at : nat64;
+  user_id : nat64;
+  has_email : bool;
+  default_session_ttl_secs : nat64;
+  max_passkeys : nat32;
+  max_devices : nat32;
+  session_ttl_secs : opt nat64;
+  devices : vec DeviceView;
+  main_wallet : opt MainWallet;
+  // "Confirm it's you" is fresh until then; `None` or in the past = needed.
+  verified_until : opt nat64;
+};
+type AddResult = variant {
+  // Nothing was added. If `can_merge`, `merge_preview` and `confirm_merge`
+  // work for the next 5 minutes.
+  OwnedByOther : OwnedByOther;
+  Added : User;
+};
 type Board = record {
   team1 : vec Pos;
   team2 : vec Pos;
@@ -33,12 +59,24 @@ type CommitResult = record {
   resolved : bool;
   game : GameView;
 };
+type DeviceView = record {
+  // Short hash of the session principal; principals are never shown.
+  id : text;
+  // The identity kind it signed in with.
+  method : MethodKind;
+  device : opt text;
+  last_verified_at : nat64;
+  current : bool;
+  expires_at : nat64;
+  signed_in_at : nat64;
+};
 type EmailCredentials = record {
   email : text;
   // PBKDF2-HMAC-SHA256(password, "ployball:" + lower-cased email,
   // 210 000 rounds, 32 bytes), computed in the browser.
   password_key : blob;
 };
+type EmailStatus = variant { New; Existing };
 type Event = record { at : nat64; seq : nat64; kind : EventKind };
 type EventKind = variant {
   GameRequestClosed : record { request_id : nat64; reason : text };
@@ -175,6 +213,42 @@ type Lobby = record {
   active_game : opt nat64;
   outgoing : vec GameRequestView;
 };
+type MainWallet = record {
+  // CAIP-2 chain that will receive rewards.
+  chain : text;
+  identity : text;
+};
+type MergePreview = record {
+  // The account that owns the method.
+  other : MergeSide;
+  // The signed-in account.
+  mine : MergeSide;
+  // The method being added.
+  identity : text;
+  expires_at : nat64;
+  // True when the signed-in account is the one that survives (the other is folded in).
+  keep_mine : bool;
+};
+// One side of a merge, as shown on the confirmation screen.
+type MergeSide = record {
+  // "passkey", "email" or "wallet", one entry per method.
+  methods : vec text;
+  team : opt TeamView;
+  games : nat64;
+  rating : nat64;
+};
+type MethodKind = variant { Email; Passkey; Wallet };
+type MethodView = record {
+  last_used_at : nat64;
+  kind : MethodKind;
+  added_at : nat64;
+  label : opt text;
+  passkey : opt PasskeyView;
+  is_main_wallet : bool;
+  // The method this session signed in with.
+  this_session : bool;
+  identity : text;
+};
 type Move = record {
   to : Pos;
   player_id : nat8;
@@ -183,6 +257,52 @@ type Move = record {
 };
 type MoveType = variant { Run; Pass; Shot; Tackle };
 type Outcome = variant { Win; Draw; Loss };
+// The method being added already belongs to another account.
+type OwnedByOther = record {
+  // False when both accounts have history (or the merged account would
+  // break a limit); `reason` says why.
+  can_merge : bool;
+  // The other account's team, if it has one.
+  team : opt TeamView;
+  games : nat64;
+  rating : nat64;
+  reason : opt text;
+};
+// Result of `navigator.credentials.get()`.
+type PasskeyAssertion = record {
+  signature : blob;
+  user_handle : opt blob;
+  authenticator_data : blob;
+  client_data_json : blob;
+  credential_id : blob;
+};
+// What the browser needs to start a WebAuthn ceremony.
+type PasskeyOptions = record {
+  // WebAuthn `user.id` for SignUp and Add.
+  user_handle : opt blob;
+  challenge : blob;
+  // StepUp: the account's passkeys.
+  allow_credentials : vec blob;
+  // Add: the account's passkeys, so the device doesn't make a duplicate.
+  exclude_credentials : vec blob;
+  expires_at : nat64;
+  // The RP id to use; `None` = the page's own host.
+  rp_id : opt text;
+};
+type PasskeyPurpose = variant { Add; Login; StepUp; SignUp };
+// Result of `navigator.credentials.create()`.
+type PasskeyRegistration = record {
+  attestation_object : blob;
+  transports : vec text;
+  client_data_json : blob;
+  credential_id : blob;
+};
+type PasskeyView = record {
+  backup_eligible : bool;
+  name : text;
+  transports : vec text;
+  aaguid : blob;
+};
 type Pos = record { x : nat8; y : nat8 };
 type PrepareSignIn = record {
   // `window.location.host` of the frontend; must be an allowed domain.
@@ -193,17 +313,23 @@ type PrepareSignIn = record {
 };
 type Result = variant { Ok : nat64; Err : text };
 type Result_1 = variant { Ok; Err : text };
-type Result_10 = variant { Ok : opt nat64; Err : text };
-type Result_11 = variant { Ok : Lobby; Err : text };
-type Result_12 = variant { Ok : opt TeamView; Err : text };
+type Result_10 = variant { Ok : TeamView; Err : text };
+type Result_11 = variant { Ok : EmailStatus; Err : text };
+type Result_12 = variant { Ok : opt nat64; Err : text };
+type Result_13 = variant { Ok : vec DeviceView; Err : text };
+type Result_14 = variant { Ok : Lobby; Err : text };
+type Result_15 = variant { Ok : MergePreview; Err : text };
+type Result_16 = variant { Ok : AccountView; Err : text };
+type Result_17 = variant { Ok : PasskeyOptions; Err : text };
+type Result_18 = variant { Ok : opt TeamView; Err : text };
 type Result_2 = variant { Ok : Settings; Err : text };
 type Result_3 = variant { Ok : SessionInfo; Err : text };
-type Result_4 = variant { Ok : User; Err : text };
+type Result_4 = variant { Ok : AddResult; Err : text };
 type Result_5 = variant { Ok : SignInMessage; Err : text };
-type Result_6 = variant { Ok : GameView; Err : text };
-type Result_7 = variant { Ok : CommitResult; Err : text };
-type Result_8 = variant { Ok : GameRequestView; Err : text };
-type Result_9 = variant { Ok : TeamView; Err : text };
+type Result_6 = variant { Ok : User; Err : text };
+type Result_7 = variant { Ok : GameView; Err : text };
+type Result_8 = variant { Ok : CommitResult; Err : text };
+type Result_9 = variant { Ok : GameRequestView; Err : text };
 type SessionInfo = record {
   team : opt TeamView;
   user : User;
@@ -211,6 +337,10 @@ type SessionInfo = record {
   new_user : bool;
 };
 type Settings = record {
+  // WebAuthn RP id passkeys are bound to ("ployball.fun" in production,
+  // "preview.ployball.fun" on preview). `None` (local, staging): the host
+  // of the origin the passkey is made on.
+  passkey_rp_id : opt text;
   max_turns : nat32;
   game_modes : vec GameModePolicy;
   // Seconds between storage housekeeping runs; `None` = one day. Expiry is
@@ -233,6 +363,8 @@ type Settings = record {
 };
 // Partial update for `admin_update_settings`; `None` keeps the current value.
 type SettingsUpdate = record {
+  // An empty string clears the setting.
+  passkey_rp_id : opt text;
   max_turns : opt nat32;
   game_modes : opt vec GameModePolicy;
   housekeeping_interval_secs : opt nat64;
@@ -301,8 +433,13 @@ type TurnView = record {
 };
 type User = record {
   id : nat64;
+  // WebAuthn `user.id` (16 random bytes), made with the first passkey so
+  // the passkey never carries the internal user id.
+  user_handle : opt blob;
   team_id : opt nat64;
   created_at : nat64;
+  // The "add an email" sheet for passkey-only accounts was dismissed.
+  backup_nudge_seen : opt bool;
   // CAIP-2 id of the chain the user first signed in from, e.g. "eip155:8453".
   // Shown as a badge next to the team name. Empty for an email account
   // until it links a wallet.
@@ -314,6 +451,10 @@ type User = record {
   // Sign-in identities: wallets ("eip155:0xabc…", chain-agnostic EOAs) and
   // at most one email ("email:name@example.com").
   identities : vec text;
+  // The wallet that will receive rewards later, with `home_chain` as its
+  // chain. `None` until set; then the first wallet counts (see
+  // `account::main_wallet`).
+  main_wallet : opt text;
 };
 // Proof-of-human hook (World ID later). Nothing writes these yet.
 type Verification = record {
@@ -338,15 +479,23 @@ service : (opt InitArgs) -> {
   auth_login : (text) -> (Result_3);
   auth_prepare : (PrepareSignIn) -> (Result_5);
   auth_prepare_link : (PrepareSignIn) -> (Result_5);
+  // "Confirm it's you" with a wallet: the message comes from `auth_prepare_step_up`.
+  auth_prepare_step_up : (PrepareSignIn) -> (Result_5);
   cancel_game_request : (nat64) -> (Result_1);
+  change_email : (EmailCredentials) -> (Result_6);
   // Ends the game 3:0 for the caller when they moved in time and the
   // opponent missed the turn deadline. Optional; see `games::claim_timeout_win`.
-  claim_timeout_win : (nat64) -> (Result_6);
+  claim_timeout_win : (nat64) -> (Result_7);
   // The second commit of a turn fetches fresh `raw_rand` bytes and resolves
   // the turn with them, so the rolls don't exist until both moves are locked.
-  commit_moves : (nat64, nat32, vec Move) -> (Result_7);
-  create_game_request : (nat64) -> (Result_8);
-  create_team : (text, nat16) -> (Result_9);
+  commit_moves : (nat64, nat32, vec Move) -> (Result_8);
+  confirm_merge : () -> (Result_3);
+  create_game_request : (nat64) -> (Result_9);
+  create_team : (text, nat16) -> (Result_10);
+  dismiss_backup_nudge : () -> (Result_1);
+  // Whether an email already has an account, for the sign-in "Continue" step.
+  // An update call so it can be rate-limited (20 per minute per caller).
+  email_status : (text) -> (Result_11);
   game_sync_status : (nat64) -> (vec SyncEntry) query;
   get_events : (nat64, nat32) -> (vec Event) query;
   get_game : (nat64) -> (opt GameView) query;
@@ -355,20 +504,44 @@ service : (opt InitArgs) -> {
   get_turns : (nat64, nat32, nat32) -> (vec TurnView) query;
   global_stats : () -> (GlobalStats) query;
   health : () -> (Health) query;
-  join_queue : () -> (Result_10);
+  join_queue : () -> (Result_12);
   leaderboard : (nat64, nat64) -> (vec TeamView) query;
   leave_queue : () -> (Result_1);
-  lobby : () -> (Result_11) query;
+  list_devices : () -> (Result_13) query;
+  lobby : () -> (Result_14) query;
+  merge_preview : () -> (Result_15) query;
+  my_account : () -> (Result_16) query;
+  passkey_add : (PasskeyRegistration, text) -> (Result_4);
+  passkey_begin : (PasskeyPurpose) -> (Result_17);
+  // Adds a passkey that already belongs to an account by signing with it
+  // (an `Add` challenge). Another account's passkey offers a merge.
+  passkey_link_existing : (PasskeyAssertion) -> (Result_4);
+  passkey_login : (PasskeyAssertion, opt text) -> (Result_3);
+  passkey_rename : (blob, text) -> (Result_1);
+  passkey_sign_up : (PasskeyRegistration, opt text) -> (Result_3);
   recent_games : (nat32) -> (vec GameSummary) query;
+  // Removes any sign-in method. Needs a recent "Confirm it's you".
+  remove_identity : (text) -> (Result_6);
   search_teams : (text, nat64) -> (vec TeamView) query;
-  set_home_chain : (nat64) -> (Result_4);
-  set_session_length : (opt nat64) -> (Result_4);
+  set_home_chain : (nat64) -> (Result_6);
+  set_main_wallet : (text, text) -> (Result_6);
+  set_password_after_step_up : (blob) -> (Result_1);
+  // Labels the caller's session, e.g. "iPhone · Safari".
+  set_session_device : (opt text) -> (Result_1);
+  set_session_length : (opt nat64) -> (Result_6);
   sign_out : () -> ();
-  surrender : (nat64) -> (Result_6);
+  sign_out_device : (text) -> (Result_1);
+  // Signs out every other device; returns how many. Needs a recent proof.
+  sign_out_others : () -> (Result);
+  // "Confirm it's you" with a passkey (`passkey_begin(StepUp)` first).
+  step_up_passkey : (PasskeyAssertion) -> (Result_1);
+  step_up_password : (blob) -> (Result_1);
+  step_up_wallet : (text) -> (Result_1);
+  surrender : (nat64) -> (Result_7);
   sync_overview : () -> (vec ChainSyncOverview) query;
   // The team of whoever signed in with this wallet, so the app can show it
   // before the player signs a message. `Err` if the address is malformed.
-  team_by_wallet : (text) -> (Result_12) query;
+  team_by_wallet : (text) -> (Result_18) query;
   team_games : (nat64, nat32) -> (vec GameSummary) query;
   whoami : () -> (opt SessionInfo) query;
 }
