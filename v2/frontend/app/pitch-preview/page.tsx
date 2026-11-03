@@ -153,7 +153,7 @@ export default function PitchPreview() {
                 </div>
 
                 <div data-testid="pitch">
-                    <Pitch board={SCENES[scene].board} kits={kits} idPrefix="preview" theme={theme} mySide={mySide} />
+                    <Pitch board={SCENES[scene].board} kits={kits} idPrefix="preview" theme={theme} />
                 </div>
 
                 <div className="rounded-lg p-3 shadow grid grid-cols-3 sm:grid-cols-4 gap-2" style={{ background: '#16a34a' }} data-testid="palette">

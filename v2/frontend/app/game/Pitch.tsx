@@ -38,8 +38,6 @@ export interface PitchProps {
     /** Prefix for SVG ids, unique per pitch on the page. */
     idPrefix?: string;
     theme?: PitchTheme;
-    /** The viewer's side: its players get a white outline so they're easy to find. */
-    mySide?: Side;
 }
 
 /** Base under each player (Players theme): home stands on white, away on its team colour. */
@@ -79,7 +77,7 @@ function squareStyle(index: number, count: number) {
     return { left: `${left}%`, top: `${top}%`, width: `${size}%` };
 }
 
-export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, doneIds, ballDone, highlighted = [], highlightClass = '', selected, onCellClick, debug, idPrefix = 'p', theme = DEFAULT_PITCH_THEME, mySide }: PitchProps) {
+export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, doneIds, ballDone, highlighted = [], highlightClass = '', selected, onCellClick, debug, idPrefix = 'p', theme = DEFAULT_PITCH_THEME }: PitchProps) {
     // Who stands on each cell. Team 1 first, so in a duel it is on the left facing right.
     const cells = useMemo(() => {
         const m = new Map<string, Occupant[]>();
@@ -131,7 +129,7 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                                 return (
                                     <div
                                         key={`${team}-${o.id}`}
-                                        className={`player ${team} player${o.id} ${occ.length > 1 ? 'shared' : ''} ${done ? 'action-done' : ''} ${mySide === o.side ? 'mine' : ''}`}
+                                        className={`player ${team} player${o.id} ${occ.length > 1 ? 'shared' : ''} ${done ? 'action-done' : ''}`}
                                         style={{ gridRow: y + 1, gridColumn: x + 1, zIndex: 2 + i }}
                                     >
                                         {theme === PitchTheme.Figures ? (

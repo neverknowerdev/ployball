@@ -609,7 +609,6 @@ export default function GamePage() {
                         onCellClick={onCellClick}
                         debug={isDebugMode}
                         theme={pitchTheme}
-                        mySide={mySide}
                     />
 
                     {canPlan && (

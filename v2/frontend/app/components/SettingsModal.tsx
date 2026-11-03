@@ -105,7 +105,7 @@ export function SettingsModal({ isOpen, onClose, teamColor, onSaveColor, theme, 
                     {/* live preview: a crop of the pitch around a duel */}
                     <div className="settings-preview rounded-lg overflow-hidden relative" style={{ height: 170 }}>
                         <div className="absolute" style={{ width: 800, height: 600, left: -300, top: -172, pointerEvents: 'none' }}>
-                            <Pitch board={PREVIEW} kits={kits} theme={theme} idPrefix="settings" mySide={Side.Team1} />
+                            <Pitch board={PREVIEW} kits={kits} theme={theme} idPrefix="settings" />
                         </div>
                     </div>
                 </div>
