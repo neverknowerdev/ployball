@@ -167,34 +167,6 @@ export function NavButton({ kind = 'primary', className = '', to, ...rest }: { t
     return <NavLink to={to} {...rest} className={linkCls(kind, className)} />;
 }
 
-const TONE = {
-    blue: 'border-blue-200 bg-blue-50 hover:bg-blue-100 [&_.tone]:bg-blue-600',
-    yellow: 'border-yellow-300 bg-yellow-50 hover:bg-yellow-100 [&_.tone]:bg-yellow-400',
-};
-
-/** A small coloured tile with an emoji that opens another step of the Play modal. */
-export function NavLinkCard({ to, emoji, title, text, tone, disabled }: { to: PlayView; emoji: string; title: string; text: string; tone: keyof typeof TONE; disabled?: boolean }) {
-    const inner = (
-        <>
-            <span className="tone mb-1 flex h-9 w-9 items-center justify-center rounded-lg text-lg" aria-hidden="true">
-                {emoji}
-            </span>
-            <span className="block text-sm font-bold text-gray-900">{title}</span>
-            <span className="block text-xs text-gray-600">{text}</span>
-        </>
-    );
-    const cls = `flex flex-col items-start rounded-xl border p-3 text-left transition-colors ${TONE[tone]}`;
-    return disabled ? (
-        <div className={`${cls} cursor-not-allowed opacity-50`} aria-disabled="true">
-            {inner}
-        </div>
-    ) : (
-        <NavLink to={to} className={cls}>
-            {inner}
-        </NavLink>
-    );
-}
-
 export function Label({ children }: { children: ReactNode }) {
     return <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-700">{children}</div>;
 }

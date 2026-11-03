@@ -1,7 +1,7 @@
 'use client';
 
 // First step of the Play modal: a pitch banner with what's happening now,
-// Quick match as the main action, Browse and Create as small tiles.
+// Quick match as the one main action, Browse and Create as plain secondary buttons.
 
 import { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
@@ -10,7 +10,7 @@ import { gameUrl } from '@/lib/routes';
 import { useSession } from '@/app/session';
 import { AuthModal } from '../AuthModal';
 import { OpenLobbyCard } from '../lobby/OpenLobbyCard';
-import { Button, Card, Crest, NavButton, NavLinkCard, RatingPill, Screen } from '../lobby/ui';
+import { Button, Card, Crest, NavButton, RatingPill, Screen } from '../lobby/ui';
 import { BROWSE, CREATE, lobbyView, usePlayNav } from './nav';
 
 export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => void }) {
@@ -101,8 +101,18 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
                 </span>
             </button>
             <div className="mt-3 grid grid-cols-2 gap-2">
-                <NavLinkCard to={BROWSE} emoji="🔍" title="Browse lobbies" text={!openLobbies ? 'Pick an opponent' : openLobbies === 1 ? '1 open now' : `${openLobbies} open now`} tone="blue" />
-                <NavLinkCard to={CREATE} emoji="🏟️" title="Create game" text="Public or private" tone="yellow" disabled={signedIn && !canPlay} />
+                <NavButton to={BROWSE} kind="secondary" className="gap-2">
+                    <span aria-hidden="true">🔍</span> Browse lobbies
+                </NavButton>
+                {signedIn && !canPlay ? (
+                    <Button kind="secondary" disabled className="gap-2">
+                        <span aria-hidden="true">➕</span> Create game
+                    </Button>
+                ) : (
+                    <NavButton to={CREATE} kind="secondary" className="gap-2">
+                        <span aria-hidden="true">➕</span> Create game
+                    </NavButton>
+                )}
             </div>
             <AuthModal isOpen={authOpen} initialMode="login" onClose={() => setAuthOpen(false)} />
         </Screen>
