@@ -9,13 +9,13 @@ export enum PitchTheme {
     /** Footballers seen from above, like the pitch. */
     TopDown = 'topdown',
     /** Team-colour discs with the role inside. */
-    Tokens = 'tokens',
+    Circles = 'circles',
 }
 
 export const PITCH_THEMES: { id: PitchTheme; label: string }[] = [
     { id: PitchTheme.Figures, label: 'Players' },
     { id: PitchTheme.TopDown, label: 'Top view' },
-    { id: PitchTheme.Tokens, label: 'Tokens' },
+    { id: PitchTheme.Circles, label: 'Circles' },
 ];
 
 export const DEFAULT_PITCH_THEME = PitchTheme.Figures;

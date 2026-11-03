@@ -211,7 +211,7 @@
 
 /* In a duel the ball sits in the middle of the cell, between the two. */
 .theme-topdown .ball.ball-duel::after,
-.theme-tokens .ball.ball-duel::after {
+.theme-circles .ball.ball-duel::after {
     bottom: auto;
     top: 50%;
     left: 50%;
@@ -221,7 +221,7 @@
 
 /* Alone with the ball: in front of the player, at mid height. */
 .theme-topdown .ball.ball-front-right::after,
-.theme-tokens .ball.ball-front-right::after {
+.theme-circles .ball.ball-front-right::after {
     bottom: auto;
     top: 50%;
     right: -8%;
@@ -229,7 +229,7 @@
 }
 
 .theme-topdown .ball.ball-front-left::after,
-.theme-tokens .ball.ball-front-left::after {
+.theme-circles .ball.ball-front-left::after {
     bottom: auto;
     top: 50%;
     left: -8%;
@@ -237,7 +237,7 @@
 }
 
 .theme-topdown .ball.ball-free::after,
-.theme-tokens .ball.ball-free::after {
+.theme-circles .ball.ball-free::after {
     bottom: auto;
     top: 50%;
     transform: translate(-50%, -50%);
