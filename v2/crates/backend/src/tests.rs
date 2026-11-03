@@ -575,6 +575,37 @@ fn upgrade_resets_old_elo_teams_to_1500() {
 }
 
 #[test]
+fn upgrade_moves_games_in_progress_to_the_new_scale() {
+    let (a, b, ta, tb) = setup_two_teams();
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
+    // As stored before the switch: both teams and the game snapshot on Elo ×100.
+    state::with_mut(|s| {
+        for id in [ta, tb] {
+            let mut t = s.team(id).unwrap();
+            t.elo = 10_000;
+            s.put_team(t);
+        }
+        let mut g = s.game(game_id).unwrap();
+        for gt in [&mut g.team1, &mut g.team2] {
+            gt.elo_before = 10_000;
+            gt.glicko2 = None;
+        }
+        s.put_game(g);
+    });
+    state::with_mut(teams::reset_unrated_ratings);
+    let g = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!((g.team1.elo_before, g.team1.glicko2, g.team2.elo_before, g.team2.glicko2), (1500, Some(true), 1500, Some(true)));
+    // Finishing it records the change on one scale, starting from 1500.
+    state::with_mut(|s| commit(s, a.session, T0 + SECOND, game_id, 1, keeper_stays(Side::Team1))).unwrap();
+    state::with_mut(|s| commit(s, b.session, T0 + SECOND, game_id, 1, keeper_stays(Side::Team2))).unwrap();
+    state::with_mut(|s| games::surrender(s, b.session, T0 + 2 * SECOND, game_id)).unwrap();
+    let g = state::with(|s| s.game(game_id)).unwrap();
+    let after = g.team1.elo_after.unwrap();
+    assert!(after > 1500 && after < 1800, "{after}");
+}
+
+#[test]
 fn teams_stored_before_glicko_still_decode() {
     #[derive(candid::CandidType)]
     struct OldTeam {

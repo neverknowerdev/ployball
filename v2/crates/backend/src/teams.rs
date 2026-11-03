@@ -161,4 +161,19 @@ pub fn reset_unrated_ratings(s: &mut Store) {
         t.elo = start;
         s.put_team(t);
     }
+    // Games in progress across the switch hold the old ×100 snapshot in
+    // `elo_before`; put them on the new scale so their record isn't mixed.
+    let legacy: Vec<Game> = s
+        .active_games
+        .iter()
+        .filter_map(|e| s.game(*e.key()))
+        .filter(|g| g.team1.glicko2.is_none() || g.team2.glicko2.is_none())
+        .collect();
+    for mut g in legacy {
+        for gt in [&mut g.team1, &mut g.team2] {
+            gt.elo_before = s.team(gt.team_id).map(|t| t.elo).unwrap_or(start);
+            gt.glicko2 = Some(true);
+        }
+        s.put_game(g);
+    }
 }
