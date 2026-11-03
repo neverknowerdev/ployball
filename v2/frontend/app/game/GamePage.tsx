@@ -55,6 +55,11 @@ interface HistoryState {
 }
 
 const sideClass = (side: Side | undefined) => (side === Side.Team1 ? 'team1' : side === Side.Team2 ? 'team2' : '');
+/** The line-up foul shown while its frames play. */
+interface FoulMark {
+    side: Side;
+    players: number[];
+}
 const modeClass = (mode: MoveType | undefined) => (mode ? mode.toLowerCase() : '');
 
 /** A resolved turn replayed in the browser: the stored moves and clash
@@ -63,6 +68,9 @@ interface PlayedTurn {
     turn: number;
     frames: Frame[];
     clashes: Clash[];
+    /** The side that lined up 3+ players this turn, with the players in the line. */
+    foul?: Side;
+    foulPlayers: number[];
 }
 
 /** History entries for a turn: a goal shows the goal and the kick-off after it. */
@@ -101,6 +109,7 @@ export default function GamePage() {
     const [now, setNow] = useState(Date.now());
     const [resultOpen, setResultOpen] = useState(false);
     const [lastClashes, setLastClashes] = useState<Clash[]>([]);
+    const [foulMark, setFoulMark] = useState<FoulMark | null>(null);
 
     const version = useRef<bigint>(-1n);
     const turnsSeen = useRef<number>(-1);
@@ -128,7 +137,12 @@ export default function GamePage() {
                 for (const f of t.frames) {
                     if (generation !== pollGeneration.current) break;
                     setAnimBoard(f.board);
-                    if (f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2) {
+                    if (f.kind === FrameKind.Foul && t.foul) {
+                        setFoulMark({ side: t.foul, players: t.foulPlayers });
+                        await new Promise((r) => setTimeout(r, 1600));
+                    } else if (f.kind === FrameKind.PenaltyPositions) {
+                        await new Promise((r) => setTimeout(r, 1200));
+                    } else if (f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2) {
                         toast.success(`🎉 Goal!`);
                         await new Promise((r) => setTimeout(r, 1200));
                     } else {
@@ -138,6 +152,7 @@ export default function GamePage() {
             }
         } finally {
             setAnimBoard(null);
+            setFoulMark(null);
             animating.current = false;
         }
     }, []);
@@ -176,7 +191,7 @@ export default function GamePage() {
             const turns: PlayedTurn[] = fetched.map((t) => {
                 const r = replayTurn(board, t.team1_moves, t.team2_moves, t.clashes, g.formation1, g.formation2);
                 board = r.board;
-                return { turn: t.turn, frames: r.frames, clashes: t.clashes };
+                return { turn: t.turn, frames: r.frames, clashes: t.clashes, foul: r.foul ?? undefined, foulPlayers: r.foul_players };
             });
             replayBoard.current = board;
             version.current = g.version;
@@ -419,6 +434,15 @@ export default function GamePage() {
         return `Move ${state.turn}`;
     };
 
+    // Penalty kicks don't count toward the turn limit.
+    const normalTurns = game ? game.turns_played - game.penalty_turns : 0;
+    const penaltyTurn = active && !!game?.board.penalty;
+    const penaltyShooter = game?.board.penalty;
+    const penaltyNote = !penaltyTurn || !mySide
+        ? null
+        : mySide === penaltyShooter
+            ? 'Penalty: shoot with your forward at a highlighted gate cell.'
+            : 'Penalty against you: move your keeper to a highlighted cell.';
     const secondsLeft = game ? Math.max(0, Math.ceil((nsToMs(game.turn_deadline) - now) / 1000)) : 0;
     const holder = board ? ballHolder(board) : undefined;
     const movedIds = new Set(canPlan || submission !== GameSubmissionState.IDLE ? planned.filter((m) => m.move_type !== MoveType.Pass && m.move_type !== MoveType.Shot).map((m) => m.player_id) : []);
@@ -544,7 +568,7 @@ export default function GamePage() {
                         <div className="text-center">
                             <div className="text-sm text-gray-600 inline-block bg-white px-4 py-2 rounded-lg shadow-sm">
                                 Game ID: {gameIdText} | Status: {statusText(game.status)}
-                                {active && <> | Move {game.turns_played + 1} / {game.max_turns} | <span className={secondsLeft <= 10 ? 'text-red-600 font-semibold' : ''}>{secondsLeft > 0 ? `${secondsLeft}s left` : "time's up"}</span></>}
+                                {active && <> | {penaltyTurn ? 'Penalty' : <>Turn {normalTurns + 1} / {game.max_turns}</>} | <span className={secondsLeft <= 10 ? 'text-red-600 font-semibold' : ''}>{secondsLeft > 0 ? `${secondsLeft}s left` : "time's up"}</span></>}
                                 {isDebugMode && (
                                     <span className="ml-2 px-2 py-1 bg-yellow-500 text-black text-xs font-bold rounded">
                                         DEBUG MODE
@@ -560,6 +584,16 @@ export default function GamePage() {
                         </div>
                     </div>
 
+                    {foulMark && (
+                        <div className="mb-4 bg-red-100 border border-red-300 rounded-lg p-3 text-center text-red-800 font-medium">
+                            Penalty! {foulMark.side === Side.Team1 ? game.team1.name : game.team2.name} lined up 3 players.
+                        </div>
+                    )}
+                    {!foulMark && penaltyTurn && (
+                        <div className="mb-4 bg-orange-100 border border-orange-300 rounded-lg p-3 text-center text-orange-800 font-medium">
+                            {penaltyNote ?? `Penalty kick for ${penaltyShooter === Side.Team1 ? game.team1.name : game.team2.name}.`}
+                        </div>
+                    )}
                     {!latest && (
                         <div className="mb-4 bg-yellow-100 border border-yellow-300 rounded-lg p-3 text-center">
                             <div className="text-yellow-800 font-medium">
@@ -586,7 +620,7 @@ export default function GamePage() {
                     <div className="field">
                         <div className="grid grid-cols-[repeat(17,1fr)] grid-rows-[repeat(11,1fr)] absolute inset-0 w-full h-full">
                             {board.team1.map((p, index) => (
-                                <div key={`t1-${index}`} className={`player team1 player${index} ${mySide === Side.Team1 && movedIds.has(index) ? 'action-done' : ''}`}
+                                <div key={`t1-${index}`} className={`player team1 player${index} ${mySide === Side.Team1 && movedIds.has(index) ? 'action-done' : ''} ${foulMark?.side === Side.Team1 && foulMark.players.includes(index) ? 'ring-4 ring-red-500' : ''}`}
                                     style={{ gridRow: p.y + 1, gridColumn: p.x + 1 }}>
                                     {isDebugMode && (
                                         <div className="absolute -top-2 -left-2 bg-blue-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
@@ -596,7 +630,7 @@ export default function GamePage() {
                                 </div>
                             ))}
                             {board.team2.map((p, index) => (
-                                <div key={`t2-${index}`} className={`player team2 player${index} ${mySide === Side.Team2 && movedIds.has(index) ? 'action-done' : ''}`}
+                                <div key={`t2-${index}`} className={`player team2 player${index} ${mySide === Side.Team2 && movedIds.has(index) ? 'action-done' : ''} ${foulMark?.side === Side.Team2 && foulMark.players.includes(index) ? 'ring-4 ring-red-500' : ''}`}
                                     style={{ gridRow: p.y + 1, gridColumn: p.x + 1 }}>
                                     {isDebugMode && (
                                         <div className="absolute -top-2 -left-2 bg-red-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">

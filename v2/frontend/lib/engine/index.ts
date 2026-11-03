@@ -41,6 +41,10 @@ export enum FrameKind {
   GoalTeam1 = 'GoalTeam1',
   /** Team 2 scored. */
   GoalTeam2 = 'GoalTeam2',
+  /** A team ended the turn with 3+ players in a line; the board shows the line. */
+  Foul = 'Foul',
+  /** Everyone moved to the penalty formation; the next turn is the kick. */
+  PenaltyPositions = 'PenaltyPositions',
 }
 
 /** One rendered step of a turn, used to animate it. */
@@ -54,6 +58,12 @@ export interface ReplayedTurn {
   board: Board;
   goal?: Side;
   clashes: Clash[];
+  /** The side that lined up 3+ players this turn; the other side gets a penalty. */
+  foul?: Side;
+  /** Player ids of the fouling side that form the line. */
+  foul_players: number[];
+  /** True when this turn was the penalty kick. */
+  was_penalty: boolean;
 }
 
 /**
