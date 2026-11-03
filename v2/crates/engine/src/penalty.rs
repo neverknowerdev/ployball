@@ -9,7 +9,8 @@
 //! The kick is a normal turn with two moves allowed: the shooting side's
 //! forward (player 5) shoots from the penalty spot at one of three gate cells,
 //! and the fouling side's keeper (player 0) stays or steps along the goal
-//! line. If the ball passes the keeper's cell the keeper takes it (a save);
+//! line. If the ball passes the keeper's cell the keeper always takes it (a
+//! save, 100%, with no roll even when other interceptions roll);
 //! otherwise it is a goal and the conceding (fouling) side kicks off. After a
 //! save nobody is moved and play goes on from the penalty formation.
 
@@ -303,6 +304,7 @@ mod tests {
 
     #[test]
     fn every_kick_and_dive_resolves_as_designed() {
+        // No rolls are allowed: a right guess saves every time.
         for shooter in [Side::Team1, Side::Team2] {
             let b = penalty_board(shooter);
             let fouling = shooter.other();
