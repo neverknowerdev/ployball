@@ -171,8 +171,13 @@ export function Label({ children }: { children: ReactNode }) {
     return <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-700">{children}</div>;
 }
 
-/** Grass stripes like the pitch in a game. */
-const FIELD = 'repeating-linear-gradient(90deg, #15803d 0 40px, #16a34a 40px 80px)';
+/** The home page's grid, fainter and smaller, over a muted gradient of its brown. */
+const FIELD = [
+    'linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px) 0 0 / 30px 30px',
+    'linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px) 0 0 / 30px 30px',
+    'radial-gradient(120% 90% at 50% 0%, rgba(34,197,94,0.14), transparent 60%)',
+    'linear-gradient(180deg, #4f463c 0%, #332d27 100%)',
+].join(', ');
 
 /**
  * One step of the Play modal: the home page's modal (white, rounded, title
@@ -191,11 +196,11 @@ export function Screen({ title, back = HUB, children, right, testId, field = fal
     }, [go]);
     return (
         <div className="fixed inset-0 z-40 flex items-center justify-center text-[15px]">
-            <div className="absolute inset-0 bg-black bg-opacity-50" onClick={() => go(null)} aria-hidden="true" />
-            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className={`modal relative mx-3 flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-xl shadow-2xl ${field ? 'text-white' : 'bg-white text-gray-900'}`}
+            <div className={`absolute inset-0 bg-black bg-opacity-50 ${field ? 'backdrop-blur-sm' : ''}`} onClick={() => go(null)} aria-hidden="true" />
+            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className={`modal relative mx-3 flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-xl shadow-2xl ${field ? 'text-white ring-1 ring-white/10' : 'bg-white text-gray-900'}`}
                 style={field ? { background: FIELD } : undefined}
             >
-                <div className={`flex min-h-[60px] items-center gap-2 border-b px-4 py-3 ${field ? 'border-white/25' : 'border-gray-200'}`}>
+                <div className={`flex min-h-[60px] items-center gap-2 border-b px-4 py-3 ${field ? 'border-white/10' : 'border-gray-200'}`}>
                     {back !== null && (
                         <NavLink to={back} aria-label="Back" className="-ml-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -203,7 +208,7 @@ export function Screen({ title, back = HUB, children, right, testId, field = fal
                             </svg>
                         </NavLink>
                     )}
-                    <h1 className={`flex-1 truncate text-xl font-semibold ${field ? 'text-white drop-shadow' : 'text-gray-900'}`}>{title ?? 'Play'}</h1>
+                    <h1 className={`flex-1 truncate text-xl font-semibold ${field ? 'text-white' : 'text-gray-900'}`}>{title ?? 'Play'}</h1>
                     {right}
                     <button type="button" onClick={() => go(null)} aria-label="Close" className={`-mr-2 inline-flex h-10 w-10 items-center justify-center rounded-lg ${field ? 'text-white/80 hover:bg-white/15 hover:text-white' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600'}`}>
                         <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
