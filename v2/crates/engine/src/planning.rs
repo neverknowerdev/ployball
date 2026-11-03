@@ -11,6 +11,14 @@ use crate::engine::path_to;
 /// Move types a player may choose: the ball holder can run, pass or shoot,
 /// everyone else can run or tackle.
 pub fn modes_for(board: &Board, side: Side, player_id: u8) -> Vec<MoveType> {
+    // Penalty kick: only the kicker (shot) and the defending keeper (tackle) move.
+    if let Some(shooter) = board.penalty {
+        return match (side == shooter, player_id) {
+            (true, crate::penalty::PENALTY_KICKER) => vec![MoveType::Shot],
+            (false, crate::penalty::PENALTY_KEEPER) => vec![MoveType::Tackle],
+            _ => Vec::new(),
+        };
+    }
     if ball_holder(board) == Some((side, player_id)) && board.ball_owner == Some(side) {
         vec![MoveType::Run, MoveType::Pass, MoveType::Shot]
     } else {
@@ -59,6 +67,10 @@ pub fn available_cells_planned(board: &Board, side: Side, player_id: u8, move_ty
     }
     if move_type == MoveType::Tackle && !blocked.contains(&current) {
         cells.push(current);
+    }
+    if let Some(shooter) = board.penalty {
+        let allowed = if side == shooter { crate::penalty::penalty_targets(shooter) } else { crate::penalty::keeper_cells(shooter) };
+        cells.retain(|c| allowed.contains(c));
     }
     cells
 }
@@ -177,5 +189,30 @@ mod tests {
         assert_eq!(p.team1[5], Pos::new(9, 5));
         assert_eq!(p.ball, Pos::new(9, 5));
         assert_eq!(p.team2, b.team2);
+    }
+
+    #[test]
+    fn penalty_planning_offers_only_the_kick_and_the_dive() {
+        let b = crate::penalty::penalty_board(Side::Team2);
+        assert_eq!(modes_for(&b, Side::Team2, 5), vec![MoveType::Shot]);
+        assert!(modes_for(&b, Side::Team2, 3).is_empty());
+        assert_eq!(modes_for(&b, Side::Team1, 0), vec![MoveType::Tackle]);
+        assert!(modes_for(&b, Side::Team1, 1).is_empty());
+        let mut shots = available_cells_planned(&b, Side::Team2, 5, MoveType::Shot, &[]);
+        shots.sort_by_key(|p| p.y);
+        assert_eq!(shots, vec![Pos::new(0, 3), Pos::new(0, 5), Pos::new(0, 7)]);
+        let mut dives = available_cells_planned(&b, Side::Team1, 0, MoveType::Tackle, &[]);
+        dives.sort_by_key(|p| p.y);
+        assert_eq!(dives, vec![Pos::new(1, 4), Pos::new(1, 5), Pos::new(1, 6)]);
+        assert!(available_cells_planned(&b, Side::Team1, 3, MoveType::Run, &[]).is_empty());
+        // Every offered cell passes validation.
+        for to in shots {
+            let plan = plan_move(&b, Side::Team2, &[], 5, MoveType::Shot, to).unwrap();
+            validate_moves(&b, Side::Team2, &plan).unwrap();
+        }
+        for to in dives {
+            let plan = plan_move(&b, Side::Team1, &[], 0, MoveType::Tackle, to).unwrap();
+            validate_moves(&b, Side::Team1, &plan).unwrap();
+        }
     }
 }

@@ -8,8 +8,10 @@
 
 pub mod engine;
 pub mod pack;
+pub mod penalty;
 pub mod planning;
 pub mod rating;
 
 pub use engine::*;
+pub use penalty::*;
 pub use planning::*;

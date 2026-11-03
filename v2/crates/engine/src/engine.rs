@@ -93,6 +93,10 @@ pub struct Board {
     pub team2: Vec<Pos>,
     pub ball: Pos,
     pub ball_owner: Option<Side>,
+    /// Set while a penalty kick is the next turn: the side that shoots. See
+    /// `crate::penalty`.
+    #[serde(default)]
+    pub penalty: Option<Side>,
 }
 
 #[cfg_attr(feature = "candid", derive(candid::CandidType))]
@@ -104,6 +108,10 @@ pub enum FrameKind {
     GoalTeam1,
     /// Team 2 scored.
     GoalTeam2,
+    /// A team ended the turn with 3+ players in a line; the board shows the line.
+    Foul,
+    /// Players moved to the penalty formation; the next turn is the kick.
+    PenaltyPositions,
 }
 
 /// One rendered step of a turn, used by the frontend to animate it.
@@ -156,6 +164,13 @@ pub struct TurnOutcome {
     pub goal: Option<Side>,
     /// Every clash of the turn, in order, with its winner.
     pub clashes: Vec<Clash>,
+    /// The side that ended the turn with 3+ players in a line, so the other
+    /// side takes a penalty next turn (`board.penalty` is then set).
+    pub foul: Option<Side>,
+    /// Player ids of the fouling side that formed the line.
+    pub foul_players: Vec<u8>,
+    /// True when this turn was a penalty kick.
+    pub was_penalty: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,6 +219,7 @@ pub fn start_positions_for(team_with_ball: Side, formation1: u8, formation2: u8)
         team2: formation_positions(Side::Team2, team_with_ball == Side::Team2, formation2),
         ball: Pos::new(8, 5),
         ball_owner: Some(team_with_ball),
+        penalty: None,
     }
 }
 
@@ -321,6 +337,9 @@ pub fn ball_holder(board: &Board) -> Option<(Side, u8)> {
 /// follow a straight or diagonal line, and only the ball holder may pass or
 /// shoot.
 pub fn validate_moves(board: &Board, side: Side, moves: &[Move]) -> Result<(), MoveError> {
+    if let Some(shooter) = board.penalty {
+        return crate::penalty::validate_penalty_moves(board, shooter, side, moves);
+    }
     if moves.is_empty() {
         return Err(err(side, None, "at least one move is required"));
     }
@@ -410,6 +429,7 @@ pub fn resolve_turn(board: &Board, team1_moves: &[Move], team2_moves: &[Move], m
     let collect = options.collect_frames;
     let (f1, f2) = (options.formation1, options.formation2);
     let mut b = board.clone();
+    let was_penalty = b.penalty.take().is_some();
     // v1 `restoreState`: the player standing on the ball holds it.
     let mut holder: Option<(Side, u8)> = ball_holder(&b);
     if let Some((side, _)) = holder {
@@ -550,7 +570,25 @@ pub fn resolve_turn(board: &Board, team1_moves: &[Move], team2_moves: &[Move], m
         // Every player tackled in place: nothing moves, but the turn still counts.
         frames.push(Frame { kind: FrameKind::Move, board: b.clone() });
     }
-    TurnOutcome { frames, board: b, goal, clashes }
+
+    // Line-up foul: checked on the final board of a normal turn. A goal has
+    // already reset the board, and the penalty formation has no lines.
+    let mut foul = None;
+    let mut foul_players = Vec::new();
+    if goal.is_none() && !was_penalty {
+        if let Some((side, ids)) = crate::penalty::line_foul(&b) {
+            if collect {
+                frames.push(Frame { kind: FrameKind::Foul, board: b.clone() });
+            }
+            b = crate::penalty::penalty_board(side.other());
+            if collect {
+                frames.push(Frame { kind: FrameKind::PenaltyPositions, board: b.clone() });
+            }
+            foul = Some(side);
+            foul_players = ids;
+        }
+    }
+    TurnOutcome { frames, board: b, goal, clashes, foul, foul_players, was_penalty }
 }
 
 #[cfg(test)]

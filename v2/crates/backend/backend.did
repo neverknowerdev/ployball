@@ -1,6 +1,9 @@
 type Board = record {
   team1 : vec Pos;
   team2 : vec Pos;
+  // Set while a penalty kick is the next turn: the side that shoots. See
+  // `crate::penalty`.
+  penalty : opt Side;
   ball : Pos;
   ball_owner : opt Side;
 };
@@ -138,6 +141,8 @@ type GameView = record {
   mode : GameMode;
   turns_played : nat32;
   winner : opt Side;
+  // Penalty kicks among `turns_played`; they don't count toward `max_turns`.
+  penalty_turns : nat32;
   turn_deadline : nat64;
   created_at : nat64;
   version : nat64;
@@ -291,6 +296,11 @@ type TeamView = record {
 // A resolved turn as returned by `get_turns`: moves with their `from` cells
 // restored and the clash results. The browser replays the turn from these.
 type TurnView = record {
+  // True when this turn was the penalty kick.
+  penalty : bool;
+  // The side that ended this turn with 3+ players in a line, so the other
+  // side shoots a penalty on the next turn.
+  foul : opt Side;
   goal : opt Side;
   seed : blob;
   turn : nat32;

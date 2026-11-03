@@ -407,9 +407,17 @@ pub struct Game {
     /// Formation ids of the two teams; `None` means formation 0.
     pub formation1: Option<u8>,
     pub formation2: Option<u8>,
+    /// Penalty kicks among `turns_played`; they don't count toward
+    /// `max_turns`. `None` (stored before this field existed) means 0.
+    pub penalty_turns: Option<u32>,
 }
 
 impl Game {
+    /// Normal (non-penalty) turns played, the ones `max_turns` limits.
+    pub fn normal_turns(&self) -> u32 {
+        self.turns_played - self.penalty_turns.unwrap_or(0)
+    }
+
     pub fn rules_version(&self) -> u8 {
         self.rules_version.unwrap_or(1)
     }
@@ -451,6 +459,11 @@ pub struct TurnView {
     pub clashes: Vec<Clash>,
     pub goal: Option<Side>,
     pub resolved_at: Timestamp,
+    /// The side that ended this turn with 3+ players in a line, so the other
+    /// side shoots a penalty on the next turn.
+    pub foul: Option<Side>,
+    /// True when this turn was the penalty kick.
+    pub penalty: bool,
 }
 
 /// The pre-replay turn format (legacy map at MemoryId 10, cleared on upgrade).
@@ -479,6 +492,8 @@ pub struct GameView {
     pub score1: u8,
     pub score2: u8,
     pub turns_played: u32,
+    /// Penalty kicks among `turns_played`; they don't count toward `max_turns`.
+    pub penalty_turns: u32,
     pub max_turns: u32,
     pub board: Board,
     pub committed1: bool,

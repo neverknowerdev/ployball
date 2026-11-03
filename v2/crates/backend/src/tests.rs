@@ -989,3 +989,105 @@ fn upgrade_drops_legacy_turn_records_and_old_games_still_decode() {
         games::clear_legacy_turns(s);
     });
 }
+
+/// Team 1 (on the ball at kick-off) stacks players 3, 4 and 5 on x = 6.
+fn line_up_moves() -> Vec<Move> {
+    let run = |id: u8, from: (u8, u8), to: (u8, u8)| Move { player_id: id, move_type: MoveType::Run, from: Pos::new(from.0, from.1), to: Pos::new(to.0, to.1) };
+    vec![run(3, (6, 3), (6, 4)), run(4, (6, 7), (6, 6)), run(5, (8, 5), (6, 5))]
+}
+
+fn penalty_kick(to_y: u8) -> Vec<Move> {
+    vec![Move { player_id: 5, move_type: MoveType::Shot, from: Pos::new(2, 5), to: Pos::new(0, to_y) }]
+}
+
+fn keeper_dive(to_y: u8) -> Vec<Move> {
+    vec![Move { player_id: 0, move_type: MoveType::Tackle, from: Pos::new(1, 5), to: Pos::new(1, to_y) }]
+}
+
+fn start_invite_game() -> (Wallet, Wallet, GameId) {
+    let (a, b, _, tb) = setup_two_teams();
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
+    (a, b, game_id)
+}
+
+/// Turn 1: team 1 lines up, so team 2 gets a penalty on turn 2.
+fn foul_by_team1(a: &Wallet, b: &Wallet, game_id: GameId) -> CommitResult {
+    state::with_mut(|s| commit(s, a.session, T0, game_id, 1, line_up_moves())).unwrap();
+    state::with_mut(|s| commit(s, b.session, T0, game_id, 1, keeper_stays(Side::Team2))).unwrap()
+}
+
+#[test]
+fn a_line_up_gives_a_penalty_and_a_goal_restarts_from_the_centre() {
+    let (a, b, game_id) = start_invite_game();
+    let r = foul_by_team1(&a, &b, game_id);
+    assert!(r.resolved);
+    assert_eq!(r.game.board, ployball_engine::penalty_board(Side::Team2));
+    assert_eq!(r.game.board.penalty, Some(Side::Team2));
+    assert_eq!((r.game.turns_played, r.game.penalty_turns), (1, 0));
+
+    // Only the kick and the keeper's move are accepted on the penalty turn.
+    let defender_runs = vec![Move { player_id: 3, move_type: MoveType::Run, from: Pos::new(4, 4), to: Pos::new(3, 4) }];
+    assert!(state::with_mut(|s| commit(s, a.session, T0, game_id, 2, defender_runs)).is_err());
+    let keeper_rushes = vec![Move { player_id: 0, move_type: MoveType::Tackle, from: Pos::new(1, 5), to: Pos::new(2, 5) }];
+    assert!(state::with_mut(|s| commit(s, a.session, T0, game_id, 2, keeper_rushes)).is_err());
+    assert!(state::with_mut(|s| commit(s, b.session, T0, game_id, 2, keeper_stays(Side::Team2))).is_err());
+    assert!(state::with_mut(|s| commit(s, b.session, T0, game_id, 2, penalty_kick(4))).is_err());
+
+    state::with_mut(|s| commit(s, b.session, T0, game_id, 2, penalty_kick(3))).unwrap();
+    let r = state::with_mut(|s| commit(s, a.session, T0, game_id, 2, keeper_dive(5))).unwrap();
+    assert!(r.resolved);
+    assert_eq!((r.game.score1, r.game.score2), (0, 1));
+    // Kick-off from the centre with the fouling team on the ball.
+    assert_eq!(r.game.board, ployball_engine::start_positions(Side::Team1));
+    assert_eq!((r.game.turns_played, r.game.penalty_turns), (2, 1));
+
+    let views = state::with(|s| games::turns(s, game_id, 1, 50));
+    assert_eq!(views.len(), 2);
+    assert_eq!((views[0].foul, views[0].penalty, views[0].goal), (Some(Side::Team1), false, None));
+    assert_eq!((views[1].foul, views[1].penalty, views[1].goal), (None, true, Some(Side::Team2)));
+}
+
+#[test]
+fn a_saved_penalty_keeps_the_formation_and_play_goes_on() {
+    let (a, b, game_id) = start_invite_game();
+    foul_by_team1(&a, &b, game_id);
+    state::with_mut(|s| commit(s, b.session, T0, game_id, 2, penalty_kick(7))).unwrap();
+    let r = state::with_mut(|s| commit(s, a.session, T0, game_id, 2, keeper_dive(6))).unwrap();
+    assert_eq!((r.game.score1, r.game.score2), (0, 0));
+    let b2 = &r.game.board;
+    assert_eq!(b2.penalty, None);
+    assert_eq!((b2.ball, b2.ball_owner), (Pos::new(1, 6), Some(Side::Team1)));
+    assert_eq!(b2.team2, ployball_engine::penalty_board(Side::Team2).team2);
+
+    // Turn 3 is a normal turn again: the keeper passes and the kicker tackles.
+    let pass = vec![Move { player_id: 0, move_type: MoveType::Pass, from: Pos::new(1, 6), to: Pos::new(1, 9) }];
+    let tackle = vec![Move { player_id: 5, move_type: MoveType::Tackle, from: Pos::new(2, 5), to: Pos::new(1, 6) }];
+    state::with_mut(|s| commit(s, a.session, T0, game_id, 3, pass)).unwrap();
+    let r = state::with_mut(|s| commit(s, b.session, T0, game_id, 3, tackle)).unwrap();
+    assert!(r.resolved);
+    assert_eq!(r.game.turns_played, 3);
+    // Replaying from the stored turns gives the same board.
+    let views = state::with(|s| games::turns(s, game_id, 1, 50));
+    assert_eq!(views.len(), 3);
+    assert!(views[1].penalty && views[1].goal.is_none());
+}
+
+#[test]
+fn a_foul_on_the_last_turn_still_gets_its_penalty_and_it_does_not_count() {
+    let (a, b, game_id) = start_invite_game();
+    state::with_mut(|s| {
+        let mut g = s.game(game_id).unwrap();
+        g.max_turns = 1;
+        s.put_game(g);
+    });
+    let r = foul_by_team1(&a, &b, game_id);
+    assert_eq!(r.game.status, GameStatus::Active);
+    assert_eq!(r.game.board.penalty, Some(Side::Team2));
+    state::with_mut(|s| commit(s, b.session, T0, game_id, 2, penalty_kick(5))).unwrap();
+    let r = state::with_mut(|s| commit(s, a.session, T0, game_id, 2, keeper_dive(4))).unwrap();
+    assert_eq!(r.game.status, GameStatus::Finished);
+    assert_eq!((r.game.score1, r.game.score2, r.game.winner), (0, 1, Some(Side::Team2)));
+    let game = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!((game.turns_played, game.normal_turns()), (2, 1));
+}
