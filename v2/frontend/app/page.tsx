@@ -24,6 +24,8 @@ import { useChainId } from "wagmi";
 import { CreateTeamModal } from "./components/CreateTeamModal";
 import { RenameTeamModal } from "./components/RenameTeamModal";
 import { OpenLobbyCard, useMyLobby } from "./components/lobby/OpenLobbyCard";
+import { PlayModal } from "./components/play/PlayModal";
+import { HUB, LIVE, NavLink, PlayNavProvider, pathFor, viewFromLocation, type PlayView } from "./components/play/nav";
 import { ChainBadge } from "./components/ChainBadge";
 import { AuthModal, type AuthMode } from "./components/AuthModal";
 import { getName } from "@coinbase/onchainkit/identity";
@@ -53,6 +55,25 @@ export default function App() {
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
   const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
   const { lobby, reload: reloadLobby } = useMyLobby();
+  // The Play modal's step comes from the URL (/play/, /lobbies/, /lobby/?code=,
+  // /live/); moving between steps pushes history instead of loading a page.
+  const [play, setPlay] = useState<PlayView | null>(null);
+  useEffect(() => {
+    const sync = () => setPlay(viewFromLocation(window.location));
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  const playNav = useMemo(
+    () => ({
+      go: (view: PlayView | null) => {
+        const path = pathFor(view);
+        if (path !== window.location.pathname + window.location.search) window.history.pushState(null, "", path);
+        setPlay(view);
+      },
+    }),
+    []
+  );
   const [username, setUsername] = useState<string | null>(null);
   const error = sessionError;
 
@@ -122,8 +143,8 @@ export default function App() {
       return;
     }
 
-    window.location.href = "/play/";
-  }, [teamInfo]);
+    playNav.go(HUB);
+  }, [teamInfo, playNav]);
 
   const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string) => {
     if (!address && !session) {
@@ -231,6 +252,7 @@ export default function App() {
   }, [context, frameAdded, handleAddFrame]);
 
   return (
+    <PlayNavProvider value={playNav}>
     <div className="min-h-screen w-full flex flex-col items-center p-4 font-sans mini-app-theme relative">
 
       {/* Wallet connection - fixed to right corner */}
@@ -492,9 +514,9 @@ export default function App() {
                   Play Now
                 </button>
                 {!canPlay && <p className="text-xs text-gray-300 mt-2">Sign in to play</p>}
-                <a href="/live/" className="mt-3 text-sm text-gray-200 hover:text-white underline">
+                <NavLink to={LIVE} className="mt-3 text-sm text-gray-200 hover:text-white underline">
                   Watch live games
-                </a>
+                </NavLink>
               </div>
             )}
           </div>
@@ -560,6 +582,8 @@ export default function App() {
         draggable
         pauseOnHover
       />
+      <PlayModal view={play} lobby={lobby} reload={reloadLobby} />
     </div>
+    </PlayNavProvider>
   );
 }

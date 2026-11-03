@@ -5,20 +5,20 @@
 // join). A started lobby offers to watch the game.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { toast } from 'react-toastify';
 import { api, errorText, LobbyStatus, nsToMs, ok, type HeadToHead, type LobbyView, type TeamView } from '@/lib/backend';
 import { gameUrl, lobbyUrl } from '@/lib/routes';
-import { useSession } from '../session';
-import { AuthModal } from '../components/AuthModal';
-import { Button, Card, FormDots, HowToPlay, Label, LinkButton, Screen, TeamLine, createdAgo, ratingFits, ratingRangeLabel, useNow, useSecondsLeft } from '../components/lobby/ui';
-import countriesData from '../../public/countryList.json';
+import { useSession } from '@/app/session';
+import { AuthModal } from '../AuthModal';
+import { Button, Card, FormDots, HowToPlay, Label, LinkButton, NavButton, Screen, TeamLine, createdAgo, ratingFits, ratingRangeLabel, useNow, useSecondsLeft } from '../lobby/ui';
+import { BROWSE, CREATE, HUB, usePlayNav } from './nav';
+import countriesData from '../../../public/countryList.json';
 
 const POLL_MS = 2000;
 
-export default function LobbyPage() {
-    const code = useSearchParams().get('code')?.trim() ?? '';
+export function LobbyRoom({ code }: { code: string }) {
     const { team, teamLoading, session, isConnected, settings, ensureSignedIn, refresh } = useSession();
+    const { go } = usePlayNav();
     const [lobby, setLobby] = useState<LobbyView | null | undefined>(undefined);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -111,19 +111,19 @@ export default function LobbyPage() {
     const leave = () =>
         act(async () => {
             ok(await api().leave_lobby(code));
-            window.location.href = '/play/';
+            go(HUB);
         });
     const close = () =>
         act(async () => {
             ok(await api().close_lobby(code));
-            window.location.href = '/play/';
+            go(HUB);
         });
     const relist = () => act(async () => ok(await api().relist_lobby(code)));
 
     let body: React.ReactNode;
     let title: string | undefined;
     if (lobby === undefined) {
-        body = loadError ? <p className="text-sm text-[#FCA5A5]">{loadError}</p> : <p className="text-sm text-[#A9BCB1]">Loading lobby…</p>;
+        body = loadError ? <p className="text-sm text-red-600">{loadError}</p> : <p className="text-sm text-gray-500">Loading lobby…</p>;
     } else if (lobby === null) {
         body = <Notice title="Lobby not found" text="This link is not valid. Ask your opponent for a new one." />;
     } else if (lobby.status === LobbyStatus.Started) {
@@ -140,9 +140,9 @@ export default function LobbyPage() {
         body = (
             <>
                 {timedOut && (
-                    <Card className="mb-4 border-[#FBBF24]/50" testId="start-timed-out">
-                        <div className="font-semibold text-white">Start request timed out</div>
-                        <div className="text-sm text-[#A9BCB1]">Nobody lost their seat. Either of you can ask to start again.</div>
+                    <Card className="mb-4 border-yellow-400 bg-yellow-50" testId="start-timed-out">
+                        <div className="font-semibold text-gray-900">Start request timed out</div>
+                        <div className="text-sm text-gray-500">Nobody lost their seat. Either of you can ask to start again.</div>
                     </Card>
                 )}
                 <Matchup lobby={lobby} h2h={h2h} maxTurns={settings?.max_turns} myId={team?.id} />
@@ -176,13 +176,13 @@ export default function LobbyPage() {
                 {h2h && h2h.played > 0n && <H2HLine h2h={h2h} className="mt-3" />}
                 <div className="mt-4">
                     {taken ? (
-                        <Card className="text-center text-sm text-[#D5E2DA]">Someone already took the seat in this lobby.</Card>
+                        <Card className="text-center text-sm text-gray-700">Someone already took the seat in this lobby.</Card>
                     ) : !signedIn ? (
                         <Button className="w-full" onClick={() => setAuthOpen(true)} data-testid="sign-in-to-play">
                             Sign in to play
                         </Button>
                     ) : teamLoading ? (
-                        <p className="text-center text-sm text-[#A9BCB1]">Loading your team…</p>
+                        <p className="text-center text-sm text-gray-500">Loading your team…</p>
                     ) : !team ? (
                         <InlineTeam onCreated={refresh} ensureSignedIn={ensureSignedIn} />
                     ) : team.active_game !== undefined ? (
@@ -190,9 +190,9 @@ export default function LobbyPage() {
                             Finish your current game first
                         </LinkButton>
                     ) : notInvited ? (
-                        <Card className="text-center text-sm text-[#D5E2DA]">This lobby is an invite for {lobby.invited?.name}.</Card>
+                        <Card className="text-center text-sm text-gray-700">This lobby is an invite for {lobby.invited?.name}.</Card>
                     ) : outside ? (
-                        <Card className="text-center text-sm text-[#D5E2DA]">Your team&apos;s Rating is outside this lobby&apos;s range ({ratingRangeLabel(lobby)}).</Card>
+                        <Card className="text-center text-sm text-gray-700">Your team&apos;s rating is outside this lobby&apos;s range ({ratingRangeLabel(lobby)}).</Card>
                     ) : (
                         <Button className="w-full" onClick={join} disabled={busy} data-testid="join-lobby">
                             {busy ? 'Joining…' : `Join as ${team.name}`}
@@ -207,7 +207,7 @@ export default function LobbyPage() {
     }
 
     return (
-        <Screen title={title} back="/play/" backLabel="Play">
+        <Screen title={title ?? 'Lobby'}>
             {body}
             <AuthModal isOpen={authOpen} initialMode="signup" onClose={() => setAuthOpen(false)} />
         </Screen>
@@ -218,14 +218,14 @@ function Notice({ title, text }: { title: string; text: string }) {
     return (
         <Card className="text-center" testId="lobby-notice">
             <h2 className="mb-1 text-lg font-semibold">{title}</h2>
-            <p className="mb-4 text-sm text-[#A9BCB1]">{text}</p>
+            <p className="mb-4 text-sm text-gray-500">{text}</p>
             <div className="flex gap-2">
-                <LinkButton href="/lobbies/" kind="secondary" className="flex-1">
+                <NavButton to={BROWSE} kind="secondary" className="flex-1">
                     Browse lobbies
-                </LinkButton>
-                <LinkButton href="/lobby/new/" className="flex-1">
+                </NavButton>
+                <NavButton to={CREATE} className="flex-1">
                     Create lobby
-                </LinkButton>
+                </NavButton>
             </div>
         </Card>
     );
@@ -234,13 +234,13 @@ function Notice({ title, text }: { title: string; text: string }) {
 function Details({ lobby, maxTurns }: { lobby: LobbyView; maxTurns?: number }) {
     return (
         <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
-            <div className="rounded-xl bg-[#0E1A14] px-3 py-2">
-                <dt className="text-[11px] uppercase tracking-wider text-[#A9BCB1]">Opponent rating</dt>
-                <dd className="text-white">{lobby.invited ? `Invite: ${lobby.invited.name}` : ratingRangeLabel(lobby)}</dd>
+            <div className="rounded-lg bg-gray-50 px-3 py-2">
+                <dt className="text-[11px] uppercase tracking-wider text-gray-500">Opponent rating</dt>
+                <dd className="text-gray-900">{lobby.invited ? `Invite: ${lobby.invited.name}` : ratingRangeLabel(lobby)}</dd>
             </div>
-            <div className="rounded-xl bg-[#0E1A14] px-3 py-2">
-                <dt className="text-[11px] uppercase tracking-wider text-[#A9BCB1]">Match length</dt>
-                <dd className="text-white">{maxTurns ? `${maxTurns} turns` : '…'}</dd>
+            <div className="rounded-lg bg-gray-50 px-3 py-2">
+                <dt className="text-[11px] uppercase tracking-wider text-gray-500">Match length</dt>
+                <dd className="text-gray-900">{maxTurns ? `${maxTurns} turns` : '…'}</dd>
             </div>
         </dl>
     );
@@ -252,7 +252,7 @@ function Invite({ lobby, now, maxTurns }: { lobby: LobbyView; now: number; maxTu
         <Card testId="lobby-invite">
             <Label>{lobby.invited ? 'You are invited to play' : 'Lobby invite'}</Label>
             <TeamLine team={lobby.host} testId="host-team" />
-            <div className="mt-2 text-xs text-[#A9BCB1]">
+            <div className="mt-2 text-xs text-gray-500">
                 {createdAgo(lobby.created_at, now)} · {String(lobby.host.games)} matches · {String(lobby.host.wins)}W {String(lobby.host.draws)}D {String(lobby.host.losses)}L
             </div>
             <Details lobby={lobby} maxTurns={maxTurns} />
@@ -277,12 +277,12 @@ function HostWaiting({ lobby, maxTurns, now, busy, onClose, onRelist }: { lobby:
     return (
         <>
             <Card className="mb-4" testId="host-waiting">
-                <div className="mb-3 flex items-center gap-2 text-sm text-[#D5E2DA]">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#22C55E]" aria-hidden="true" />
+                <div className="mb-3 flex items-center gap-2 text-sm text-gray-700">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-green-600" aria-hidden="true" />
                     Waiting for an opponent
                 </div>
                 <TeamLine team={lobby.host} />
-                <div className="mt-3 text-xs text-[#A9BCB1]" data-testid="lobby-visibility">
+                <div className="mt-3 text-xs text-gray-500" data-testid="lobby-visibility">
                     {createdAgo(lobby.created_at, now)} ·{' '}
                     {lobby.invited
                         ? `Invite for ${lobby.invited.name}`
@@ -293,7 +293,7 @@ function HostWaiting({ lobby, maxTurns, now, busy, onClose, onRelist }: { lobby:
                           : 'Private: only people with the link can join'}
                 </div>
                 {lobby.invited && (
-                    <div className="mt-3 rounded-xl bg-[#0E1A14] p-3">
+                    <div className="mt-3 rounded-lg bg-gray-50 p-3">
                         <TeamLine team={lobby.invited} />
                     </div>
                 )}
@@ -302,7 +302,7 @@ function HostWaiting({ lobby, maxTurns, now, busy, onClose, onRelist }: { lobby:
             <Card className="mb-4">
                 <Label>Share link</Label>
                 <div className="flex gap-2">
-                    <input readOnly value={url} aria-label="Lobby link" data-testid="lobby-link" onFocus={(e) => e.currentTarget.select()} className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0E1A14] px-3 text-sm text-white" />
+                    <input readOnly value={url} aria-label="Lobby link" data-testid="lobby-link" onFocus={(e) => e.currentTarget.select()} className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900" />
                     <Button kind="secondary" onClick={copy}>
                         {copied ? 'Copied' : 'Copy'}
                     </Button>
@@ -324,12 +324,12 @@ function HostWaiting({ lobby, maxTurns, now, busy, onClose, onRelist }: { lobby:
 
 function H2HLine({ h2h, className = '' }: { h2h: HeadToHead; className?: string }) {
     return (
-        <div className={`flex items-center justify-between rounded-xl bg-[#0E1A14] px-3 py-2 text-sm ${className}`} data-testid="head-to-head">
-            <span className="text-[#A9BCB1]">Head to head</span>
+        <div className={`flex items-center justify-between rounded-lg bg-gray-50 px-3 py-2 text-sm ${className}`} data-testid="head-to-head">
+            <span className="text-gray-500">Head to head</span>
             {h2h.played === 0n ? (
-                <span className="text-white">First meeting</span>
+                <span className="text-gray-900">First meeting</span>
             ) : (
-                <span className="flex items-center gap-2 text-white">
+                <span className="flex items-center gap-2 text-gray-900">
                     {String(h2h.wins)}W {String(h2h.draws)}D {String(h2h.losses)}L <FormDots form={h2h.last} />
                 </span>
             )}
@@ -342,10 +342,10 @@ function Matchup({ lobby, h2h, maxTurns, myId }: { lobby: LobbyView; h2h: HeadTo
     return (
         <Card testId="matchup">
             <TeamLine team={lobby.host} right={<Tag text={lobby.host.id === myId ? 'You' : 'Host'} />} />
-            <div className="my-3 flex items-center gap-3 text-xs text-[#A9BCB1]">
-                <span className="h-px flex-1 bg-white/10" />
+            <div className="my-3 flex items-center gap-3 text-xs text-gray-500">
+                <span className="h-px flex-1 bg-gray-200" />
                 VS
-                <span className="h-px flex-1 bg-white/10" />
+                <span className="h-px flex-1 bg-gray-200" />
             </div>
             {lobby.guest && <TeamLine team={lobby.guest} right={<Tag text={lobby.guest.id === myId ? 'You' : 'Guest'} />} />}
             <Details lobby={lobby} maxTurns={maxTurns} />
@@ -355,31 +355,31 @@ function Matchup({ lobby, h2h, maxTurns, myId }: { lobby: LobbyView; h2h: HeadTo
 }
 
 function Tag({ text }: { text: string }) {
-    return <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-[#D5E2DA]">{text}</span>;
+    return <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-700">{text}</span>;
 }
 
 /** "Game is about to start" (4 / 6): the asker waits, the other confirms. */
 function StartDialog({ lobby, total, mine, opponent, busy, onConfirm, onCancel }: { lobby: LobbyView; total: number; mine: boolean; opponent: TeamView; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
     const left = useSecondsLeft(lobby.start_request?.expires_at);
     return (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center">
-            <div role="dialog" aria-modal="true" aria-label="Game is about to start" data-testid={mine ? 'start-waiting' : 'start-confirm'} className="w-full max-w-md rounded-t-2xl border border-white/10 bg-[#16261D] p-5 text-white sm:rounded-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" data-layer="top">
+            <div role="dialog" aria-modal="true" aria-label="Game is about to start" data-testid={mine ? 'start-waiting' : 'start-confirm'} className="w-full max-w-md rounded-t-xl bg-white p-5 text-gray-900 shadow-2xl sm:mx-3 sm:rounded-xl">
                 <h2 className="mb-1 text-lg font-semibold">Game is about to start</h2>
-                <p className="mb-4 text-sm text-[#D5E2DA]">
+                <p className="mb-4 text-sm text-gray-700">
                     {mine ? (
                         <>
-                            Waiting for <span className="font-semibold text-white">{opponent.name}</span> to confirm.
+                            Waiting for <span className="font-semibold text-gray-900">{opponent.name}</span> to confirm.
                         </>
                     ) : (
                         <>
-                            <span className="font-semibold text-white">{opponent.name}</span> is ready. Start the game now?
+                            <span className="font-semibold text-gray-900">{opponent.name}</span> is ready. Start the game now?
                         </>
                     )}
                 </p>
-                <div className="mb-1 h-1.5 overflow-hidden rounded-full bg-white/10">
-                    <div className="h-full bg-[#22C55E] transition-[width] duration-200" style={{ width: `${Math.min(100, (left / total) * 100)}%` }} />
+                <div className="mb-1 h-1.5 overflow-hidden rounded-full bg-gray-100">
+                    <div className="h-full bg-green-600 transition-[width] duration-200" style={{ width: `${Math.min(100, (left / total) * 100)}%` }} />
                 </div>
-                <div className="mb-4 text-right text-xs text-[#A9BCB1]" data-testid="start-seconds">
+                <div className="mb-4 text-right text-xs text-gray-500" data-testid="start-seconds">
                     {left} s
                 </div>
                 {mine ? (
@@ -406,13 +406,13 @@ function StartedView({ lobby }: { lobby: LobbyView }) {
     return (
         <>
             <Card testId="lobby-started">
-                <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#EF4444]">
-                    <span className="h-2 w-2 rounded-full bg-[#EF4444]" aria-hidden="true" /> Game in progress
+                <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-red-600">
+                    <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden="true" /> Game in progress
                 </div>
                 <TeamLine team={lobby.host} />
-                <div className="my-2 text-center text-xs text-[#A9BCB1]">vs</div>
+                <div className="my-2 text-center text-xs text-gray-500">vs</div>
                 {lobby.guest && <TeamLine team={lobby.guest} />}
-                <p className="mt-3 text-sm text-[#A9BCB1]">This lobby already started its game. You can watch it live, no sign-in needed.</p>
+                <p className="mt-3 text-sm text-gray-500">This lobby already started its game. You can watch it live, no sign-in needed.</p>
             </Card>
             <div className="mt-4 space-y-2">
                 {lobby.game_id !== undefined && (
@@ -420,9 +420,9 @@ function StartedView({ lobby }: { lobby: LobbyView }) {
                         Watch live
                     </LinkButton>
                 )}
-                <LinkButton href="/play/" kind="secondary" className="w-full">
+                <NavButton to={HUB} kind="secondary" className="w-full">
                     Quick match
-                </LinkButton>
+                </NavButton>
                 <HowToPlay />
             </div>
         </>
@@ -457,12 +457,12 @@ function InlineTeam({ onCreated, ensureSignedIn }: { onCreated: () => Promise<vo
             <Label>One more step: create your team</Label>
             <form onSubmit={submit} className="space-y-2">
                 <label className="block">
-                    <span className="mb-1 block text-xs text-[#A9BCB1]">Team name</span>
-                    <input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#0E1A14] px-3 text-white focus:border-[#22C55E] focus:outline-none" />
+                    <span className="mb-1 block text-xs text-gray-500">Team name</span>
+                    <input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} className="min-h-[44px] w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
                 </label>
                 <label className="block">
-                    <span className="mb-1 block text-xs text-[#A9BCB1]">Country</span>
-                    <select value={country} onChange={(e) => setCountry(e.target.value)} className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#0E1A14] px-3 text-white focus:border-[#22C55E] focus:outline-none">
+                    <span className="mb-1 block text-xs text-gray-500">Country</span>
+                    <select value={country} onChange={(e) => setCountry(e.target.value)} className="min-h-[44px] w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                         <option value="">Select a country</option>
                         {(countriesData as Country[]).map((c) => (
                             <option key={c.index} value={c.index}>
@@ -471,7 +471,7 @@ function InlineTeam({ onCreated, ensureSignedIn }: { onCreated: () => Promise<vo
                         ))}
                     </select>
                 </label>
-                {error && <p className="text-sm text-[#FCA5A5]" role="alert">{error}</p>}
+                {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
                 <Button type="submit" className="w-full" disabled={busy}>
                     {busy ? 'Creating…' : 'Create team'}
                 </Button>

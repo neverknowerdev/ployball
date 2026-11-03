@@ -7,9 +7,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { api, errorText, ok, type Lobby, type LobbyView } from '@/lib/backend';
-import { gameUrl, lobbyPath } from '@/lib/routes';
+import { gameUrl } from '@/lib/routes';
 import { useSession } from '@/app/session';
-import { Button, Card, LinkButton, createdAgo, durationLabel, minutesSince, useNow } from './ui';
+import { Button, Card, NavButton, createdAgo, durationLabel, minutesSince, useNow } from './ui';
+import { lobbyView } from '../play/nav';
 
 const POLL_MS = 4000;
 
@@ -83,27 +84,27 @@ function HostingCard({ lobby: h, onChange }: { lobby: LobbyView; onChange: () =>
         }
     };
 
-    const open = <LinkButton href={lobbyPath(h.code)} kind="secondary" className="flex-1">Open lobby</LinkButton>;
+    const open = <NavButton to={lobbyView(h.code)} kind="secondary" className="flex-1">Open lobby</NavButton>;
     const theyAsked = h.start_request && team && h.start_request.by !== team.id;
     if (h.guest) {
         return (
-            <Card className="mb-4 border-[#22C55E]/50" testId="open-lobby-card">
-                <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#22C55E]">Opponent joined</div>
-                <div className="mb-3 text-white">
+            <Card className="mb-4 border-green-500" testId="open-lobby-card">
+                <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-green-700">Opponent joined</div>
+                <div className="mb-3 text-gray-900">
                     <span className="font-semibold">{h.guest.name}</span> {theyAsked ? 'wants to start the game' : 'is in your lobby'}
                 </div>
-                <LinkButton href={lobbyPath(h.code)} className="w-full">
+                <NavButton to={lobbyView(h.code)} className="w-full">
                     Start game
-                </LinkButton>
+                </NavButton>
             </Card>
         );
     }
     if (h.public && !h.listed) {
         return (
             <Card className="mb-4" testId="open-lobby-card">
-                <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#FBBF24]">Lobby unlisted</div>
-                <div className="mb-1 text-white">Nobody joined for {durationLabel(minutesSince(h.created_at, now))}.</div>
-                <div className="mb-3 text-sm text-[#A9BCB1]">It is hidden from Browse but your link still works.</div>
+                <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-yellow-700">Lobby unlisted</div>
+                <div className="mb-1 text-gray-900">Nobody joined for {durationLabel(minutesSince(h.created_at, now))}.</div>
+                <div className="mb-3 text-sm text-gray-500">It is hidden from Browse but your link still works.</div>
                 <div className="flex gap-2">
                     <Button className="flex-1" disabled={busy} onClick={() => act(async () => ok(await api().relist_lobby(h.code)))}>
                         List again
@@ -118,11 +119,11 @@ function HostingCard({ lobby: h, onChange }: { lobby: LobbyView; onChange: () =>
     const left = Math.max(0, Math.ceil((Number(h.listed_until / 1_000_000n) - now) / 60_000));
     return (
         <Card className="mb-4" testId="open-lobby-card">
-            <div className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#A9BCB1]">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-[#22C55E]" aria-hidden="true" />
+            <div className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-green-600" aria-hidden="true" />
                 Your lobby is open
             </div>
-            <div className="mb-3 text-sm text-[#D5E2DA]">
+            <div className="mb-3 text-sm text-gray-700">
                 {createdAgo(h.created_at, now)}
                 {h.public ? ` · ${left} min left in Browse` : h.invited ? ` · invite for ${h.invited.name}` : ' · private, by link'}
             </div>
@@ -135,17 +136,17 @@ function JoinedCard({ lobby: j }: { lobby: LobbyView }) {
     const { team } = useSession();
     const theyAsked = j.start_request && team && j.start_request.by !== team.id;
     return (
-        <Card className={`mb-4 ${theyAsked ? 'border-[#22C55E]/50' : ''}`} testId="joined-lobby-card">
-            <div className={`mb-1 text-xs font-semibold uppercase tracking-wider ${theyAsked ? 'text-[#22C55E]' : 'text-[#A9BCB1]'}`}>
+        <Card className={`mb-4 ${theyAsked ? 'border-green-500' : ''}`} testId="joined-lobby-card">
+            <div className={`mb-1 text-xs font-semibold uppercase tracking-wider ${theyAsked ? 'text-green-700' : 'text-gray-500'}`}>
                 You joined a lobby
             </div>
-            <div className="mb-3 text-white">
+            <div className="mb-3 text-gray-900">
                 <span className="font-semibold">{j.host.name}</span>
                 {theyAsked ? ' wants to start the game' : <>&apos;s lobby</>}
             </div>
-            <LinkButton href={lobbyPath(j.code)} className="w-full">
+            <NavButton to={lobbyView(j.code)} className="w-full">
                 {theyAsked ? 'Confirm start' : 'Open lobby'}
-            </LinkButton>
+            </NavButton>
         </Card>
     );
 }

@@ -1,0 +1,77 @@
+'use client';
+
+// The Play flow lives in one modal over the home page. Each step still has its
+// own URL (/play/, /lobbies/, /lobby/new/, /lobby/?code=, /live/) so links,
+// reloads and the back button work, but moving between steps only swaps the
+// modal's content: no page load.
+
+import React, { createContext, useContext } from 'react';
+
+export type PlayView = { kind: 'hub' } | { kind: 'browse' } | { kind: 'create' } | { kind: 'lobby'; code: string } | { kind: 'live' };
+
+export const HUB: PlayView = { kind: 'hub' };
+export const BROWSE: PlayView = { kind: 'browse' };
+export const CREATE: PlayView = { kind: 'create' };
+export const LIVE: PlayView = { kind: 'live' };
+export const lobbyView = (code: string): PlayView => ({ kind: 'lobby', code });
+
+export function pathFor(view: PlayView | null): string {
+    if (!view) return '/';
+    switch (view.kind) {
+        case 'hub':
+            return '/play/';
+        case 'browse':
+            return '/lobbies/';
+        case 'create':
+            return '/lobby/new/';
+        case 'live':
+            return '/live/';
+        case 'lobby':
+            return `/lobby/?code=${encodeURIComponent(view.code)}`;
+    }
+}
+
+/** The step a URL stands for, or null for the plain home page. */
+export function viewFromLocation(loc: Pick<Location, 'pathname' | 'search'>): PlayView | null {
+    const path = loc.pathname.replace(/\/+$/, '') || '/';
+    if (path === '/play') return HUB;
+    if (path === '/lobbies') return BROWSE;
+    if (path === '/lobby/new') return CREATE;
+    if (path === '/live') return LIVE;
+    if (path === '/lobby') return lobbyView(new URLSearchParams(loc.search).get('code')?.trim() ?? '');
+    return null;
+}
+
+type Nav = { go: (view: PlayView | null) => void };
+
+// Outside the modal (tests, stray renders) a step change is a normal page load.
+const PlayNavContext = createContext<Nav>({
+    go: (view) => {
+        window.location.href = pathFor(view);
+    },
+});
+
+export const PlayNavProvider = PlayNavContext.Provider;
+export const usePlayNav = () => useContext(PlayNavContext);
+
+/**
+ * A link to another step. It stays a real link (middle click, copy link),
+ * but a plain click swaps the modal content instead of loading a page.
+ */
+export function NavLink({ to, className = '', children, ...rest }: { to: PlayView | null } & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
+    const { go } = usePlayNav();
+    return (
+        <a
+            {...rest}
+            href={pathFor(to)}
+            className={className}
+            onClick={(e) => {
+                if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                go(to);
+            }}
+        >
+            {children}
+        </a>
+    );
+}
