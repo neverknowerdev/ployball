@@ -8,6 +8,7 @@ import { DEFAULT_FORMATION, DEFAULT_TEAM_COLOR_ID, formationOf, homeKit, randomT
 import { KitShirt } from '@/app/game/KitBadge';
 import { TeamColorField } from '../TeamColorPicker';
 import { FormationPicker } from '../FormationPicker';
+import { TeamNameHint, useTeamNameCheck } from '../TeamNameCheck';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { api, errorText, LobbyStatus, nsToMs, ok, Side, type HeadToHead, type LobbyView, type TeamView } from '@/lib/backend';
@@ -446,6 +447,7 @@ function InlineTeam({ onCreated, ensureSignedIn }: { onCreated: () => Promise<vo
     useEffect(() => setColor(randomTeamColor()), []);
     const [formation, setFormation] = useState(DEFAULT_FORMATION);
     const [more, setMore] = useState(false);
+    const nameCheck = useTeamNameCheck();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const submit = async (e: React.FormEvent) => {
@@ -469,7 +471,8 @@ function InlineTeam({ onCreated, ensureSignedIn }: { onCreated: () => Promise<vo
             <form onSubmit={submit} className="space-y-2">
                 <label className="block">
                     <span className="mb-1 block text-xs text-ink-3">Team name</span>
-                    <input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} className="min-h-[44px] w-full rounded-lg border border-line bg-surface-2 px-3 text-ink focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                    <input value={name} onChange={(e) => { setName(e.target.value); nameCheck.reset(); }} onBlur={(e) => nameCheck.check(e.target.value)} maxLength={30} className="min-h-[44px] w-full rounded-lg border border-line bg-surface-2 px-3 text-ink focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                    <TeamNameHint status={nameCheck.status} dark />
                 </label>
                 <label className="block">
                     <span className="mb-1 block text-xs text-ink-3">Country</span>

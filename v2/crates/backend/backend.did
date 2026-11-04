@@ -643,6 +643,15 @@ type SyncState = variant {
   InFlight : record { batch : nat64 };
   Pending;
 };
+// Answer of `team_name_status`.
+type TeamNameStatus = variant {
+  // Breaks the name rules; the text says how.
+  Invalid : text;
+  Free;
+  // Already the caller's own team name (any capitalisation).
+  Yours;
+  Taken;
+};
 // A team as other players see it, with the owner's chain badge.
 type TeamView = record {
   id : nat64;
@@ -853,6 +862,9 @@ service : (opt InitArgs) -> {
   // before the player signs a message. `Err` if the address is malformed.
   team_by_wallet : (text) -> (Result_22) query;
   team_games : (nat64, nat32) -> (vec GameSummary) query;
+  // Live check for the team name fields: free, taken, already yours, or
+  // against the rules. Rate limits don't apply; it is a query.
+  team_name_status : (text) -> (TeamNameStatus) query;
   team_rank : (nat64) -> (opt nat64) query;
   whoami : () -> (opt SessionInfo) query;
 }

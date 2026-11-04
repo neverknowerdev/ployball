@@ -662,6 +662,13 @@ fn leaderboard(offset: u64, limit: u64) -> Vec<TeamView> {
     state::with(|s| teams::leaderboard(s, offset, limit))
 }
 
+/// Live check for the team name fields: free, taken, already yours, or
+/// against the rules. Rate limits don't apply; it is a query.
+#[query]
+fn team_name_status(name: String) -> TeamNameStatus {
+    state::with(|s| teams::name_status(s, &msg_caller(), time(), &name))
+}
+
 #[query]
 fn search_teams(query: String, limit: u64) -> Vec<TeamView> {
     state::with(|s| teams::search(s, &query, limit))

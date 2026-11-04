@@ -212,6 +212,22 @@ pub fn rank(s: &Store, team_id: TeamId) -> Option<u64> {
     Some(ahead + 1)
 }
 
+/// Whether a team name can be used, for the live check in the name fields.
+/// `Yours` means the name (in any capitalisation) already belongs to the
+/// caller's own team. The real check stays in create/rename.
+pub fn name_status(s: &Store, caller: &Principal, now: Timestamp, name: &str) -> TeamNameStatus {
+    let name = match clean_name(name) {
+        Ok(n) => n,
+        Err(e) => return TeamNameStatus::Invalid(e),
+    };
+    let mine = crate::auth::session_user(s, caller, now).and_then(|(_, u)| u.team_id);
+    match s.team_names.get(&name.to_lowercase()) {
+        None => TeamNameStatus::Free,
+        Some(id) if Some(id) == mine => TeamNameStatus::Yours,
+        Some(_) => TeamNameStatus::Taken,
+    }
+}
+
 pub fn search(s: &Store, query: &str, limit: u64) -> Vec<TeamView> {
     let q = query.trim().to_lowercase();
     let limit = limit.min(50) as usize;

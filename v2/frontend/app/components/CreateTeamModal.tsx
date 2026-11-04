@@ -5,6 +5,7 @@ import countriesData from "../../public/countryList.json";
 import { TeamColorField } from "./TeamColorPicker";
 import { DEFAULT_FORMATION, homeKit, randomTeamColor, TEAM_COLORS } from "@/lib/kits";
 import { FormationPicker } from "./FormationPicker";
+import { TeamNameHint, useTeamNameCheck } from "./TeamNameCheck";
 
 interface Country {
     index: number;
@@ -36,6 +37,7 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
         }
     }, [isOpen]);
     const [errors, setErrors] = useState<{ teamName?: string; country?: string }>({});
+    const nameCheck = useTeamNameCheck();
 
     // Reset form when modal opens/closes
     useEffect(() => {
@@ -116,12 +118,14 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
                             type="text"
                             id="teamName"
                             value={teamName}
-                            onChange={(e) => setTeamName(e.target.value)}
+                            onChange={(e) => { setTeamName(e.target.value); nameCheck.reset(); }}
+                            onBlur={(e) => nameCheck.check(e.target.value)}
                             placeholder="Enter your team name"
                             className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent ${errors.teamName ? "border-red-300" : "border-gray-300"
                                 }`}
                             disabled={isLoading}
                         />
+                        {!errors.teamName && <TeamNameHint status={nameCheck.status} />}
                         {errors.teamName && (
                             <p className="mt-1 text-sm text-red-600">{errors.teamName}</p>
                         )}

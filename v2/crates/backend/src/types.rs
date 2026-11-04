@@ -649,6 +649,17 @@ pub struct TeamView {
     pub formation: Option<u8>,
 }
 
+/// Answer of `team_name_status`.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum TeamNameStatus {
+    Free,
+    Taken,
+    /// Already the caller's own team name (any capitalisation).
+    Yours,
+    /// Breaks the name rules; the text says how.
+    Invalid(String),
+}
+
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Win,

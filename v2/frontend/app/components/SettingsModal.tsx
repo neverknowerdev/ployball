@@ -12,6 +12,7 @@ import { Pitch } from '@/app/game/Pitch';
 import { TeamColorField } from './TeamColorPicker';
 import { FormationPicker } from './FormationPicker';
 import { cleanTeamName, TEAM_NAME_MAX, teamNameProblem } from '@/lib/teamName';
+import { TeamNameHint, useTeamNameCheck } from './TeamNameCheck';
 
 const p = (x: number, y: number) => ({ x, y });
 
@@ -46,15 +47,18 @@ export function SettingsModal({ isOpen, onClose, teamName, teamColor, teamFormat
     const [formation, setFormation] = useState(storedFormation);
     const [name, setName] = useState(teamName ?? '');
     const [error, setError] = useState<string | undefined>();
+    const nameCheck = useTeamNameCheck(teamName);
+    const resetNameCheck = nameCheck.reset;
     const [saving, setSaving] = useState(false);
     useEffect(() => {
         if (isOpen) {
             setName(teamName ?? '');
             setError(undefined);
+            resetNameCheck();
             setColor(stored);
             setFormation(storedFormation);
         }
-    }, [isOpen, teamName, stored, storedFormation]);
+    }, [isOpen, teamName, stored, storedFormation, resetNameCheck]);
 
     // Preview: your team at home (light) against a team in the same colour away (dark).
     const kits = useMemo(() => resolveKits(TEAM_COLORS[color].hex, TEAM_COLORS[color].hex), [color]);
@@ -109,11 +113,13 @@ export function SettingsModal({ isOpen, onClose, teamName, teamColor, teamFormat
                                 id="settingsTeamName"
                                 type="text"
                                 value={name}
-                                onChange={(e) => { setName(e.target.value); setError(undefined); }}
+                                onChange={(e) => { setName(e.target.value); setError(undefined); nameCheck.reset(); }}
+                                onBlur={(e) => nameCheck.check(e.target.value)}
                                 maxLength={TEAM_NAME_MAX + 8}
                                 disabled={saving}
                                 className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent ${error ? 'border-red-300' : 'border-gray-300'}`}
                             />
+                            <TeamNameHint status={nameCheck.status} />
                             <p className="mt-1 text-xs text-gray-500">Games already played keep the name the team had then.</p>
                         </div>
                     )}

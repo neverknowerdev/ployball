@@ -1187,6 +1187,17 @@ fn team_formation_is_validated_set_and_used_at_kick_off() {
 }
 
 #[test]
+fn team_name_status_reports_free_taken_yours_and_invalid() {
+    let (a, b, _ta, _tb) = setup_two_teams();
+    let status = |caller: Principal, name: &str| state::with(|s| teams::name_status(s, &caller, T0, name));
+    assert_eq!(status(a.session, "Green Owls"), TeamNameStatus::Free);
+    assert_eq!(status(a.session, "  red   LIONS "), TeamNameStatus::Yours);
+    assert_eq!(status(b.session, "red lions"), TeamNameStatus::Taken);
+    assert_eq!(status(Principal::anonymous(), "Red Lions"), TeamNameStatus::Taken);
+    assert!(matches!(status(a.session, "x"), TeamNameStatus::Invalid(_)));
+}
+
+#[test]
 fn teams_stored_before_colour_still_decode() {
     #[derive(candid::CandidType)]
     struct OldTeam {
