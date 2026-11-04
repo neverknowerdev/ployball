@@ -34,7 +34,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import React from "react";
 import { Leaderboard } from './components/Leaderboard';
 import { GlobalStats } from './components/GlobalStats';
-import { api, errorText, formatRating, nsToMs, ok, type GameRequestView } from '@/lib/backend';
+import { api, errorText, formatRating, formatRatingRange, nsToMs, ok, type GameRequestView } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
 import { homeChainName } from '@/lib/chains';
 import { gameUrl } from '@/lib/routes';
@@ -367,18 +367,25 @@ export default function App() {
                   </div>
                   <div className="flex-1">
                     <div className="flex justify-between items-start mb-2">
-                      <h2 className="text-xl font-bold text-black">{teamInfo.name}</h2>
-                      <div className="flex flex-col items-end gap-1">
-                        <span className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md">Rating {formatRating(teamInfo)}</span>
+                      <h2 className="text-xl font-bold text-black min-w-0">
+                        {teamInfo.name}{" "}
+                        <span className="text-lg align-middle cursor-default" title={countryName(teamInfo.country)}>{countryFlag(teamInfo.country)}</span>
+                      </h2>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span
+                          className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md cursor-help"
+                          title={`Rating ${formatRatingRange(teamInfo)}. Everyone starts at 1500; it goes up when you beat stronger teams.${teamInfo.provisional ? " The ? means it is still settling: it moves faster during your first games." : ""}`}
+                        >
+                          {formatRating(teamInfo)}
+                        </span>
                       </div>
                     </div>
 
-                    {/* Player info */}
-                    <div className="flex items-center mb-2">
-                      <div className="text-xs text-gray-600 bg-gray-100 px-2 py-1 rounded flex items-center gap-1" title={teamInfo.home_chain ? `${countryName(teamInfo.country)} · plays from ${homeChainName(teamInfo.home_chain)}` : countryName(teamInfo.country)}>
-                        {countryFlag(teamInfo.country)} <ChainBadge chain={teamInfo.home_chain} />
+                    {teamInfo.home_chain && (
+                      <div className="mb-2" title={`Plays from ${homeChainName(teamInfo.home_chain)}`}>
+                        <ChainBadge chain={teamInfo.home_chain} />
                       </div>
-                    </div>
+                    )}
 
                     {/* League and matches */}
                     <div className="text-sm text-black">
