@@ -53,14 +53,19 @@ export function useTeamNameCheck(current?: string) {
     return { status, check, reset };
 }
 
-/** The line under a team name field. `dark` uses the Play flow's tokens. */
+/**
+ * The line under a team name field. `dark` uses the Play flow's tokens.
+ * The line keeps its height while idle: the check starts on blur, which is
+ * the mousedown of a click on a button below, and a line appearing then
+ * would push the button away before mouseup and swallow the click.
+ */
 export function TeamNameHint({ status, dark }: { status: NameCheck; dark?: boolean }) {
-    if (status.kind === 'idle') return null;
+    if (status.kind === 'idle') return <p className="mt-1 min-h-5" aria-hidden="true" />;
     const muted = dark ? 'text-ink-3' : 'text-gray-500';
     const good = dark ? 'text-good' : 'text-green-700';
     const bad = dark ? 'text-bad' : 'text-red-600';
     return (
-        <p className="mt-1 flex items-center gap-1.5 text-sm" role="status" aria-live="polite" data-testid="team-name-check">
+        <p className="mt-1 flex min-h-5 items-center gap-1.5 text-sm leading-5" role="status" aria-live="polite" data-testid="team-name-check">
             {status.kind === 'checking' && (
                 <>
                     <span className={`h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent ${muted}`} aria-hidden="true" />

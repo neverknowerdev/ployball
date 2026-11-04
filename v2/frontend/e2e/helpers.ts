@@ -1,6 +1,8 @@
 import { expect, type Browser, type Page } from '@playwright/test';
 
-const run = Date.now().toString(36).slice(-5);
+// Workers run in parallel processes, so the worker index keeps two of them
+// that start in the same millisecond apart.
+const run = Date.now().toString(36).slice(-5) + (process.env.TEST_PARALLEL_INDEX ?? '0');
 let n = 0;
 /** A team name no other test run used: names are unique across the game. */
 export const uniqueName = (base: string) => `${base} ${run}${++n}`;
