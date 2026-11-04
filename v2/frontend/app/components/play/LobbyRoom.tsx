@@ -10,7 +10,7 @@ import { api, errorText, LobbyStatus, nsToMs, ok, type HeadToHead, type LobbyVie
 import { gameUrl, lobbyUrl } from '@/lib/routes';
 import { useSession } from '@/app/session';
 import { useAuthFlow } from '../AuthFlow';
-import { Button, Card, FormDots, HowToPlay, Label, LinkButton, NavButton, Screen, TeamLine, createdAgo, ratingFits, ratingRangeLabel, useNow, useSecondsLeft } from '../lobby/ui';
+import { Button, Card, FormDots, HowToPlay, Label, LinkButton, NavButton, Screen, TeamLine, createdAgo, FIELD, ratingFits, ratingRangeLabel, useNow, useSecondsLeft } from '../lobby/ui';
 import { BROWSE, CREATE, HUB, usePlayNav } from './nav';
 import countriesData from '../../../public/countryList.json';
 
@@ -361,8 +361,8 @@ function Tag({ text }: { text: string }) {
 function StartDialog({ lobby, total, mine, opponent, busy, onConfirm, onCancel }: { lobby: LobbyView; total: number; mine: boolean; opponent: TeamView; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
     const left = useSecondsLeft(lobby.start_request?.expires_at);
     return (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" data-layer="top">
-            <div role="dialog" aria-modal="true" aria-label="Game is about to start" data-testid={mine ? 'start-waiting' : 'start-confirm'} className="w-full max-w-md rounded-t-xl bg-surface p-5 text-ink shadow-2xl sm:mx-3 sm:rounded-xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center" data-layer="top">
+            <div role="dialog" aria-modal="true" aria-label="Game is about to start" data-testid={mine ? 'start-waiting' : 'start-confirm'} className="theme-dark w-full max-w-md rounded-t-xl p-5 text-ink shadow-2xl ring-2 ring-white/90 sm:mx-3 sm:rounded-xl" style={{ background: FIELD }}>
                 <h2 className="mb-1 text-lg font-semibold">Game is about to start</h2>
                 <p className="mb-4 text-sm text-ink-2">
                     {mine ? (

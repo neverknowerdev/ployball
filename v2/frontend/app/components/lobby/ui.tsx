@@ -196,7 +196,7 @@ export function Label({ children }: { children: ReactNode }) {
 }
 
 /** The home page's grid, fainter and smaller, over a muted gradient of its brown. */
-const FIELD = [
+export const FIELD = [
     'linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px) 0 0 / 30px 30px',
     'linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px) 0 0 / 30px 30px',
     'radial-gradient(120% 90% at 50% 0%, rgba(34,197,94,0.14), transparent 60%)',
