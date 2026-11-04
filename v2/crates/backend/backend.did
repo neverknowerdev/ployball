@@ -30,6 +30,15 @@ type Board = record {
   ball : Pos;
   ball_owner : opt Side;
 };
+// How a request body template is rendered.
+type BodyFormat = variant {
+  // Values are percent-encoded. Default Content-Type
+  // `application/x-www-form-urlencoded`.
+  Form;
+  // Values are JSON-escaped (write placeholders inside quotes); the result
+  // must be valid JSON. Default Content-Type `application/json`.
+  Json;
+};
 type ChainConfig = record {
   // CAIP-2 id for non-EVM chains, e.g. "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp".
   // `None` for EVM chains (the id is then "eip155:<chain_id>").
@@ -237,6 +246,18 @@ type MailKind = variant {
   Cloudflare : record { account_id : text };
   Resend;
   Brevo;
+  // Any HTTPS mail API, no code change needed. Like `GenericJson`, plus a
+  // body format (JSON or form), an optional token step (OAuth client
+  // credentials or refresh token) and an optional success check on the
+  // answer. See `render_custom` for the placeholders.
+  Custom : record {
+    url : text;
+    token : opt TokenStep;
+    headers : vec record { text; text };
+    body_template : text;
+    success_check : opt SuccessCheck;
+    format : BodyFormat;
+  };
   // Any JSON-over-HTTPS mail API. `url`, header values and `body_template`
   // may use {to} {subject} {html} {text} {idempotency_key} {api_key}; in
   // the body they are JSON-escaped, so write them inside quotes.
@@ -248,11 +269,16 @@ type MailKind = variant {
   Postmark;
 };
 type MailProvider = record {
+  // Reply-To address (optional), the {reply_to} placeholder of custom kinds.
+  reply_to : opt text;
   api_key : text;
   // Sender, e.g. "PloyBall <no-reply@ployball.fun>".
   from : text;
   kind : MailKind;
   name : text;
+  // Second secret (OAuth client secret). Optional; never returned.
+  // On `admin_set_mail_providers`: absent keeps the stored one, empty clears it.
+  api_secret : opt text;
   enabled : bool;
   // Lower numbers are tried first.
   priority : nat32;
@@ -261,10 +287,10 @@ type MailProvider = record {
 type MailProviderView = record {
   has_key : bool;
   from : text;
-  // "resend", "brevo", "postmark", "cloudflare" or "generic_json".
+  // "resend", "brevo", "postmark", "cloudflare", "generic_json" or "custom".
   kind : text;
   name : text;
-  // Cloudflare account id, or the GenericJson URL.
+  // Cloudflare account id, or the GenericJson / Custom URL.
   detail : opt text;
   enabled : bool;
   priority : nat32;
@@ -477,6 +503,9 @@ type SignInMessage = record {
   message : text;
   expires_at : nat64;
 };
+// The answer to a send is only a success if this JSON field has this value
+// (compared as text: true, false, 0, "ok").
+type SuccessCheck = record { json_field : text; equals : text };
 // One finished game waiting to be written to one home chain.
 type SyncEntry = record {
   chain : text;
@@ -512,6 +541,19 @@ type TeamView = record {
   rating : nat64;
   active_game : opt nat64;
   draws : nat64;
+};
+// A request that trades the provider's secrets for a short-lived token, sent
+// before the mail. Templates may use {api_key} {api_secret} {api_key_base64};
+// the token is then available as {token} in the send request.
+type TokenStep = record {
+  url : text;
+  // JSON field of the answer that holds the token (dotted path). Default "access_token".
+  token_field : opt text;
+  headers : vec record { text; text };
+  body_template : text;
+  // JSON field with the lifetime in seconds. Default "expires_in"; 50 minutes if absent.
+  expires_field : opt text;
+  format : BodyFormat;
 };
 // A resolved turn as returned by `get_turns`: moves with their `from` cells
 // restored and the clash results. The browser replays the turn from these.

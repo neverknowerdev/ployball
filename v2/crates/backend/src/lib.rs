@@ -417,6 +417,7 @@ fn admin_set_mail_providers(list: Vec<mail::MailProvider>) -> Res<Vec<mail::Mail
     state::with_mut(|s| {
         let providers = mail::validate_providers(list, &s.mail.get().0)?;
         s.mail.set(state::Stored(mail::MailConfig { providers }));
+        mail::clear_tokens();
         s.emit(time(), EventKind::SettingsChanged { by: msg_caller() });
         Ok(s.mail.get().0.providers.iter().map(mail::view).collect())
     })

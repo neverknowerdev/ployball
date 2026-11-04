@@ -223,7 +223,7 @@ Before upgrading production, test the same build on preview. Stable memory keeps
 
 The canister sends password-reset and "password changed" emails itself, with an HTTPS outcall (non-replicated, so one node makes the call) to a mail provider. Providers are data, not code: an admin sets the list per environment and can switch provider later with no deploy. Nothing is sent until at least one enabled provider with a key is set; until then a reset request is accepted but its mail ends up `Failed` in the outbox.
 
-Provider kinds: `Resend`, `Brevo`, `Postmark`, `Cloudflare = record { account_id }` (Cloudflare Email Sending) and `GenericJson` (any JSON-over-HTTPS API, with `{to} {subject} {html} {text} {idempotency_key} {api_key}` placeholders in the URL, header values and body template). Providers are tried by `priority` (lowest first); a network error, timeout, 5xx or 429 retries the same provider after 30 s and 2 min (3 tries), a 4xx moves straight to the next provider. API keys are never returned by any query.
+Provider kinds: `Resend`, `Brevo`, `Postmark`, `Cloudflare = record { account_id }` (Cloudflare Email Sending), `Custom` (any HTTPS mail API, no code change, see "Any other provider" below) and `GenericJson` (the older JSON-only form of `Custom`; existing configs keep working). Providers are tried by `priority` (lowest first); a network error, timeout, 5xx or 429 retries the same provider after 30 s and 2 min (3 tries), a 4xx moves straight to the next provider. API keys and secrets are never returned by any query.
 
 Configure Resend first and Brevo as fallback (`admin_set_mail_providers` replaces the whole list):
 
@@ -234,7 +234,86 @@ icp canister call backend admin_set_mail_providers '(vec {
 })' -e preview
 ```
 
-(`dfx canister call backend admin_set_mail_providers '(...)' --network ic` takes the same argument.) A Cloudflare entry is `kind = variant { Cloudflare = record { account_id = "<account id>" } }`. Use the preview environment with `-e preview` and production with `-e production`; each has its own list.
+(`dfx canister call backend admin_set_mail_providers '(...)' --network ic` takes the same argument.) A Cloudflare entry is `kind = variant { Cloudflare = record { account_id = "<account id>" } }`. (Fields `api_secret` and `reply_to` are optional and may be left out.) Use the preview environment with `-e preview` and production with `-e production`; each has its own list.
+
+### Any other provider (`Custom`)
+
+Every provider entry has `name`, `kind`, `api_key`, `from`, `enabled`, `priority`, plus the optional `api_secret` and `reply_to` (leave them out, or write `api_secret = null`). On an update, an empty `api_key` keeps the stored one and an absent `api_secret` keeps the stored one (`opt ""` clears it).
+
+`kind = variant { Custom = record { url; headers; body_template; format; token; success_check } }`:
+
+- `url`, header values and `body_template` may use these placeholders: `{to} {subject} {html} {text} {idempotency_key} {from}` (the full `Name <addr>`) `{from_name} {from_address} {reply_to} {api_key} {api_secret} {api_key_base64} {token}`. Values in the URL are percent-encoded; header values are used as they are (a header that renders empty, such as `Reply-To` without a reply-to, is left out); values in the body are escaped for `format`.
+- `format = variant { Json }`: values are JSON-escaped, so write placeholders inside quotes (`"to": "{to}"`); the template must render to valid JSON. `variant { Form }`: values are percent-encoded, for `application/x-www-form-urlencoded`. The `Content-Type` header defaults to match; set your own header to override.
+- `{api_key_base64}` is base64 of `api_key`, for HTTP Basic auth: store `user:password` as the key and send `Authorization: Basic {api_key_base64}`.
+- `token = opt record { url; headers; body_template; format; token_field; expires_field }` adds a first request that trades `api_key` / `api_secret` for a token (OAuth client credentials or refresh token). Its templates may use `{api_key} {api_secret} {api_key_base64}`. The answer's `token_field` (default `access_token`; dotted paths work) becomes `{token}` in the send request; `expires_field` (default `expires_in`, seconds; 50 minutes if missing) sets the cache time. The token is kept in memory until 60 s before it expires, and a 401 on the send drops it and retries once with a new one.
+- `success_check = opt record { json_field; equals }`: for APIs that answer 200 even on failure. The send only counts if that JSON field (compared as text, e.g. `"true"`) matches; otherwise the provider is skipped for that mail.
+
+`admin_set_mail_providers` checks the entry: https only, sizes, no control characters, and the templates must render (valid JSON for `Json`) on a sample mail. Test every new provider with `admin_test_mail`.
+
+The examples below are the whole list (the call replaces it); put them together as needed. Field names follow each provider's public API docs as we know them; confirm against the current docs before going live.
+
+Resend and Brevo are built in: see the example above.
+
+Maileroo (API key header; the endpoint and field names are to be confirmed in their docs):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "maileroo"; api_key = "<key>"; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 30 : nat32;
+    kind = variant { Custom = record {
+      url = "https://smtp.maileroo.com/api/v2/emails";
+      headers = vec { record { "X-API-Key"; "{api_key}" } };
+      body_template = "{\"from\":{\"address\":\"{from_address}\",\"display_name\":\"{from_name}\"},\"to\":[{\"address\":\"{to}\"}],\"subject\":\"{subject}\",\"html\":\"{html}\",\"plain\":\"{text}\"}";
+      format = variant { Json }; token = null; success_check = null } } };
+})' -e preview
+```
+
+Mailgun (form body plus Basic auth; the key is `api:<your private API key>`; EU accounts use `api.eu.mailgun.net`):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "mailgun"; api_key = "api:key-..."; from = "PloyBall <no-reply@mg.ployball.fun>"; enabled = true; priority = 30 : nat32;
+    kind = variant { Custom = record {
+      url = "https://api.mailgun.net/v3/mg.ployball.fun/messages";
+      headers = vec { record { "Authorization"; "Basic {api_key_base64}" } };
+      body_template = "from={from}&to={to}&subject={subject}&html={html}&text={text}";
+      format = variant { Form }; token = null; success_check = null } } };
+})' -e preview
+```
+
+SendPulse (token step: client id as `api_key`, client secret as `api_secret`; the send answers 200 with `{"result":false}` on failure, hence the success check; the SMTP API wants the html as base64 in some accounts, so test it):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "sendpulse"; api_key = "<client id>"; api_secret = opt "<client secret>"; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 30 : nat32;
+    kind = variant { Custom = record {
+      url = "https://api.sendpulse.com/smtp/emails";
+      headers = vec { record { "Authorization"; "Bearer {token}" } };
+      body_template = "{\"email\":{\"subject\":\"{subject}\",\"html\":\"{html}\",\"text\":\"{text}\",\"from\":{\"name\":\"{from_name}\",\"email\":\"{from_address}\"},\"to\":[{\"email\":\"{to}\"}]}}";
+      format = variant { Json };
+      token = opt record {
+        url = "https://api.sendpulse.com/oauth/access_token"; headers = vec {};
+        body_template = "{\"grant_type\":\"client_credentials\",\"client_id\":\"{api_key}\",\"client_secret\":\"{api_secret}\"}";
+        format = variant { Json }; token_field = null; expires_field = null };
+      success_check = opt record { json_field = "result"; equals = "true" } } } };
+})' -e preview
+```
+
+Postwing (Bearer token, `https://api.postwing.app/api/send`; the field names below are a guess from the common shape, to be confirmed against their docs before use):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "postwing"; api_key = "<key>"; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 30 : nat32;
+    kind = variant { Custom = record {
+      url = "https://api.postwing.app/api/send";
+      headers = vec { record { "Authorization"; "Bearer {api_key}" } };
+      body_template = "{\"from\":\"{from}\",\"to\":\"{to}\",\"subject\":\"{subject}\",\"html\":\"{html}\",\"text\":\"{text}\"}";
+      format = variant { Json }; token = null; success_check = null } } };
+})' -e preview
+```
+
+A generic recipe for a provider not listed: (1) find its "send one email" HTTPS endpoint, the auth scheme and the body fields in its API docs. (2) Put the auth in `headers` (`Bearer {api_key}`, `Basic {api_key_base64}`, or a custom header with `{api_key}`). (3) Write the body in `body_template` with the placeholders above; choose `Json` or `Form`. (4) If it needs an OAuth token first (client credentials or refresh token), fill `token` and use `{token}` in the send; Gmail's refresh-token flow is `url = "https://oauth2.googleapis.com/token"`, form body `client_id={api_key}&client_secret={api_secret}&refresh_token=<refresh token>&grant_type=refresh_token`, then send as Bearer to their messages endpoint (which takes a base64url RFC 822 message, so it is not a fit without a code change). (5) If it answers 200 on failure, add a `success_check`. (6) Run `admin_test_mail` and read `admin_mail_status`.
+
+Not covered: providers that need each request signed (Amazon SES with AWS SigV4, for example) or an RFC 822 message body. Those still need code.
 
 DNS for the sending domain (here `ployball.fun`; use the exact records your provider shows when you add the domain):
 
