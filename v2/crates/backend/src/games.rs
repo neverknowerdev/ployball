@@ -7,7 +7,7 @@ use crate::types::*;
 use candid::Principal;
 use sha2::{Digest, Sha256};
 use ployball_engine::pack::{pack_clashes, pack_moves, unpack_clashes, unpack_moves};
-use ployball_engine::{new_game_board_for, rating, resolve_turn, validate_moves, Board, ClashSource, Move, ResolveOptions, Side, RULES_VERSION};
+use ployball_engine::{new_game_board_for, rating, resolve_turn, validate_moves, Board, ClashSource, Move, ResolveOptions, Side, TurnOutcome, RULES_VERSION};
 
 fn game_team(s: &Store, team_id: TeamId) -> GameTeam {
     let t = s.team(team_id).expect("team exists");
@@ -218,6 +218,7 @@ fn resolve(s: &mut Store, game: &mut Game, now: Timestamp, randomness: &[u8]) {
         clashes: pack_clashes(&outcome.clashes),
         goal: outcome.goal,
         resolved_at: now,
+        kind: Some(TurnKind::pack(turn_kind(&outcome), turn_reset(&outcome))),
     };
     chain_history_hash(game, &record);
     s.turns.insert((game.id, turn), Stored(record));
@@ -434,8 +435,31 @@ fn replay_turn(board: &mut Board, t: &StoredTurn, formation1: u8, formation2: u8
     let team2_moves = unpack_moves(&t.moves2, board, Side::Team2).ok()?;
     let clashes = unpack_clashes(&t.clashes).ok()?;
     let outcome = resolve_turn(board, &team1_moves, &team2_moves, ResolveOptions { clashes: ClashSource::Replay(&clashes), collect_frames: false, formation1, formation2 });
+    let (kind, reset) = match t.kind {
+        Some(b) => TurnKind::unpack(b),
+        None => (turn_kind(&outcome), turn_reset(&outcome)),
+    };
+    let foul = outcome.foul;
     *board = outcome.board;
-    Some(TurnView { turn: t.turn, team1_moves, team2_moves, seed: t.seed.clone(), clashes, goal: t.goal, resolved_at: t.resolved_at, foul: outcome.foul, penalty: outcome.was_penalty })
+    Some(TurnView { turn: t.turn, team1_moves, team2_moves, seed: t.seed.clone(), clashes, goal: t.goal, resolved_at: t.resolved_at, foul, kind, reset })
+}
+
+fn turn_kind(outcome: &TurnOutcome) -> TurnKind {
+    if outcome.was_penalty {
+        TurnKind::Penalty
+    } else {
+        TurnKind::Normal
+    }
+}
+
+fn turn_reset(outcome: &TurnOutcome) -> Option<Reset> {
+    if outcome.goal.is_some() {
+        Some(Reset::Kickoff)
+    } else if outcome.foul.is_some() {
+        Some(Reset::PenaltyPositions)
+    } else {
+        None
+    }
 }
 
 /// Drops the legacy turn records (frames and rolls, MemoryId 10). Their

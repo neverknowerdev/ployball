@@ -947,6 +947,7 @@ fn a_typical_stored_turn_is_compact() {
         clashes: ployball_engine::pack::pack_clashes(&[clash]),
         goal: None,
         resolved_at: T0,
+        kind: Some(TurnKind::pack(TurnKind::Penalty, Some(Reset::Kickoff))),
     };
     let len = candid::encode_one(&t).unwrap().len();
     println!("encoded StoredTurn: {len} bytes");
@@ -1056,8 +1057,12 @@ fn a_line_up_gives_a_penalty_and_a_goal_restarts_from_the_centre() {
 
     let views = state::with(|s| games::turns(s, game_id, 1, 50));
     assert_eq!(views.len(), 2);
-    assert_eq!((views[0].foul, views[0].penalty, views[0].goal), (Some(Side::Team1), false, None));
-    assert_eq!((views[1].foul, views[1].penalty, views[1].goal), (None, true, Some(Side::Team2)));
+    assert_eq!((views[0].foul, views[0].kind, views[0].reset, views[0].goal), (Some(Side::Team1), TurnKind::Normal, Some(Reset::PenaltyPositions), None));
+    assert_eq!((views[1].foul, views[1].kind, views[1].reset, views[1].goal), (None, TurnKind::Penalty, Some(Reset::Kickoff), Some(Side::Team2)));
+    // Type and reset are stored with each turn, not only derived on replay.
+    let stored = |turn: u32| state::with(|s| s.turns.get(&(game_id, turn))).unwrap().0.kind.map(TurnKind::unpack);
+    assert_eq!(stored(1), Some((TurnKind::Normal, Some(Reset::PenaltyPositions))));
+    assert_eq!(stored(2), Some((TurnKind::Penalty, Some(Reset::Kickoff))));
 }
 
 #[test]
@@ -1082,7 +1087,20 @@ fn a_saved_penalty_keeps_the_formation_and_play_goes_on() {
     // Replaying from the stored turns gives the same board.
     let views = state::with(|s| games::turns(s, game_id, 1, 50));
     assert_eq!(views.len(), 3);
-    assert!(views[1].penalty && views[1].goal.is_none());
+    let expected = vec![(TurnKind::Normal, Some(Reset::PenaltyPositions)), (TurnKind::Penalty, None), (TurnKind::Normal, None)];
+    assert_eq!(views.iter().map(|v| (v.kind, v.reset)).collect::<Vec<_>>(), expected);
+    assert!(views[1].goal.is_none());
+
+    // Turns stored without a kind get it from replay.
+    state::with_mut(|s| {
+        for t in 1..=3u32 {
+            let mut rec = s.turns.get(&(game_id, t)).unwrap();
+            rec.0.kind = None;
+            s.turns.insert((game_id, t), rec);
+        }
+    });
+    let views = state::with(|s| games::turns(s, game_id, 1, 50));
+    assert_eq!(views.iter().map(|v| (v.kind, v.reset)).collect::<Vec<_>>(), expected);
 }
 
 #[test]
@@ -1442,7 +1460,7 @@ fn live_games_hide_quiet_games_and_list_goals() {
     state::with_mut(|s| {
         s.turns.insert(
             (g1, 1),
-            state::Stored(StoredTurn { turn: 1, moves1: vec![], moves2: vec![], seed: vec![], clashes: vec![], goal: Some(Side::Team2), resolved_at: T0 }),
+            state::Stored(StoredTurn { turn: 1, moves1: vec![], moves2: vec![], seed: vec![], clashes: vec![], goal: Some(Side::Team2), resolved_at: T0, kind: None }),
         );
     });
     let live = state::with(|s| games::live_games(s, T0 + 61 * SECOND, 10));
