@@ -158,7 +158,7 @@ export default function RulesOfGame() {
                         <li><strong>Forward</strong>: shot 5, pass 3, run 2, cannot tackle</li>
                         <li><strong>Midfielder</strong>: shot 4, pass 5, run 2, tackle 1</li>
                         <li><strong>Defender</strong>: shot 2, pass 3, run 2, tackle 1 or 2</li>
-                        <li><strong>Goalkeeper</strong>: cannot shoot, pass 2, run 2, tackle 1 (or 2, straight up or down along its own goal line only)</li>
+                        <li><strong>Goalkeeper</strong>: cannot shoot, pass 2, run 2, tackle 1 (or 2, straight up or down along its own goal line only). A keeper tackle that ends on its own goal line is called a <strong>Save</strong>; any other keeper tackle is a tackle</li>
                     </ul>
 
                     <h4 className="text-lg font-medium mt-3 mb-1">1. RUN</h4>
@@ -293,6 +293,22 @@ export default function RulesOfGame() {
                         <li><strong>Timeout Win</strong>: 3 points (technical victory)</li>
                         <li><strong>Draw</strong>: 0 points for both teams</li>
                     </ul>
+                </section>
+
+                <section className="mb-8" id="line-up-penalty">
+                    <h2 className="text-2xl font-semibold mb-4">Line-up Penalty</h2>
+                    <div className="text-base text-gray-700">
+                        <p className="mb-2">
+                            If 3 or more players of one team stand next to each other in a row or column at the end of a turn, that team fouled and the other team gets a penalty. If both teams lined up, the fouls cancel and play goes on.
+                        </p>
+                        <ul className="list-disc pl-5">
+                            <li>All players move to the penalty positions. The next turn is the penalty kick.</li>
+                            <li>The kicker (your forward, player 5) stands on the penalty spot and shoots at one of 3 gate cells. The keeper of the team that fouled makes a Save: a tackle onto one of 3 goal-line cells (staying in the centre counts too).</li>
+                            <li>If the keeper picks the same lane as the shot, it is always a save (no 70% roll on a penalty). The keeper holds the ball and play goes on from the penalty positions.</li>
+                            <li>If the shot goes in, it is a goal. The game restarts from the centre with the team that fouled on the ball.</li>
+                            <li>Penalty kicks do not count toward the turn limit.</li>
+                        </ul>
+                    </div>
                 </section>
 
                 <section className="mb-8" id="rating-system">

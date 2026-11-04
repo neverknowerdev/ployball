@@ -7,7 +7,7 @@ use crate::types::*;
 use candid::Principal;
 use sha2::{Digest, Sha256};
 use ployball_engine::pack::{pack_clashes, pack_moves, unpack_clashes, unpack_moves};
-use ployball_engine::{new_game_board_for, rating, resolve_turn, validate_moves, Board, ClashSource, Move, ResolveOptions, Side, RULES_VERSION};
+use ployball_engine::{new_game_board_for, rating, resolve_turn, validate_moves, Board, ClashSource, Move, ResolveOptions, Side, TurnOutcome, RULES_VERSION};
 
 fn game_team(s: &Store, team_id: TeamId) -> GameTeam {
     let t = s.team(team_id).expect("team exists");
@@ -45,6 +45,7 @@ pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, m
         rules_version: Some(RULES_VERSION),
         formation1: Some(0),
         formation2: Some(0),
+        penalty_turns: Some(0),
     };
     for t in [team1, team2] {
         let mut team = s.team(t).expect("team exists");
@@ -91,6 +92,7 @@ pub fn view(game: &Game, viewer: Option<UserId>) -> GameView {
         score1: game.score1,
         score2: game.score2,
         turns_played: game.turns_played,
+        penalty_turns: game.penalty_turns.unwrap_or(0),
         max_turns: game.max_turns,
         board: game.board.clone(),
         committed1: game.pending1.is_some(),
@@ -216,17 +218,23 @@ fn resolve(s: &mut Store, game: &mut Game, now: Timestamp, randomness: &[u8]) {
         clashes: pack_clashes(&outcome.clashes),
         goal: outcome.goal,
         resolved_at: now,
+        kind: Some(TurnKind::pack(turn_kind(&outcome), turn_reset(&outcome))),
     };
     chain_history_hash(game, &record);
     s.turns.insert((game.id, turn), Stored(record));
 
+    if outcome.was_penalty {
+        game.penalty_turns = Some(game.penalty_turns.unwrap_or(0) + 1);
+    }
     game.board = outcome.board;
     game.turns_played = turn;
     game.turn_started_at = now;
     game.version += 1;
     s.emit(now, EventKind::TurnResolved { game_id: game.id, turn, score1: game.score1, score2: game.score2 });
 
-    if game.turns_played >= game.max_turns {
+    // A foul on the last turn still gets its penalty kick (the board then
+    // waits for it), and penalty kicks don't count toward the limit.
+    if game.normal_turns() >= game.max_turns && game.board.penalty.is_none() {
         finish(s, game, now, GameStatus::Finished, None);
     }
 }
@@ -427,8 +435,31 @@ fn replay_turn(board: &mut Board, t: &StoredTurn, formation1: u8, formation2: u8
     let team2_moves = unpack_moves(&t.moves2, board, Side::Team2).ok()?;
     let clashes = unpack_clashes(&t.clashes).ok()?;
     let outcome = resolve_turn(board, &team1_moves, &team2_moves, ResolveOptions { clashes: ClashSource::Replay(&clashes), collect_frames: false, formation1, formation2 });
+    let (kind, reset) = match t.kind {
+        Some(b) => TurnKind::unpack(b),
+        None => (turn_kind(&outcome), turn_reset(&outcome)),
+    };
+    let foul = outcome.foul;
     *board = outcome.board;
-    Some(TurnView { turn: t.turn, team1_moves, team2_moves, seed: t.seed.clone(), clashes, goal: t.goal, resolved_at: t.resolved_at })
+    Some(TurnView { turn: t.turn, team1_moves, team2_moves, seed: t.seed.clone(), clashes, goal: t.goal, resolved_at: t.resolved_at, foul, kind, reset })
+}
+
+fn turn_kind(outcome: &TurnOutcome) -> TurnKind {
+    if outcome.was_penalty {
+        TurnKind::Penalty
+    } else {
+        TurnKind::Normal
+    }
+}
+
+fn turn_reset(outcome: &TurnOutcome) -> Option<Reset> {
+    if outcome.goal.is_some() {
+        Some(Reset::Kickoff)
+    } else if outcome.foul.is_some() {
+        Some(Reset::PenaltyPositions)
+    } else {
+        None
+    }
 }
 
 /// Drops the legacy turn records (frames and rolls, MemoryId 10). Their

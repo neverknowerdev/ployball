@@ -48,7 +48,7 @@ async function passwordKey(email, password) {
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 210_000 }, base, 256));
 }
 
-const keeper = (x) => [{ player_id: 0, move_type: { Tackle: null }, from: { x, y: 5 }, to: { x, y: 5 } }];
+const keeper = (x) => [{ player_id: 0, move_type: { Hold: null }, from: { x, y: 5 }, to: { x, y: 5 } }];
 
 const settings = await (await bot('probe')).actor.get_settings();
 const chains = settings.chains.filter((c) => c.enabled && c.caip2.length === 0).map((c) => c.chain_id);
