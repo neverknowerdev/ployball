@@ -242,10 +242,10 @@ export default function RulesOfGame() {
                     <h3 className="text-xl font-medium mt-4 mb-2">Ball Contests</h3>
                     <p className="text-base text-gray-700">Winning the ball is a dice roll. The same odds apply to a duel (players of both teams on the ball&apos;s cell) and to an interception (a defender standing in the path of a pass or shot).</p>
                     <ol className="list-decimal pl-5 text-base text-gray-700">
-                        <li><strong>Odds</strong>: A player who tackled or held takes the ball 80% of the time. A player who ran takes it 30%. A forward who holds takes it 30% (forwards can&apos;t tackle)</li>
+                        <li><strong>Odds</strong>: A player who tackled or held takes the ball 80% of the time. A player who ran takes it 30%. Every player can hold, forwards included, so a forward defends by holding (forwards can&apos;t tackle)</li>
                         <li><strong>Against a shot</strong>: 10 less, so 70% and 20%. The keeper&apos;s save is an interception too: 70% when the keeper is in the shot&apos;s path</li>
-                        <li><strong>Duel against the ball carrier</strong>: The other player rolls with those odds. If the roll fails, the carrier keeps the ball and carries on running</li>
-                        <li><strong>Loose ball</strong>: Two equal moves are 50/50. A tackle or hold beats a run 80/20</li>
+                        <li><strong>Duel against the ball carrier</strong>: If the carrier runs, the other player rolls with those odds; if the roll fails, the carrier keeps the ball and carries on running. If the carrier holds, it counts like a loose ball: a tackle is 50/50 and a run wins only 20%</li>
+                        <li><strong>Loose ball</strong>: Two equal moves are 50/50 (a tackle against a hold counts as equal). A tackle or hold beats a run 80/20</li>
                         <li><strong>Missed interception</strong>: The ball carries on along its path, and the next defender in the way rolls again. If the ball would have stopped on that defender&apos;s cell, it rolls one cell further</li>
                     </ol>
 

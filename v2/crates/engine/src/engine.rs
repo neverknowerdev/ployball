@@ -382,11 +382,10 @@ pub fn is_off_balance(board: &Board, side: Side, player_id: u8) -> bool {
 
 /// The chance (in %) that a player takes the ball, given the move it made.
 /// A player with no move counts as holding.
-pub fn win_chance(role: Role, move_type: Option<MoveType>) -> u8 {
+pub fn win_chance(_role: Role, move_type: Option<MoveType>) -> u8 {
     match move_type {
         Some(MoveType::Tackle) => ODDS_TACKLE,
         Some(MoveType::Run) => ODDS_RUN,
-        _ if role == Role::Forward => ODDS_RUN,
         _ => ODDS_TACKLE,
     }
 }
@@ -635,10 +634,11 @@ fn decide(clashes: &mut ClashSource<'_>, step: u8, p1: u8, p2: u8, side: Side, c
 /// backend derives the rolls from the IC's `raw_rand`), a replay reuses the
 /// recorded winners. A replay does not validate the moves either.
 ///
-/// - Duel: players of both teams on the ball's cell. Against the holder, the
-///   other player takes the ball with its `win_chance`; for a loose ball, two
-///   equal moves are 50/50 and a tackle (or hold) beats a run 80/20. The
-///   winner carries on with the ball, the loser stays.
+/// - Duel: players of both teams on the ball's cell. Against a holder who
+///   runs, the other player takes the ball with its `win_chance`. For a loose
+///   ball, or a holder who holds, two equal moves are 50/50 (a tackle and a
+///   hold count as equal) and a tackle or hold beats a run 80/20. The winner
+///   carries on with the ball, the loser stays.
 /// - Interception: a pass or shot reaches a cell with only an opponent on it.
 ///   The opponent takes it with its `win_chance` (10 less against a shot);
 ///   otherwise the ball carries on, one cell past its target if it was going
@@ -755,9 +755,11 @@ pub fn resolve_turn(board: &Board, team1_moves: &[Move], team2_moves: &[Move], m
                     let c2 = win_chance(role_of(&b, Side::Team2, p2), move_type_of(&paths, Side::Team2, p2));
                     // The challenger and its chance: against the holder, the
                     // other player; for a loose ball, the stronger move.
-                    let (challenger, chance) = if holder == Some((Side::Team1, p1)) {
+                    // A holder who stands still (Hold) defends like a loose ball.
+                    let holds = |side: Side, id: u8| matches!(move_type_of(&paths, side, id), None | Some(MoveType::Hold));
+                    let (challenger, chance) = if holder == Some((Side::Team1, p1)) && !holds(Side::Team1, p1) {
                         (Side::Team2, c2)
-                    } else if holder == Some((Side::Team2, p2)) {
+                    } else if holder == Some((Side::Team2, p2)) && !holds(Side::Team2, p2) {
                         (Side::Team1, c1)
                     } else if c1 == c2 {
                         (Side::Team1, 50)
@@ -1058,13 +1060,13 @@ mod tests {
     #[test]
     fn a_missed_interception_on_the_target_lets_the_ball_roll_on() {
         let b = new_game_board();
-        // Pass aimed at (10,5), where team 2's forward holds; a miss rolls the ball to (11,5).
+        // Pass aimed at (10,5), where team 2's forward holds (80%); a miss rolls the ball to (11,5).
         let t1 = [mv(5, MoveType::Pass, (8, 5), (10, 5))];
-        let out = resolve_turn(&b, &t1, &[hold(5, (10, 5))], live(&mut || 30));
+        let out = resolve_turn(&b, &t1, &[hold(5, (10, 5))], live(&mut || 80));
         assert_eq!(out.board.ball, Pos::new(11, 5));
         assert_eq!(ball_holder(&out.board), None);
         assert_eq!(out.board.ball_owner, Some(Side::Team1));
-        let out = resolve_turn(&b, &t1, &[hold(5, (10, 5))], live(&mut || 29));
+        let out = resolve_turn(&b, &t1, &[hold(5, (10, 5))], live(&mut || 79));
         assert_eq!(ball_holder(&out.board), Some((Side::Team2, 5)));
     }
 
@@ -1097,10 +1099,11 @@ mod tests {
         let t1 = [mv(5, MoveType::Run, (8, 5), (9, 5))];
         assert_eq!(resolve_turn(&b, &t1, &[hold(0, (15, 5))], live(&mut || 79)).board.ball_owner, Some(Side::Team2));
         assert_eq!(resolve_turn(&b, &t1, &[hold(0, (15, 5))], live(&mut || 80)).board.ball_owner, Some(Side::Team1));
-        // A forward who holds only has the run's 30%.
+        // A forward who holds has the same 80%.
         let mut b = new_game_board();
         b.team2[5] = Pos::new(9, 5);
-        assert_eq!(resolve_turn(&b, &t1, &[hold(5, (9, 5))], live(&mut || 30)).board.ball_owner, Some(Side::Team1));
+        assert_eq!(resolve_turn(&b, &t1, &[hold(5, (9, 5))], live(&mut || 79)).board.ball_owner, Some(Side::Team2));
+        assert_eq!(resolve_turn(&b, &t1, &[hold(5, (9, 5))], live(&mut || 80)).board.ball_owner, Some(Side::Team1));
     }
 
     #[test]
@@ -1119,6 +1122,14 @@ mod tests {
         let tackle2 = [mv(3, MoveType::Tackle, (10, 4), (9, 5))];
         assert_eq!(ball_holder(&resolve_turn(&b, &run1, &tackle2, live(&mut || 79)).board), Some((Side::Team2, 3)));
         assert_eq!(ball_holder(&resolve_turn(&b, &run1, &tackle2, live(&mut || 80)).board), Some((Side::Team1, 5)));
+        // A carrier who holds: a tackle is 50/50, a run wins only 20%.
+        let mut b = b.clone();
+        b.team1[5] = Pos::new(9, 5);
+        let hold1 = [hold(5, (9, 5))];
+        assert_eq!(ball_holder(&resolve_turn(&b, &hold1, &tackle2, live(&mut || 49)).board), Some((Side::Team1, 5)));
+        assert_eq!(ball_holder(&resolve_turn(&b, &hold1, &tackle2, live(&mut || 50)).board), Some((Side::Team2, 3)));
+        assert_eq!(ball_holder(&resolve_turn(&b, &hold1, &run2, live(&mut || 79)).board), Some((Side::Team1, 5)));
+        assert_eq!(ball_holder(&resolve_turn(&b, &hold1, &run2, live(&mut || 80)).board), Some((Side::Team2, 3)));
     }
 
     #[test]

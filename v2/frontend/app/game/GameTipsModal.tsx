@@ -64,7 +64,7 @@ export default function GameTipsModal({ isOpen, onClose, isConnected, mySide }: 
                     </div>
                     <div className="flex items-start gap-2">
                         <span className="font-semibold text-blue-600">4a.</span>
-                        <span>Winning the ball is a roll: tackle or hold 80%, run 30% (10 less against a shot). Defenders in a pass or shot path can intercept it.</span>
+                        <span>Winning the ball is a roll: tackle or hold 80%, run 30% (10 less against a shot). A carrier who holds makes a tackle 50/50. Defenders in a pass or shot path can intercept it.</span>
                     </div>
                     <div className="flex items-start gap-2">
                         <span className="font-semibold text-blue-600">5.</span>
