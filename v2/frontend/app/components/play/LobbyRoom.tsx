@@ -9,7 +9,7 @@ import { toast } from 'react-toastify';
 import { api, errorText, LobbyStatus, nsToMs, ok, type HeadToHead, type LobbyView, type TeamView } from '@/lib/backend';
 import { gameUrl, lobbyUrl } from '@/lib/routes';
 import { useSession } from '@/app/session';
-import { AuthModal } from '../AuthModal';
+import { useAuthFlow } from '../AuthFlow';
 import { Button, Card, FormDots, HowToPlay, Label, LinkButton, NavButton, Screen, TeamLine, createdAgo, ratingFits, ratingRangeLabel, useNow, useSecondsLeft } from '../lobby/ui';
 import { BROWSE, CREATE, HUB, usePlayNav } from './nav';
 import countriesData from '../../../public/countryList.json';
@@ -22,7 +22,7 @@ export function LobbyRoom({ code }: { code: string }) {
     const [lobby, setLobby] = useState<LobbyView | null | undefined>(undefined);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-    const [authOpen, setAuthOpen] = useState(false);
+    const { openSignIn } = useAuthFlow();
     const [timedOut, setTimedOut] = useState(false);
     const [h2h, setH2h] = useState<HeadToHead | null>(null);
     const lastRequest = useRef<bigint | undefined>(undefined);
@@ -178,7 +178,7 @@ export function LobbyRoom({ code }: { code: string }) {
                     {taken ? (
                         <Card className="text-center text-sm text-ink-2">Someone already took the seat in this lobby.</Card>
                     ) : !signedIn ? (
-                        <Button className="w-full" onClick={() => setAuthOpen(true)} data-testid="sign-in-to-play">
+                        <Button className="w-full" onClick={() => openSignIn()} data-testid="sign-in-to-play">
                             Sign in to play
                         </Button>
                     ) : teamLoading ? (
@@ -209,7 +209,6 @@ export function LobbyRoom({ code }: { code: string }) {
     return (
         <Screen title={title ?? 'Lobby'}>
             {body}
-            <AuthModal isOpen={authOpen} initialMode="signup" onClose={() => setAuthOpen(false)} />
         </Screen>
     );
 }

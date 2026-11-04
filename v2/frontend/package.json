@@ -15,7 +15,11 @@
   "dependencies": {
     "@coinbase/onchainkit": "0.38.19",
     "@icp-sdk/core": "^6.1.0",
+    "@simplewebauthn/browser": "^13.3.0",
     "@tanstack/react-query": "^5",
+    "@wallet-standard/app": "^1.1.1",
+    "@wallet-standard/base": "^1.1.1",
+    "bs58": "^6.0.0",
     "next": "^15.3.3",
     "react": "^18",
     "react-dom": "^18",

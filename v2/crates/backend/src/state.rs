@@ -130,9 +130,20 @@ const TEAM_GAMES: MemoryId = MemoryId::new(16);
 const EMAILS: MemoryId = MemoryId::new(17);
 const PENDING_AUTHS: MemoryId = MemoryId::new(18);
 const STORED_TURNS: MemoryId = MemoryId::new(19);
-const LOBBIES: MemoryId = MemoryId::new(20);
-const LOBBY_BY_HOST: MemoryId = MemoryId::new(21);
-const LOBBY_BY_GUEST: MemoryId = MemoryId::new(22);
+// Passkeys and account management (ids 20-24).
+const PASSKEYS: MemoryId = MemoryId::new(20);
+const IDENTITY_INFO: MemoryId = MemoryId::new(21);
+const USER_HANDLES: MemoryId = MemoryId::new(22);
+const PASSKEY_CHALLENGES: MemoryId = MemoryId::new(23);
+const PENDING_MERGES: MemoryId = MemoryId::new(24);
+// Email sending and password reset (ids 25-27).
+const MAIL_CONFIG: MemoryId = MemoryId::new(25);
+const OUTBOX: MemoryId = MemoryId::new(26);
+const RESETS: MemoryId = MemoryId::new(27);
+// Game lobbies (ids 28-30).
+const LOBBIES: MemoryId = MemoryId::new(28);
+const LOBBY_BY_HOST: MemoryId = MemoryId::new(29);
+const LOBBY_BY_GUEST: MemoryId = MemoryId::new(30);
 
 pub struct Store {
     pub settings: StableCell<Stored<Settings>, Mem>,
@@ -165,12 +176,31 @@ pub struct Store {
     pub team_games: StableBTreeMap<(u64, u64), (), Mem>,
     /// lower-cased email -> password hash and lockout state
     pub emails: StableBTreeMap<String, Stored<EmailCredential>, Mem>,
+    /// credential id -> passkey
+    pub passkeys: StableBTreeMap<Vec<u8>, Stored<PasskeyCredential>, Mem>,
+    /// identity key (any kind) -> added / last used, for the Account page
+    pub identity_info: StableBTreeMap<String, Stored<IdentityInfo>, Mem>,
+    /// WebAuthn user handle -> user id
+    pub user_handles: StableBTreeMap<Vec<u8>, u64, Mem>,
+    /// session principal -> open passkey challenges, oldest first
+    pub passkey_challenges: StableBTreeMap<Principal, Stored<Vec<PasskeyChallenge>>, Mem>,
+    /// session principal -> merge it may confirm
+    pub pending_merges: StableBTreeMap<Principal, Stored<PendingMerge>, Mem>,
+    /// Mail providers (with API keys: never returned by a query)
+    pub mail: StableCell<Stored<crate::mail::MailConfig>, Mem>,
+    /// job id -> queued or finished email
+    pub outbox: StableBTreeMap<u64, Stored<crate::mail::MailJob>, Mem>,
+    /// sha256(reset token) -> reset request
+    pub resets: StableBTreeMap<Vec<u8>, Stored<crate::reset::ResetToken>, Mem>,
     /// lobby code -> lobby (kept a day past expiry, then purged)
     pub lobbies: StableBTreeMap<String, Stored<GameLobby>, Mem>,
     /// host team id -> code of the open lobby it hosts (at most one)
     pub lobby_by_host: StableBTreeMap<u64, String, Mem>,
     /// guest team id -> code of the open lobby it sits in (at most one)
     pub lobby_by_guest: StableBTreeMap<u64, String, Mem>,
+    /// Per-caller request counters for rate limits: (window start in secs, count).
+    /// Not stable: a limit that resets on upgrade is fine.
+    pub rate: std::collections::BTreeMap<(Principal, &'static str), (u64, u32)>,
 }
 
 thread_local! {
@@ -204,9 +234,18 @@ impl Store {
             nullifiers: StableBTreeMap::init(mem(NULLIFIERS)),
             team_games: StableBTreeMap::init(mem(TEAM_GAMES)),
             emails: StableBTreeMap::init(mem(EMAILS)),
+            passkeys: StableBTreeMap::init(mem(PASSKEYS)),
+            identity_info: StableBTreeMap::init(mem(IDENTITY_INFO)),
+            user_handles: StableBTreeMap::init(mem(USER_HANDLES)),
+            passkey_challenges: StableBTreeMap::init(mem(PASSKEY_CHALLENGES)),
+            pending_merges: StableBTreeMap::init(mem(PENDING_MERGES)),
+            mail: StableCell::init(mem(MAIL_CONFIG), Stored(Default::default())),
+            outbox: StableBTreeMap::init(mem(OUTBOX)),
+            resets: StableBTreeMap::init(mem(RESETS)),
             lobbies: StableBTreeMap::init(mem(LOBBIES)),
             lobby_by_host: StableBTreeMap::init(mem(LOBBY_BY_HOST)),
             lobby_by_guest: StableBTreeMap::init(mem(LOBBY_BY_GUEST)),
+            rate: Default::default(),
         }
     }
 

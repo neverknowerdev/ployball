@@ -6,6 +6,7 @@
 //! modules; each module keeps its logic free of IC calls so it can be tested
 //! natively.
 
+pub mod account;
 pub mod auth;
 pub mod email;
 pub mod eth;
@@ -13,10 +14,16 @@ pub mod games;
 pub mod ledger;
 pub mod lobbies;
 pub mod lobby;
+pub mod mail;
+pub mod passkey;
+pub mod reset;
+pub mod smart_wallet;
+pub mod solana;
 pub mod state;
 pub mod stats;
 pub mod teams;
 pub mod types;
+pub mod webauthn;
 
 #[cfg(test)]
 mod tests;
@@ -41,6 +48,8 @@ thread_local! {
     static HOUSEKEEPING_TIMER: Cell<Option<ic_cdk_timers::TimerId>> = const { Cell::new(None) };
     /// Game -> the turn its resolution retry chain is for (at most one chain
     /// per game). A chain for an older turn never blocks or clears a newer one.
+    /// Mail jobs being sent right now, so a timer and a kick never overlap.
+    static MAILING: std::cell::RefCell<std::collections::BTreeSet<u64>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
     static RETRYING: std::cell::RefCell<std::collections::BTreeMap<GameId, u32>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
@@ -73,6 +82,9 @@ fn post_upgrade(args: Option<InitArgs>) {
 fn start_timers() {
     ic_cdk_timers::set_timer(Duration::ZERO, refresh_entropy());
     arm_housekeeping();
+    for job in state::with(mail::pending_jobs) {
+        schedule_mail(job.id, Duration::from_secs(mail::due_in_secs(&job, time())));
+    }
     for (game_id, turn) in state::with(games::games_awaiting_resolution) {
         schedule_resolution_retry(game_id, turn, Duration::ZERO);
     }
@@ -203,7 +215,7 @@ fn inspect() {
     if caller == Principal::anonymous() {
         return;
     }
-    let needs_session = !matches!(method.as_str(), "auth_prepare" | "auth_login" | "auth_email_sign_up" | "auth_email_login" | "sign_out") && !method.starts_with("admin_");
+    let needs_session = !matches!(method.as_str(), "auth_prepare" | "auth_login" | "auth_email_sign_up" | "auth_email_login" | "sign_out" | "email_status" | "passkey_begin" | "passkey_sign_up" | "passkey_login" | "request_password_reset" | "reset_password") && !method.starts_with("admin_");
     if needs_session && state::with(|s| auth::session_user(s, &caller, time()).is_none()) {
         return;
     }
@@ -234,6 +246,25 @@ fn apply_settings(s: &mut state::Store, u: SettingsUpdate) -> Res<Settings> {
     }
     if let Some(x) = u.housekeeping_interval_secs {
         v.housekeeping_interval_secs = Some(x);
+    }
+    if let Some(x) = u.evm_rpc_urls {
+        if x.len() > 32 {
+            return Err("too many RPC URLs".into());
+        }
+        for u in &x {
+            let id = u.chain.strip_prefix("eip155:").and_then(|c| c.parse::<u64>().ok());
+            if id.is_none() || !u.url.starts_with("https://") || u.url.len() > 512 {
+                return Err(format!("invalid RPC entry for {}: need an eip155 chain and an https URL", u.chain));
+            }
+        }
+        v.evm_rpc_urls = (!x.is_empty()).then_some(x);
+    }
+    if let Some(x) = u.passkey_rp_id {
+        let x = x.trim().to_ascii_lowercase();
+        if !x.is_empty() && !x.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')) {
+            return Err("invalid passkey rp id".into());
+        }
+        v.passkey_rp_id = (!x.is_empty()).then_some(x);
     }
     if !HOUSEKEEPING_SECS_RANGE.contains(&v.housekeeping_secs()) {
         return Err("housekeeping interval must be between 1 hour and 7 days".into());
@@ -270,7 +301,12 @@ fn health() -> Health {
 
 #[query]
 fn get_settings() -> Settings {
-    state::with(|s| s.settings())
+    let mut v = state::with(|s| s.settings());
+    // RPC URLs can carry API keys.
+    if !state::with(|s| is_admin(s, &msg_caller())) {
+        v.evm_rpc_urls = None;
+    }
+    v
 }
 
 #[update]
@@ -295,9 +331,16 @@ fn auth_prepare(req: PrepareSignIn) -> Res<SignInMessage> {
     state::with_mut(|s| auth::prepare(s, msg_caller(), time(), req, AuthPurpose::Login))
 }
 
+/// The EVM RPC access for smart-wallet checks, from the current settings.
+fn evm_rpc() -> smart_wallet::IcEvmRpc {
+    smart_wallet::IcEvmRpc { urls: state::with(|s| s.settings().evm_rpc_urls.unwrap_or_default()) }
+}
+
 #[update]
-fn auth_login(signature: String) -> Res<SessionInfo> {
-    state::with_mut(|s| auth::login(s, msg_caller(), time(), &signature))
+async fn auth_login(signature: String) -> Res<SessionInfo> {
+    let caller = msg_caller();
+    let smart = auth::smart_precheck(&evm_rpc(), caller, time(), AuthPurpose::Login, &signature).await?;
+    state::with_mut(|s| auth::login_with(s, caller, time(), &signature, smart.as_deref()))
 }
 
 #[update]
@@ -306,8 +349,10 @@ fn auth_prepare_link(req: PrepareSignIn) -> Res<SignInMessage> {
 }
 
 #[update]
-fn auth_link(signature: String) -> Res<User> {
-    state::with_mut(|s| auth::link_wallet(s, msg_caller(), time(), &signature))
+async fn auth_link(signature: String) -> Res<AddResult> {
+    let caller = msg_caller();
+    let smart = auth::smart_precheck(&evm_rpc(), caller, time(), AuthPurpose::LinkWallet, &signature).await?;
+    state::with_mut(|s| auth::link_wallet_with(s, caller, time(), &signature, smart.as_deref()))
 }
 
 #[update]
@@ -322,7 +367,7 @@ fn auth_email_login(creds: EmailCredentials) -> Res<SessionInfo> {
 
 /// Adds an email login to the signed-in account.
 #[update]
-fn auth_link_email(creds: EmailCredentials) -> Res<User> {
+fn auth_link_email(creds: EmailCredentials) -> Res<AddResult> {
     state::with_mut(|s| email::link(s, msg_caller(), time(), creds))
 }
 
@@ -353,6 +398,223 @@ fn set_session_length(secs: Option<u64>) -> Res<User> {
 #[update]
 fn set_home_chain(chain_id: u64) -> Res<User> {
     state::with_mut(|s| auth::set_home_chain(s, msg_caller(), time(), chain_id))
+}
+
+/// Whether an email already has an account, for the sign-in "Continue" step.
+/// An update call so it can be rate-limited (20 per minute per caller).
+#[update]
+fn email_status(email: String) -> Res<EmailStatus> {
+    state::with_mut(|s| account::email_status(s, msg_caller(), time(), &email))
+}
+
+// ---------------------------------------------------------------- email sending and password reset
+
+/// Sends `job_id` after `delay`; a failed try re-arms itself with backoff.
+fn schedule_mail(job_id: u64, delay: Duration) {
+    ic_cdk_timers::set_timer(delay, async move {
+        if !MAILING.with(|m| m.borrow_mut().insert(job_id)) {
+            return;
+        }
+        let outcome = mail::process(&mail::IcMailSender, job_id, time).await;
+        MAILING.with(|m| m.borrow_mut().remove(&job_id));
+        if let mail::Outcome::RetryAfter(secs) = outcome {
+            schedule_mail(job_id, Duration::from_secs(secs));
+        }
+    });
+}
+
+fn require_admin() -> Res<()> {
+    if state::with(|s| is_admin(s, &msg_caller())) { Ok(()) } else { Err("admins only".into()) }
+}
+
+/// Replaces the mail provider list. A provider sent with an empty `api_key`
+/// keeps the key it has now (matched by name).
+#[update]
+fn admin_set_mail_providers(list: Vec<mail::MailProvider>) -> Res<Vec<mail::MailProviderView>> {
+    require_admin()?;
+    state::with_mut(|s| {
+        let providers = mail::validate_providers(list, &s.mail.get().0)?;
+        s.mail.set(state::Stored(mail::MailConfig { providers }));
+        mail::clear_tokens();
+        s.emit(time(), EventKind::SettingsChanged { by: msg_caller() });
+        Ok(s.mail.get().0.providers.iter().map(mail::view).collect())
+    })
+}
+
+/// Providers (without keys) and the state of the outbox.
+#[query]
+fn admin_mail_status() -> Res<mail::MailStatus> {
+    require_admin()?;
+    Ok(state::with(mail::status))
+}
+
+/// Queues a test email; returns the job id (see `admin_mail_status`).
+#[update]
+fn admin_test_mail(to: String) -> Res<u64> {
+    require_admin()?;
+    let to = email::normalize(&to)?;
+    let id = state::with_mut(|s| mail::enqueue(s, time(), &to, mail::MailTemplate::Test, None));
+    schedule_mail(id, Duration::ZERO);
+    Ok(id)
+}
+
+/// Sends a reset link when the address has an account. Always answers `ok`
+/// for a well-formed request, so it does not reveal which addresses exist.
+#[update]
+async fn request_password_reset(email: String, host: String) -> Res<()> {
+    let caller = msg_caller();
+    if !state::with_mut(|s| reset::precheck(s, caller, time(), &email, &host))? {
+        return Ok(());
+    }
+    let bytes = raw_rand().await.and_then(|b| <[u8; 32]>::try_from(b).ok()).ok_or("could not make a reset link, please try again")?;
+    let queued = state::with_mut(|s| {
+        let r = reset::create(s, time(), &email, &host, &bytes);
+        s.mix_entropy(&bytes);
+        r
+    })?;
+    if queued.is_some() {
+        if let Some(job) = state::with(|s| mail::pending_jobs(s).pop()) {
+            schedule_mail(job.id, Duration::ZERO);
+        }
+    }
+    Ok(())
+}
+
+#[query]
+fn reset_info(token: String) -> reset::ResetLookup {
+    state::with(|s| reset::info(s, time(), &token))
+}
+
+#[update]
+fn reset_password(token: String, new_key: serde_bytes::ByteBuf, device: Option<String>) -> Res<SessionInfo> {
+    let info = state::with_mut(|s| reset::reset_password(s, msg_caller(), time(), &token, &new_key, device))?;
+    if let Some(job) = state::with(|s| mail::pending_jobs(s).pop()) {
+        schedule_mail(job.id, Duration::ZERO);
+    }
+    Ok(info)
+}
+
+// ---------------------------------------------------------------- passkeys
+
+#[update]
+fn passkey_begin(purpose: PasskeyPurpose) -> Res<PasskeyOptions> {
+    state::with_mut(|s| passkey::begin(s, msg_caller(), time(), purpose))
+}
+
+#[update]
+fn passkey_sign_up(registration: PasskeyRegistration, device: Option<String>) -> Res<SessionInfo> {
+    state::with_mut(|s| passkey::sign_up(s, msg_caller(), time(), registration, device))
+}
+
+#[update]
+fn passkey_login(assertion: PasskeyAssertion, device: Option<String>) -> Res<SessionInfo> {
+    state::with_mut(|s| passkey::login(s, msg_caller(), time(), assertion, device))
+}
+
+#[update]
+fn passkey_add(registration: PasskeyRegistration, name: String) -> Res<AddResult> {
+    state::with_mut(|s| passkey::add(s, msg_caller(), time(), registration, name))
+}
+
+/// Adds a passkey that already belongs to an account by signing with it
+/// (an `Add` challenge). Another account's passkey offers a merge.
+#[update]
+fn passkey_link_existing(assertion: PasskeyAssertion) -> Res<AddResult> {
+    state::with_mut(|s| passkey::link_existing(s, msg_caller(), time(), assertion))
+}
+
+#[update]
+fn passkey_rename(credential_id: serde_bytes::ByteBuf, name: String) -> Res<()> {
+    state::with_mut(|s| passkey::rename(s, msg_caller(), time(), &credential_id, &name))
+}
+
+// ---------------------------------------------------------------- account
+
+/// "Confirm it's you" with a passkey (`passkey_begin(StepUp)` first).
+#[update]
+fn step_up_passkey(assertion: PasskeyAssertion) -> Res<()> {
+    state::with_mut(|s| passkey::step_up(s, msg_caller(), time(), assertion))
+}
+
+/// "Confirm it's you" with a wallet: the message comes from `auth_prepare_step_up`.
+#[update]
+fn auth_prepare_step_up(req: PrepareSignIn) -> Res<SignInMessage> {
+    state::with_mut(|s| auth::prepare(s, msg_caller(), time(), req, AuthPurpose::StepUp))
+}
+
+#[update]
+async fn step_up_wallet(signature: String) -> Res<()> {
+    let caller = msg_caller();
+    let smart = auth::smart_precheck(&evm_rpc(), caller, time(), AuthPurpose::StepUp, &signature).await?;
+    state::with_mut(|s| account::step_up_wallet_with(s, caller, time(), &signature, smart.as_deref()))
+}
+
+#[update]
+fn step_up_password(password_key: serde_bytes::ByteBuf) -> Res<()> {
+    state::with_mut(|s| account::step_up_password(s, msg_caller(), time(), &password_key))
+}
+
+/// Removes any sign-in method. Needs a recent "Confirm it's you".
+#[update]
+fn remove_identity(identity: String) -> Res<User> {
+    state::with_mut(|s| account::remove_identity(s, msg_caller(), time(), &identity))
+}
+
+#[update]
+fn change_email(creds: EmailCredentials) -> Res<User> {
+    state::with_mut(|s| account::change_email(s, msg_caller(), time(), creds))
+}
+
+#[update]
+fn set_password_after_step_up(new_key: serde_bytes::ByteBuf) -> Res<()> {
+    state::with_mut(|s| account::set_password_after_step_up(s, msg_caller(), time(), &new_key))
+}
+
+#[query]
+fn my_account() -> Res<AccountView> {
+    state::with(|s| account::my_account(s, msg_caller(), time()))
+}
+
+#[query]
+fn list_devices() -> Res<Vec<DeviceView>> {
+    state::with(|s| account::list_devices(s, msg_caller(), time()))
+}
+
+/// Labels the caller's session, e.g. "iPhone · Safari".
+#[update]
+fn set_session_device(device: Option<String>) -> Res<()> {
+    state::with_mut(|s| account::set_device(s, msg_caller(), time(), device))
+}
+
+#[update]
+fn sign_out_device(id: String) -> Res<()> {
+    state::with_mut(|s| account::sign_out_device(s, msg_caller(), time(), &id))
+}
+
+/// Signs out every other device; returns how many. Needs a recent proof.
+#[update]
+fn sign_out_others() -> Res<u64> {
+    state::with_mut(|s| account::sign_out_others(s, msg_caller(), time()))
+}
+
+#[query]
+fn merge_preview() -> Res<MergePreview> {
+    state::with(|s| account::merge_preview(s, msg_caller(), time()))
+}
+
+#[update]
+fn confirm_merge() -> Res<SessionInfo> {
+    state::with_mut(|s| account::confirm_merge(s, msg_caller(), time()))
+}
+
+#[update]
+fn set_main_wallet(identity: String, chain: String) -> Res<User> {
+    state::with_mut(|s| account::set_main_wallet(s, msg_caller(), time(), &identity, &chain))
+}
+
+#[update]
+fn dismiss_backup_nudge() -> Res<()> {
+    state::with_mut(|s| account::dismiss_backup_nudge(s, msg_caller(), time()))
 }
 
 // ---------------------------------------------------------------- teams
@@ -614,3 +876,11 @@ fn game_sync_status(game_id: GameId) -> Vec<SyncEntry> {
 }
 
 ic_cdk::export_candid!();
+
+/// `getrandom` has no source on this target; randomness comes from `raw_rand`.
+#[cfg(target_arch = "wasm32")]
+fn no_getrandom(_: &mut [u8]) -> Result<(), getrandom::Error> {
+    Err(getrandom::Error::UNSUPPORTED)
+}
+#[cfg(target_arch = "wasm32")]
+getrandom::register_custom_getrandom!(no_getrandom);

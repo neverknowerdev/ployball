@@ -8,7 +8,7 @@ import { toast } from 'react-toastify';
 import { api, errorText, ok, type Lobby } from '@/lib/backend';
 import { gameUrl } from '@/lib/routes';
 import { useSession } from '@/app/session';
-import { AuthModal } from '../AuthModal';
+import { useAuthFlow } from '../AuthFlow';
 import { OpenLobbyCard } from '../lobby/OpenLobbyCard';
 import { Button, Card, Crest, NavButton, RatingPill, Screen } from '../lobby/ui';
 import { BROWSE, CREATE, lobbyView, usePlayNav } from './nav';
@@ -17,7 +17,7 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
     const { session, isConnected, team, teamLoading, ensureSignedIn } = useSession();
     const { go } = usePlayNav();
     const [busy, setBusy] = useState(false);
-    const [authOpen, setAuthOpen] = useState(false);
+    const { openSignIn } = useAuthFlow();
     const signedIn = Boolean(session) || isConnected;
     const canPlay = signedIn && Boolean(team) && team?.active_game === undefined;
 
@@ -34,7 +34,7 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
     }, []);
 
     const quickMatch = async () => {
-        if (!signedIn) return setAuthOpen(true);
+        if (!signedIn) return openSignIn();
         setBusy(true);
         try {
             await ensureSignedIn();
@@ -117,7 +117,6 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
                     {!!openLobbies && <span>🏟️ {openLobbies} open {openLobbies === 1 ? 'lobby' : 'lobbies'}</span>}
                 </div>
             )}
-            <AuthModal isOpen={authOpen} initialMode="login" onClose={() => setAuthOpen(false)} />
         </Screen>
     );
 }

@@ -88,7 +88,7 @@ test('link visitor signs up, creates a team inline, joins; start request can be 
     await guest.goto(`/lobby/?code=${code}`);
     await expect(guest.getByTestId('lobby-invite')).toContainText(hostTeam);
     await expect(guest.getByTestId('lobby-invite')).toContainText('Any rating');
-    await expect(guest.locator('#email')).toHaveCount(0);
+    await expect(guest.getByLabel('Email', { exact: true })).toHaveCount(0);
     await guest.getByRole('button', { name: /How to play/ }).click();
     await expect(guest.getByTestId('how-to-play')).toContainText('15×11');
     await guest.getByTestId('how-to-play').getByRole('button', { name: 'Close' }).click();

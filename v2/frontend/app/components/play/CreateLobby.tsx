@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { api, errorText, formatRatingValue, ok, type LobbyOpts, type TeamView } from '@/lib/backend';
 import { useSession } from '@/app/session';
-import { AuthModal } from '../AuthModal';
+import { useAuthFlow } from '../AuthFlow';
 import { Button, Card, Crest, Label, RatingPill, Screen } from '../lobby/ui';
 import { lobbyView, usePlayNav } from './nav';
 
@@ -27,7 +27,7 @@ export function CreateLobby() {
     const [invited, setInvited] = useState<TeamView | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [authOpen, setAuthOpen] = useState(false);
+    const { openSignIn } = useAuthFlow();
     const signedIn = Boolean(session) || isConnected;
 
     const parseRating = (v: string): bigint | undefined => {
@@ -36,7 +36,7 @@ export function CreateLobby() {
     };
 
     const create = async () => {
-        if (!signedIn) return setAuthOpen(true);
+        if (!signedIn) return openSignIn();
         setError(null);
         const opts: LobbyOpts = { public: isPublic };
         if (!isPublic && invited) opts.invited_team = invited.id;
@@ -107,7 +107,6 @@ export function CreateLobby() {
                 {busy ? 'Creating…' : isPublic ? 'Create public lobby' : 'Create private lobby'}
             </Button>
             {signedIn && !team && <p className="mt-2 text-center text-xs text-ink-3">Create your team on the home page first.</p>}
-            <AuthModal isOpen={authOpen} initialMode="login" onClose={() => setAuthOpen(false)} />
         </Screen>
     );
 }

@@ -74,9 +74,7 @@ jobs:
         run: |
           icp deploy -e local -y
           echo "FRONTEND=$(icp canister status frontend -e local --id-only | tail -n1 | tr -d '[:space:]')" >> "$GITHUB_ENV"
-      - name: Install Chromium for Playwright
-        working-directory: v2/frontend
-        run: npx playwright install --with-deps chromium
+      - uses: ./.github/actions/setup-playwright
       # Chromium resolves *.localhost to this machine, so the asset canister
       # is reachable by its id, as on mainnet.
       - name: Playwright

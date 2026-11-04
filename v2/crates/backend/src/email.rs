@@ -74,7 +74,7 @@ fn new_salt(s: &mut Store, caller: &Principal, now: Timestamp) -> Vec<u8> {
     h.finalize()[..16].to_vec()
 }
 
-fn check(caller: &Principal, creds: &EmailCredentials) -> Res<String> {
+pub(crate) fn check(caller: &Principal, creds: &EmailCredentials) -> Res<String> {
     if *caller == Principal::anonymous() {
         return Err("sign-in must be called with a session key, not anonymously".into());
     }
@@ -84,10 +84,10 @@ fn check(caller: &Principal, creds: &EmailCredentials) -> Res<String> {
     normalize(&creds.email)
 }
 
-fn credential(s: &mut Store, caller: &Principal, now: Timestamp, user_id: UserId, key: &[u8]) -> EmailCredential {
+pub(crate) fn credential(s: &mut Store, caller: &Principal, now: Timestamp, user_id: UserId, key: &[u8]) -> EmailCredential {
     let salt = new_salt(s, caller, now);
     let hash = derive(key, &salt, ITERATIONS);
-    EmailCredential { user_id, salt, hash, iterations: ITERATIONS, failed_attempts: 0, locked_until: 0, created_at: now, password_changed_at: now }
+    EmailCredential { user_id, salt, hash, iterations: ITERATIONS, failed_attempts: 0, locked_until: 0, created_at: now, password_changed_at: now, email_verified_at: None }
 }
 
 /// Creates an account for a new email and signs the caller in.
@@ -107,7 +107,7 @@ pub fn sign_up(s: &mut Store, caller: Principal, now: Timestamp, creds: EmailCre
 
 /// Checks the password for `email`, counting failures and locking the
 /// account after `MAX_FAILURES` in a row.
-fn verify(s: &mut Store, now: Timestamp, email: &str, key: &[u8]) -> Res<EmailCredential> {
+pub(crate) fn verify(s: &mut Store, now: Timestamp, email: &str, key: &[u8]) -> Res<EmailCredential> {
     const WRONG: &str = "wrong email or password";
     let Some(Stored(mut cred)) = s.emails.get(&email.to_string()) else {
         return Err(WRONG.into());
@@ -140,24 +140,28 @@ pub fn login(s: &mut Store, caller: Principal, now: Timestamp, creds: EmailCrede
     Ok(auth::start_session(s, caller, now, user, email_identity(&email), 0, expires_at, false))
 }
 
-/// Adds an email login to the signed-in account (e.g. a wallet account).
-pub fn link(s: &mut Store, caller: Principal, now: Timestamp, creds: EmailCredentials) -> Res<User> {
+/// Adds an email login to the signed-in account (e.g. a wallet account). An
+/// address that belongs to another account is added only with its password,
+/// which offers a merge instead.
+pub fn link(s: &mut Store, caller: Principal, now: Timestamp, creds: EmailCredentials) -> Res<AddResult> {
     let mut user = auth::require_user(s, &caller, now)?;
     let email = check(&caller, &creds)?;
     let identity = email_identity(&email);
-    if let Some(owner) = s.identities.get(&identity) {
-        return Err(if owner == user.id { "this email is already on your account" } else { "this email belongs to another PloyBall account" }.into());
+    if user.identities.contains(&identity) {
+        return Err("this email is already on your account".into());
     }
     if user.identities.iter().any(|i| i.starts_with("email:")) {
         return Err("your account already has an email login".into());
     }
+    if let Some(other) = s.identities.get(&identity) {
+        verify(s, now, &email, &creds.password_key)?;
+        return crate::account::offer_merge(s, caller, now, &user, other, &identity);
+    }
     let cred = credential(s, &caller, now, user.id, &creds.password_key);
+    crate::account::attach_identity(s, now, &mut user, &identity, None)?;
     s.emails.insert(email, Stored(cred));
-    s.identities.insert(identity.clone(), user.id);
-    user.identities.push(identity);
-    s.put_user(user.clone());
     s.emit(now, EventKind::EmailLinked { user_id: user.id });
-    Ok(user)
+    Ok(AddResult::Added(user))
 }
 
 /// Replaces the password of the signed-in account's email login.
@@ -169,7 +173,10 @@ pub fn change_password(s: &mut Store, caller: Principal, now: Timestamp, old_key
     }
     verify(s, now, &email, old_key)?;
     let mut cred = credential(s, &caller, now, user.id, new_key);
-    cred.created_at = s.emails.get(&email).map_or(now, |c| c.0.created_at);
+    if let Some(old) = s.emails.get(&email) {
+        cred.created_at = old.0.created_at;
+        cred.email_verified_at = old.0.email_verified_at;
+    }
     s.emails.insert(email, Stored(cred));
     Ok(())
 }

@@ -15,7 +15,7 @@ import { useSession } from '@/app/session';
 import { ChainBadge } from '@/app/components/ChainBadge';
 import { isMuted, playSound, setMuted } from '@/lib/sounds';
 import GameTipsModal from './GameTipsModal';
-import { AuthModal } from '@/app/components/AuthModal';
+import { useAuthFlow } from '@/app/components/AuthFlow';
 
 /** The moves from `moves` that the canister would still accept together:
  * adds moves back pass by pass, so a move that needs another one is kept
@@ -87,7 +87,7 @@ export default function GamePage() {
     const { isConnected: walletConnected, session, ensureSignedIn } = useSession();
     // Signed in with email, or a wallet is connected (it signs in on first move).
     const isConnected = walletConnected || Boolean(session);
-    const [signInOpen, setSignInOpen] = useState(false);
+    const { openSignIn } = useAuthFlow();
     const [game, setGame] = useState<GameView | null>(null);
     const [history, setHistory] = useState<HistoryState[]>([]);
     const [animBoard, setAnimBoard] = useState<Board | null>(null);
@@ -671,7 +671,7 @@ export default function GamePage() {
                     {/* Ready Button or Sign in */}
                     <div className="mt-4 flex justify-center">
                         {!session ? (
-                            <button onClick={() => setSignInOpen(true)} className="bg-black text-white px-6 py-2 rounded-lg hover:bg-gray-800 transition-colors font-semibold">
+                            <button onClick={() => openSignIn()} className="bg-black text-white px-6 py-2 rounded-lg hover:bg-gray-800 transition-colors font-semibold">
                                 Sign in
                             </button>
                         ) : active && mySide ? (
@@ -916,7 +916,6 @@ export default function GamePage() {
                 </div>
             )}
 
-            <AuthModal isOpen={signInOpen} onClose={() => setSignInOpen(false)} />
         </div>
     );
 }

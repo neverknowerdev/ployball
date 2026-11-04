@@ -11,21 +11,21 @@ export async function newPlayer(browser: Browser): Promise<Page> {
     return ctx.newPage();
 }
 
-/** Fills the email sign-up form in the open auth modal. */
+/** Signs up with email in the open sign-in dialog (email first, then a new password). */
 export async function fillSignUp(page: Page, email = `${uniqueName('p').replace(/\s/g, '')}@e2e.test`) {
-    // The modal may open on sign-in and switch to sign-up right after
-    // mounting, so wait for either form and only switch when still needed.
-    const create = page.getByRole('button', { name: 'Create an account' });
-    const confirm = page.locator('#confirm');
-    await expect(confirm.or(create)).toBeVisible();
-    await page.waitForTimeout(300);
-    if (!(await confirm.isVisible())) await create.click({ timeout: 5_000 });
-    await expect(confirm).toBeVisible();
-    await page.locator('#email').fill(email);
-    await page.locator('#password').fill('correct horse battery');
-    await page.locator('#confirm').fill('correct horse battery');
+    const emailField = page.getByLabel('Email', { exact: true });
+    await expect(emailField).toBeVisible();
+    await emailField.fill(email);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    const repeat = page.getByLabel('Repeat password');
+    await expect(repeat).toBeVisible({ timeout: 30_000 });
+    await page.getByLabel('Create a password').fill('correct horse battery');
+    await repeat.fill('correct horse battery');
     await page.getByRole('button', { name: 'Create account' }).click();
-    await expect(page.locator('#email')).toBeHidden({ timeout: 60_000 });
+    await expect(repeat).toBeHidden({ timeout: 60_000 });
+    // A new account is offered a passkey once; say "Not now".
+    const notNow = page.getByRole('button', { name: 'Not now' });
+    if (await notNow.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await notNow.click();
     return email;
 }
 
