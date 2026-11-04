@@ -30,6 +30,9 @@ type Board = record {
   // Formation ids, which give each player's role; `None` means 0.
   formation1 : opt nat8;
   formation2 : opt nat8;
+  // Set while a penalty kick is the next turn: the side that shoots. See
+  // `crate::penalty`.
+  penalty : opt Side;
   ball : Pos;
   ball_owner : opt Side;
   // Players who may not tackle this turn: bit `id` for team 1, bit
@@ -203,6 +206,8 @@ type GameView = record {
   mode : GameMode;
   turns_played : nat32;
   winner : opt Side;
+  // Penalty kicks among `turns_played`; they don't count toward `max_turns`.
+  penalty_turns : nat32;
   turn_deadline : nat64;
   created_at : nat64;
   version : nat64;
@@ -509,6 +514,9 @@ type QuickMatch = variant {
   // Nothing fitting was open: this is the caller's own public lobby.
   Created : LobbyView;
 };
+// Positions the players were moved to after a turn: the kick-off formation
+// after a goal, or the penalty formation after a line-up foul.
+type Reset = variant { Kickoff; PenaltyPositions };
 type ResetInfo = record { email : text; team_name : opt text };
 type ResetLookup = variant {
   Valid : ResetInfo;
@@ -668,15 +676,24 @@ type TokenStep = record {
   expires_field : opt text;
   format : BodyFormat;
 };
+// What a stored turn was: a normal turn or a penalty kick.
+type TurnKind = variant { Normal; Penalty };
 // A resolved turn as returned by `get_turns`: moves with their `from` cells
 // restored and the clash results. The browser replays the turn from these.
 type TurnView = record {
+  // The side that ended this turn with 3+ players in a line, so the other
+  // side shoots a penalty on the next turn.
+  foul : opt Side;
   goal : opt Side;
+  // Normal turn or penalty kick.
+  kind : TurnKind;
   seed : blob;
   turn : nat32;
   clashes : vec Clash;
   team1_moves : vec Move;
   team2_moves : vec Move;
+  // Kick-off positions after a goal, or penalty positions after a foul.
+  reset : opt Reset;
   resolved_at : nat64;
 };
 type User = record {

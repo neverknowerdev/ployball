@@ -40,7 +40,7 @@ pub fn new_game_board_for(formation1: u8, formation2: u8) -> Result<JsValue, JsE
 }
 
 /// Replays a resolved turn from the board it started on and the recorded
-/// clash results (no validation). Returns `{ frames, board, goal, clashes }`;
+/// clash results (no validation). Returns `{ frames, board, goal, clashes, foul, foul_players, was_penalty }`;
 /// `formation1`/`formation2` (default 0) decide the kick-off after a goal.
 #[wasm_bindgen(js_name = replayTurn)]
 pub fn replay_turn(
@@ -57,6 +57,9 @@ pub fn replay_turn(
         board: Board,
         goal: Option<Side>,
         clashes: Vec<Clash>,
+        foul: Option<Side>,
+        foul_players: Vec<u8>,
+        was_penalty: bool,
     }
     let board: Board = from_js(board, "board")?;
     let m1: Vec<Move> = from_js(team1_moves, "team 1 moves")?;
@@ -68,7 +71,7 @@ pub fn replay_turn(
         &m2,
         ResolveOptions { clashes: ClashSource::Replay(&recorded), collect_frames: true, formation1: formation1.unwrap_or(0), formation2: formation2.unwrap_or(0) },
     );
-    to_js(&Replayed { frames: out.frames, board: out.board, goal: out.goal, clashes: out.clashes })
+    to_js(&Replayed { frames: out.frames, board: out.board, goal: out.goal, clashes: out.clashes, foul: out.foul, foul_players: out.foul_players, was_penalty: out.was_penalty })
 }
 
 #[wasm_bindgen(js_name = isInGates)]

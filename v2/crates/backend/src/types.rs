@@ -860,9 +860,17 @@ pub struct Game {
     /// Formation ids of the two teams; `None` means formation 0.
     pub formation1: Option<u8>,
     pub formation2: Option<u8>,
+    /// Penalty kicks among `turns_played`; they don't count toward
+    /// `max_turns`. `None` (stored before this field existed) means 0.
+    pub penalty_turns: Option<u32>,
 }
 
 impl Game {
+    /// Normal (non-penalty) turns played, the ones `max_turns` limits.
+    pub fn normal_turns(&self) -> u32 {
+        self.turns_played - self.penalty_turns.unwrap_or(0)
+    }
+
     pub fn rules_version(&self) -> u8 {
         self.rules_version.unwrap_or(1)
     }
@@ -870,6 +878,37 @@ impl Game {
     pub fn formations(&self) -> (u8, u8) {
         (self.formation1.unwrap_or(0), self.formation2.unwrap_or(0))
     }
+}
+
+/// What a stored turn was: a normal turn or a penalty kick.
+#[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnKind {
+    Normal,
+    Penalty,
+}
+
+impl TurnKind {
+    /// Bit 0: penalty kick. Bits 1-2: reset (0 none, 1 kick-off, 2 penalty
+    /// positions).
+    pub fn pack(kind: TurnKind, reset: Option<Reset>) -> u8 {
+        let k = match kind { TurnKind::Normal => 0, TurnKind::Penalty => 1 };
+        let r = match reset { None => 0, Some(Reset::Kickoff) => 1, Some(Reset::PenaltyPositions) => 2 };
+        k | (r << 1)
+    }
+
+    pub fn unpack(b: u8) -> (TurnKind, Option<Reset>) {
+        let kind = if b & 1 == 1 { TurnKind::Penalty } else { TurnKind::Normal };
+        let reset = match (b >> 1) & 3 { 1 => Some(Reset::Kickoff), 2 => Some(Reset::PenaltyPositions), _ => None };
+        (kind, reset)
+    }
+}
+
+/// Positions the players were moved to after a turn: the kick-off formation
+/// after a goal, or the penalty formation after a line-up foul.
+#[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reset {
+    Kickoff,
+    PenaltyPositions,
 }
 
 /// A resolved turn as stored: packed moves and clash results, no frames. See
@@ -890,6 +929,10 @@ pub struct StoredTurn {
     pub clashes: Vec<u8>,
     pub goal: Option<Side>,
     pub resolved_at: Timestamp,
+    /// Turn type and reset in one byte (see `TurnKind::pack`), kept small so
+    /// a turn fits one stable-map slot. `None` on turns stored before this
+    /// field existed; replay then works out the type and reset.
+    pub kind: Option<u8>,
 }
 
 /// A resolved turn as returned by `get_turns`: moves with their `from` cells
@@ -904,6 +947,13 @@ pub struct TurnView {
     pub clashes: Vec<Clash>,
     pub goal: Option<Side>,
     pub resolved_at: Timestamp,
+    /// The side that ended this turn with 3+ players in a line, so the other
+    /// side shoots a penalty on the next turn.
+    pub foul: Option<Side>,
+    /// Normal turn or penalty kick.
+    pub kind: TurnKind,
+    /// Kick-off positions after a goal, or penalty positions after a foul.
+    pub reset: Option<Reset>,
 }
 
 /// The pre-replay turn format (legacy map at MemoryId 10, cleared on upgrade).
@@ -932,6 +982,8 @@ pub struct GameView {
     pub score1: u8,
     pub score2: u8,
     pub turns_played: u32,
+    /// Penalty kicks among `turns_played`; they don't count toward `max_turns`.
+    pub penalty_turns: u32,
     pub max_turns: u32,
     pub board: Board,
     pub committed1: bool,
