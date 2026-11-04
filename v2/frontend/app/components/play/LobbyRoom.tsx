@@ -4,13 +4,13 @@
 // start request dialogs, and the visitor's way in (sign in, create a team,
 // join). A started lobby offers to watch the game.
 
-import { DEFAULT_FORMATION, formationOf, homeKit, randomTeamColor, TEAM_COLORS } from '@/lib/kits';
+import { DEFAULT_FORMATION, DEFAULT_TEAM_COLOR_ID, formationOf, homeKit, randomTeamColor, TEAM_COLORS } from '@/lib/kits';
 import { KitShirt } from '@/app/game/KitBadge';
 import { TeamColorField } from '../TeamColorPicker';
 import { FormationPicker } from '../FormationPicker';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { api, errorText, LobbyStatus, nsToMs, ok, type HeadToHead, type LobbyView, type TeamView } from '@/lib/backend';
+import { api, errorText, LobbyStatus, nsToMs, ok, Side, type HeadToHead, type LobbyView, type TeamView } from '@/lib/backend';
 import { gameUrl, lobbyUrl } from '@/lib/routes';
 import { useSession } from '@/app/session';
 import { useAuthFlow } from '../AuthFlow';
@@ -440,7 +440,10 @@ function InlineTeam({ onCreated, ensureSignedIn }: { onCreated: () => Promise<vo
     const [country, setCountry] = useState('');
     // Colour and formation are optional here: a random colour and 2-2-1,
     // shown folded under the form; both can be changed later in Settings.
-    const [color, setColor] = useState(() => randomTeamColor());
+    // The random pick happens after the first render so the static HTML and
+    // the browser agree (no hydration mismatch).
+    const [color, setColor] = useState(DEFAULT_TEAM_COLOR_ID[Side.Team1]);
+    useEffect(() => setColor(randomTeamColor()), []);
     const [formation, setFormation] = useState(DEFAULT_FORMATION);
     const [more, setMore] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -487,22 +490,23 @@ function InlineTeam({ onCreated, ensureSignedIn }: { onCreated: () => Promise<vo
                     className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 text-left text-sm text-ink"
                 >
                     <KitShirt kit={homeKit(TEAM_COLORS[color].hex)} className="h-7 w-7 shrink-0" />
-                    <span className="flex-1">
-                        Colour and formation <span className="text-ink-3">· {TEAM_COLORS[color].name}, {formationOf(formation).name} · optional</span>
+                    <span className="min-w-0 flex-1 leading-tight">
+                        <span className="block">Colour and formation</span>
+                        <span className="block text-xs text-ink-3">{TEAM_COLORS[color].name}, {formationOf(formation).name} · optional</span>
                     </span>
                     <svg className={`h-4 w-4 shrink-0 transition-transform ${more ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
                         <path d="M6 9l6 6 6-6" />
                     </svg>
                 </button>
                 {more && (
-                    <div className="space-y-4 rounded-lg bg-white p-3 text-gray-900" data-testid="inline-team-options">
+                    <div className="space-y-3 rounded-lg bg-white p-3 text-gray-900" data-testid="inline-team-options">
                         <div>
-                            <span className="mb-2 block text-sm font-medium text-gray-700">Team colour</span>
-                            <TeamColorField value={color} onChange={setColor} disabled={busy} />
+                            <span className="mb-1.5 block text-sm font-medium text-gray-700">Team colour</span>
+                            <TeamColorField value={color} onChange={setColor} disabled={busy} compact />
                         </div>
                         <div>
-                            <span className="mb-2 block text-sm font-medium text-gray-700">Formation</span>
-                            <FormationPicker value={formation} onChange={setFormation} disabled={busy} color={homeKit(TEAM_COLORS[color].hex).shirt} />
+                            <span className="mb-1.5 block text-sm font-medium text-gray-700">Formation</span>
+                            <FormationPicker value={formation} onChange={setFormation} disabled={busy} color={homeKit(TEAM_COLORS[color].hex).shirt} compact />
                         </div>
                     </div>
                 )}

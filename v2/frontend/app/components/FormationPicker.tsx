@@ -36,11 +36,16 @@ export function FormationDiagram({ roles, color = '#ffffff', letters = true, cla
     );
 }
 
-/** The four formations as cards with a diagram; `value` is a formation id. */
-export function FormationPicker({ value, onChange, disabled, color, hint }: { value: number; onChange: (id: number) => void; disabled?: boolean; color?: string; hint?: string }) {
+/** The four formations as cards with a diagram; `value` is a formation id.
+ *  `compact` (the quick sign-up on a lobby link) lays the cards out as
+ *  diagram + name rows, two per line, and shortens the help text. */
+export function FormationPicker({ value, onChange, disabled, color, hint, compact }: { value: number; onChange: (id: number) => void; disabled?: boolean; color?: string; hint?: string; compact?: boolean }) {
+    const learnMore = (
+        <a href="/rules-of-game/#formations" target="_blank" rel="noopener noreferrer" className="font-medium text-green-700 underline">Learn more</a>
+    );
     return (
         <div className="space-y-2" data-testid="formations">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Formation">
+            <div className={`grid gap-2 ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`} role="radiogroup" aria-label="Formation">
                 {FORMATIONS.map((f) => (
                     <button
                         key={f.id}
@@ -49,11 +54,13 @@ export function FormationPicker({ value, onChange, disabled, color, hint }: { va
                         aria-checked={value === f.id}
                         disabled={disabled}
                         onClick={() => onChange(f.id)}
-                        className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border-2 text-gray-800 disabled:opacity-50 ${value === f.id ? 'border-green-700 bg-green-50' : 'border-gray-200 hover:border-gray-400 bg-white'}`}
+                        className={`flex items-center rounded-lg border-2 text-gray-800 disabled:opacity-50 ${compact ? 'flex-row gap-2 p-1 text-left' : 'flex-col gap-1 p-1.5'} ${value === f.id ? 'border-green-700 bg-green-50' : 'border-gray-200 hover:border-gray-400 bg-white'}`}
                     >
-                        <FormationDiagram roles={f.roles} color={color} className="w-full h-auto" />
-                        <span className="text-sm font-bold leading-none">{f.name}</span>
-                        <span className="text-[11px] text-gray-500 leading-none">{f.label}</span>
+                        <FormationDiagram roles={f.roles} color={color} className={compact ? 'h-auto w-[60%] shrink-0' : 'w-full h-auto'} />
+                        <span className={`flex flex-col ${compact ? 'gap-0.5' : 'items-center gap-1'}`}>
+                            <span className="text-sm font-bold leading-none">{f.name}</span>
+                            <span className="text-[11px] text-gray-500 leading-tight">{f.label}</span>
+                        </span>
                     </button>
                 ))}
             </div>
@@ -65,10 +72,14 @@ export function FormationPicker({ value, onChange, disabled, color, hint }: { va
                     </span>
                 ))}
             </p>
-            <p className="text-xs text-gray-500">
-                How your team lines up at kick-off. Each role has different abilities: forwards shoot furthest, midfielders pass furthest, defenders tackle best.{' '}
-                <a href="/rules-of-game/#formations" target="_blank" rel="noopener noreferrer" className="font-medium text-green-700 underline">Learn more</a>. {hint ?? 'You can change it later in Settings.'}
-            </p>
+            {compact ? (
+                <p className="text-xs text-gray-500">Each role has different abilities. {learnMore}</p>
+            ) : (
+                <p className="text-xs text-gray-500">
+                    How your team lines up at kick-off. Each role has different abilities: forwards shoot furthest, midfielders pass furthest, defenders tackle best.{' '}
+                    {learnMore}. {hint ?? 'You can change it later in Settings.'}
+                </p>
+            )}
         </div>
     );
 }
