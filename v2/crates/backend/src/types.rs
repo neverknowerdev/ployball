@@ -601,6 +601,12 @@ pub struct Team {
     pub glicko: Option<Rating>,
     /// When `glicko` was last updated; RD grows from here while idle.
     pub rated_at: Option<Timestamp>,
+    /// Kit colour: index into the frontend's fixed palette (`0..TEAM_COLORS`).
+    /// `None` means the team never chose one; the frontend shows a default.
+    pub color: Option<u8>,
+    /// Formation id (`0..FORMATIONS`: 2-2-1, 3-1-1, 1-3-1, 2-1-2) the team
+    /// lines up in at kick-off; `None` means 0 (2-2-1).
+    pub formation: Option<u8>,
 }
 
 impl Team {
@@ -637,6 +643,21 @@ pub struct TeamView {
     pub created_at: Timestamp,
     /// Results of the last finished games, newest first (at most 5).
     pub form: Vec<Outcome>,
+    /// Kit colour palette index, `None` if never chosen.
+    pub color: Option<u8>,
+    /// Formation id, `None` means 0 (2-2-1).
+    pub formation: Option<u8>,
+}
+
+/// Answer of `team_name_status`.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum TeamNameStatus {
+    Free,
+    Taken,
+    /// Already the caller's own team name (any capitalisation).
+    Yours,
+    /// Breaks the name rules; the text says how.
+    Invalid(String),
 }
 
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -827,6 +848,9 @@ pub struct GameTeam {
     /// `Some(true)` for games started on the Glicko-2 1500 scale; `None` for
     /// older games, whose `rating_before`/`rating_after` are Elo ×100 (10000 = 100.00).
     pub glicko2: Option<bool>,
+    /// Kit colour palette index as of game start; later colour changes do not
+    /// affect the game. `None` if the team had not chosen one.
+    pub color: Option<u8>,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]

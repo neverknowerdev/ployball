@@ -620,8 +620,24 @@ fn dismiss_backup_nudge() -> Res<()> {
 // ---------------------------------------------------------------- teams
 
 #[update]
-fn create_team(name: String, country: u16) -> Res<TeamView> {
-    state::with_mut(|s| teams::create_team(s, msg_caller(), time(), name, country))
+fn create_team(name: String, country: u16, color: Option<u8>, formation: Option<u8>) -> Res<TeamView> {
+    state::with_mut(|s| teams::create_team(s, msg_caller(), time(), name, country, color, formation))
+}
+
+/// Change the caller's team colour (palette index below 12). In a game the
+/// home side wears a light shade of it and the away side a dark shade.
+/// Games already running keep their colours.
+#[update]
+fn set_team_color(color: u8) -> Res<TeamView> {
+    state::with_mut(|s| teams::set_color(s, msg_caller(), time(), color))
+}
+
+/// Change the caller's team formation (0 = 2-2-1, 1 = 3-1-1, 2 = 1-3-1,
+/// 3 = 2-1-2). It applies from the next game; games already running keep
+/// the formations they started with.
+#[update]
+fn set_team_formation(formation: u8) -> Res<TeamView> {
+    state::with_mut(|s| teams::set_formation(s, msg_caller(), time(), formation))
 }
 
 #[update]
@@ -644,6 +660,13 @@ fn team_by_wallet(address: String) -> Res<Option<TeamView>> {
 #[query]
 fn leaderboard(offset: u64, limit: u64) -> Vec<TeamView> {
     state::with(|s| teams::leaderboard(s, offset, limit))
+}
+
+/// Live check for the team name fields: free, taken, already yours, or
+/// against the rules. Rate limits don't apply; it is a query.
+#[query]
+fn team_name_status(name: String) -> TeamNameStatus {
+    state::with(|s| teams::name_status(s, &msg_caller(), time(), &name))
 }
 
 #[query]

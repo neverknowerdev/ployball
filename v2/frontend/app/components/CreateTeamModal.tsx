@@ -2,6 +2,10 @@
 
 import { useState, useEffect } from "react";
 import countriesData from "../../public/countryList.json";
+import { TeamColorField } from "./TeamColorPicker";
+import { DEFAULT_FORMATION, homeKit, randomTeamColor, TEAM_COLORS } from "@/lib/kits";
+import { FormationPicker } from "./FormationPicker";
+import { TeamNameHint, useTeamNameCheck } from "./TeamNameCheck";
 
 interface Country {
     index: number;
@@ -12,7 +16,7 @@ interface Country {
 interface CreateTeamModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSubmit: (teamName: string, countryIndex: string) => void;
+    onSubmit: (teamName: string, countryIndex: string, colorId: number, formation: number) => void;
     isLoading?: boolean;
     defaultTeamName?: string;
 }
@@ -23,7 +27,17 @@ const countries: Country[] = countriesData;
 export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, defaultTeamName }: CreateTeamModalProps) {
     const [teamName, setTeamName] = useState(defaultTeamName || "");
     const [selectedCountry, setSelectedCountry] = useState("");
+    // A random colour as the default; the player can change it.
+    const [colorId, setColorId] = useState(0);
+    const [formation, setFormation] = useState(DEFAULT_FORMATION);
+    useEffect(() => {
+        if (isOpen) {
+            setColorId(randomTeamColor());
+            setFormation(DEFAULT_FORMATION);
+        }
+    }, [isOpen]);
     const [errors, setErrors] = useState<{ teamName?: string; country?: string }>({});
+    const nameCheck = useTeamNameCheck();
 
     // Reset form when modal opens/closes
     useEffect(() => {
@@ -57,7 +71,7 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
         e.preventDefault();
 
         if (validateForm()) {
-            onSubmit(teamName.trim(), selectedCountry.toString());
+            onSubmit(teamName.trim(), selectedCountry.toString(), colorId, formation);
         }
     };
 
@@ -104,12 +118,14 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
                             type="text"
                             id="teamName"
                             value={teamName}
-                            onChange={(e) => setTeamName(e.target.value)}
+                            onChange={(e) => { setTeamName(e.target.value); nameCheck.reset(); }}
+                            onBlur={(e) => nameCheck.check(e.target.value)}
                             placeholder="Enter your team name"
                             className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent ${errors.teamName ? "border-red-300" : "border-gray-300"
                                 }`}
                             disabled={isLoading}
                         />
+                        {!errors.teamName && <TeamNameHint status={nameCheck.status} />}
                         {errors.teamName && (
                             <p className="mt-1 text-sm text-red-600">{errors.teamName}</p>
                         )}
@@ -138,6 +154,18 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
                         {errors.country && (
                             <p className="mt-1 text-sm text-red-600">{errors.country}</p>
                         )}
+                    </div>
+
+                    {/* Team colour */}
+                    <div>
+                    <span className="block text-sm font-medium text-gray-700 mb-2">Team Colour</span>
+                    <TeamColorField value={colorId} onChange={setColorId} disabled={isLoading} />
+                    </div>
+
+                    {/* Formation */}
+                    <div>
+                        <span className="block text-sm font-medium text-gray-700 mb-2">Formation</span>
+                        <FormationPicker value={formation} onChange={setFormation} disabled={isLoading} color={homeKit(TEAM_COLORS[colorId].hex).shirt} />
                     </div>
 
                     {/* Action Buttons */}

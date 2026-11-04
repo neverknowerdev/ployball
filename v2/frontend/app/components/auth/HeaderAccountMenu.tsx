@@ -9,13 +9,15 @@ export interface HeaderAccountMenuProps {
   /** How the player is signed in (email or short wallet), shown in the menu. */
   detail?: string;
   onAccount?: () => void;
+  /** Opens the team settings (colour, formation, player style); hidden without a team. */
+  onTeamSettings?: () => void;
   onSignOut?: () => void;
   /** Start open (design preview). */
   defaultOpen?: boolean;
 }
 
 /** The black header button for a signed-in player, with its dropdown. */
-export function HeaderAccountMenu({ label, detail, onAccount, onSignOut, defaultOpen = false }: HeaderAccountMenuProps) {
+export function HeaderAccountMenu({ label, detail, onAccount, onTeamSettings, onSignOut, defaultOpen = false }: HeaderAccountMenuProps) {
   const [open, setOpen] = useState(defaultOpen);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -49,6 +51,14 @@ export function HeaderAccountMenu({ label, detail, onAccount, onSignOut, default
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onAccount?.(); }} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-medium hover:bg-gray-50 text-left">
             <UserIcon className="w-[18px] h-[18px]" /> Account and sign-in
           </button>
+          {onTeamSettings && (
+            <button type="button" role="menuitem" onClick={() => { setOpen(false); onTeamSettings(); }} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-medium hover:bg-gray-50 text-left">
+              <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+              </svg>
+              Team settings
+            </button>
+          )}
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onSignOut?.(); }} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-medium text-red-700 hover:bg-red-50 text-left border-t border-gray-100">
             <LogoutIcon className="w-[18px] h-[18px]" /> Sign out
           </button>

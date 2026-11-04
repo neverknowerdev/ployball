@@ -201,37 +201,28 @@
     border-bottom-right-radius: 30px;
 }
 
-/* Player styles */
+/* Player styles: each player fills its grid cell; the SVG figure inside is
+   positioned by Pitch.tsx (full width alone, a share of it in a duel). */
 .player {
     position: relative;
-    width: 40px;
-    height: 40px;
-    display: flex;
-    font-weight: bold;
-    font-size: 12px;
-    color: white;
+    width: 100%;
+    height: 100%;
     z-index: 2;
-    transition: all 0.3s ease;
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
     /* Make players non-interactive for clicks */
     pointer-events: none;
 }
 
-.player.team1 {
-    background-image: url('/Player1.png');
-
-    align-items: left;
-    justify-content: left;
+.player-figure {
+    position: absolute;
+    bottom: 0;
+    height: 108%;
+    overflow: visible;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+    transition: left 0.2s ease, width 0.2s ease;
 }
 
-.player.team2 {
-    background-image: url('/Player2.png');
-
-
-    align-items: right;
-    justify-content: right;
+.player.shared .player-figure {
+    height: 100%;
 }
 
 .player.action-done {
@@ -242,9 +233,63 @@
     opacity: 0.5;
 }
 
-.player.has-ball {
-    box-shadow: 0 0 20px rgba(255, 255, 0, 0.8);
-    transform: scale(1.1);
+/* Top view and tokens: square figures centred on a point of the cell
+   (Pitch.tsx sets left/top/width; top is the figure's centre). */
+.player-square {
+    position: absolute;
+    aspect-ratio: 1;
+    height: auto;
+    transform: translateY(-50%);
+    overflow: visible;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+}
+
+/* In a duel the ball sits in the middle of the cell, between the two. */
+.theme-topdown .ball.ball-duel::after,
+.theme-circles .ball.ball-duel::after {
+    bottom: auto;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 26%;
+}
+
+/* Duel won: next to the winner, in front of them and away from the opponent
+   (team 1 sits top-left facing right, team 2 bottom-right facing left). */
+.theme-topdown .ball.ball-duel-team1::after,
+.theme-circles .ball.ball-duel-team1::after {
+    top: 20%;
+    left: 68%;
+}
+
+.theme-topdown .ball.ball-duel-team2::after,
+.theme-circles .ball.ball-duel-team2::after {
+    top: 80%;
+    left: 32%;
+}
+
+/* Alone with the ball: in front of the player, at mid height. */
+.theme-topdown .ball.ball-front-right::after,
+.theme-circles .ball.ball-front-right::after {
+    bottom: auto;
+    top: 50%;
+    right: -8%;
+    transform: translateY(-50%);
+}
+
+.theme-topdown .ball.ball-front-left::after,
+.theme-circles .ball.ball-front-left::after {
+    bottom: auto;
+    top: 50%;
+    left: -8%;
+    transform: translateY(-50%);
+}
+
+.theme-topdown .ball.ball-free::after,
+.theme-circles .ball.ball-free::after {
+    bottom: auto;
+    top: 50%;
+    transform: translate(-50%, -50%);
 }
 
 /* Ball styles */
@@ -252,8 +297,7 @@
     position: relative;
     width: 100%;
     height: 100%;
-    z-index: 3;
-    transition: all 0.3s ease;
+    z-index: 10;
     /* Make ball non-interactive for clicks */
     pointer-events: none;
 }
@@ -261,27 +305,46 @@
 .ball::after {
     content: '';
     position: absolute;
-    bottom: 5px;
+    bottom: 2px;
     left: 50%;
     transform: translateX(-50%);
-    width: 15px;
-    height: 15px;
+    width: 34%;
+    aspect-ratio: 1;
+    max-width: 16px;
     background-image: url('/ball.svg');
     background-color: white;
     border-radius: 50%;
     background-size: cover;
     background-repeat: no-repeat;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
-.team1.ball::after {
+/* At the feet of the one player in the cell, in front of them. */
+.ball.ball-front-right::after {
     left: auto;
-    right: 0;
+    right: 4%;
     transform: none;
 }
 
-.team2.ball::after {
-    left: 0;
-    right: auto;
+.ball.ball-front-left::after {
+    left: 4%;
+    transform: none;
+}
+
+/* Between the two players of a duel. */
+.ball.ball-duel::after {
+    bottom: -5px;
+}
+
+/* Duel won: the ball moves to the winner's feet, in front of them. */
+.ball.ball-duel-team1::after {
+    left: 6%;
+    transform: none;
+}
+
+.ball.ball-duel-team2::after {
+    left: auto;
+    right: 6%;
     transform: none;
 }
 
@@ -574,17 +637,6 @@ field lines
         max-width: 100%;
     }
 
-    .player {
-        width: 30px;
-        height: 30px;
-        font-size: 10px;
-    }
-
-    .ball::after {
-        width: 12px;
-        height: 12px;
-        bottom: 2px;
-    }
 
     .goal-area {
         width: 120px;
@@ -600,17 +652,6 @@ field lines
         overflow-x: scroll;
     }
 
-    .player {
-        width: 25px;
-        height: 25px;
-        font-size: 8px;
-    }
-
-    .ball::after {
-        width: 10px;
-        height: 10px;
-        bottom: 1px;
-    }
 }
 
 /* Animation for ball movement */
@@ -628,13 +669,6 @@ field lines
 
 .ball.moving {
     animation: ballBounce 0.5s ease-in-out infinite;
-}
-
-/* Hover effects */
-.team1:hover,
-.team2:hover {
-    transform: scale(1.05);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
 .field:hover {

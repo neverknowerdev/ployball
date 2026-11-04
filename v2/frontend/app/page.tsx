@@ -22,11 +22,9 @@ import {
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { CreateTeamModal } from "./components/CreateTeamModal";
-import { RenameTeamModal } from "./components/RenameTeamModal";
 import { OpenLobbyCard, useMyLobby } from "./components/lobby/OpenLobbyCard";
 import { PlayModal } from "./components/play/PlayModal";
 import { HUB, PlayNavProvider, pathFor, viewFromLocation, type PlayView } from "./components/play/nav";
-import { ChainBadge } from "./components/ChainBadge";
 import { useAuthFlow, type FlowDone } from "./components/AuthFlow";
 import { HeaderAccountMenu } from "./components/auth";
 import { getName } from "@coinbase/onchainkit/identity";
@@ -36,12 +34,12 @@ import 'react-toastify/dist/ReactToastify.css';
 import React from "react";
 import { Leaderboard } from './components/Leaderboard';
 import { GlobalStats } from './components/GlobalStats';
-import { api, errorText, nsToMs, ok } from '@/lib/backend';
-import { RatingPill } from './components/lobby/ui';
-import { countryFlag, countryName } from '@/lib/countries';
-import { homeChainName } from '@/lib/chains';
+import { api, errorText, ok } from '@/lib/backend';
 import { gameUrl } from '@/lib/routes';
 import { useSession } from './session';
+import { SettingsModal } from './components/SettingsModal';
+import { TeamCard } from './components/TeamCard';
+import { usePitchTheme } from '@/lib/pitchTheme';
 
 export default function App() {
   const { setFrameReady, isFrameReady, context } = useMiniKit();
@@ -57,8 +55,26 @@ export default function App() {
   }, []);
   const showSignIn = useCallback(() => openSignIn({ onDone: signInDone }), [openSignIn, signInDone]);
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [pitchTheme, setPitchTheme] = usePitchTheme();
+  const saveTeam = useCallback(async ({ name, color, formation }: { name?: string; color?: number; formation?: number }) => {
+    // A wallet owner who dismissed the automatic sign-in still sees their
+    // team; saving asks for the signature then. Errors go back to the modal,
+    // which shows them inline and stays open.
+    try {
+      await ensureSignedIn();
+      // The name first: it is the change most likely to be refused (taken).
+      if (name !== undefined) ok(await api().rename_team(name));
+      if (color !== undefined) ok(await api().set_team_color(color));
+      if (formation !== undefined) ok(await api().set_team_formation(formation));
+      toast.success("Team settings saved", { position: "top-center", autoClose: 2000 });
+    } catch (error) {
+      throw new Error(errorText(error));
+    } finally {
+      await refresh();
+    }
+  }, [ensureSignedIn, refresh]);
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
-  const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
   const { lobby, reload: reloadLobby } = useMyLobby();
   // The Play modal's step comes from the URL (/play/, /lobbies/, /lobby/?code=);
   // moving between steps pushes history instead of loading a page.
@@ -151,7 +167,7 @@ export default function App() {
     playNav.go(HUB);
   }, [teamInfo, playNav]);
 
-  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string) => {
+  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string, colorId: number, formation: number) => {
     if (!address && !session) {
       showSignIn();
       return;
@@ -167,7 +183,7 @@ export default function App() {
       // Signed in with email already, or one wallet signature starts the
       // session; the canister records the chain a wallet signed in from.
       await ensureSignedIn();
-      ok(await api().create_team(teamName, countryIndexNum));
+      ok(await api().create_team(teamName, countryIndexNum, colorId, formation));
       await refresh();
 
       toast.success(`Team "${teamName}" created successfully!`, {
@@ -193,26 +209,12 @@ export default function App() {
     }
   }, [address, session, ensureSignedIn, refresh, showSignIn]);
 
-  const handleRenameTeam = useCallback(async (teamName: string) => {
-    // Errors propagate to the modal, which shows them inline.
-    try {
-      await ensureSignedIn();
-      ok(await api().rename_team(teamName));
-    } catch (error) {
-      throw new Error(errorText(error));
-    }
-    await refresh();
-    toast.success(`Team renamed to "${teamName}"`, { position: "top-center", autoClose: 3000 });
-    setIsRenameTeamModalOpen(false);
-  }, [ensureSignedIn, refresh]);
-
   useEffect(() => {
     if (!isFrameReady) {
       setFrameReady();
     }
   }, [setFrameReady, isFrameReady]);
 
-  const teamAgeDays = teamInfo ? Math.floor((Date.now() - nsToMs(teamInfo.created_at)) / 86_400_000) : 0;
 
   const handleAddFrame = useCallback(async () => {
     const frameAdded = await addFrame();
@@ -250,7 +252,7 @@ export default function App() {
       <div className="absolute top-4 right-4 z-20">
         <div className="flex items-center space-x-2">
           {session && (
-            <HeaderAccountMenu label={teamInfo?.name ?? "Player"} detail={email ?? (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : undefined)} onAccount={() => router.push("/account/")} onSignOut={() => signOut()} />
+            <HeaderAccountMenu label={teamInfo?.name ?? "Player"} detail={email ?? (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : undefined)} onAccount={() => router.push("/account/")} onTeamSettings={teamInfo ? () => setIsSettingsOpen(true) : undefined} onSignOut={() => signOut()} />
           )}
           {!session && !isConnected && (
             <button
@@ -350,62 +352,10 @@ export default function App() {
                 </button>
               </div>
             ) : teamInfo ? (
-              <div className="p-4">
-                <div className="mb-3">
-                  <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Your Team</h3>
-                </div>
-                <div className="flex items-start gap-4">
-                  {/* Shield logo */}
-                  <div className="h-16 w-16 bg-yellow-400 rounded-lg border-2 border-black flex items-center justify-center">
-                    <div className="text-black text-lg font-bold">{teamInfo.name?.substring(0, 2).toUpperCase() || 'TM'}</div>
-                  </div>
-                  <div className="flex-1">
-                    <div className="flex justify-between items-start mb-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <h2 className="text-xl font-bold text-black min-w-0 break-words">
-                          {teamInfo.name}{" "}
-                          <span className="text-lg align-middle cursor-default" title={countryName(teamInfo.country)}>{countryFlag(teamInfo.country)}</span>
-                        </h2>
-                        <button
-                          type="button"
-                          onClick={() => setIsRenameTeamModalOpen(true)}
-                          title="Rename team"
-                          aria-label="Rename team"
-                          className="shrink-0 text-gray-400 hover:text-gray-700 transition-colors"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536M9 13l6.768-6.768a2 2 0 112.828 2.828L11.828 15.83a4 4 0 01-1.414.943L6 18l1.227-4.414A4 4 0 018 12.6z" />
-                          </svg>
-                        </button>
-                      </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <RatingPill team={teamInfo} className="px-2 py-1 text-sm" />
-                      </div>
-                    </div>
-
-                    {teamInfo.home_chain && (
-                      <div className="mb-2" title={`Plays from ${homeChainName(teamInfo.home_chain)}`}>
-                        <ChainBadge chain={teamInfo.home_chain} />
-                      </div>
-                    )}
-
-                    {/* League and matches */}
-                    <div className="text-sm text-black">
-                      {String(teamInfo.games)} matches played · {String(teamInfo.wins)}W {String(teamInfo.draws)}D {String(teamInfo.losses)}L · {teamAgeDays === 0 ? "just created" : `${teamAgeDays} days old`}
-                    </div>
-
-                    {/* Active game indicator */}
-                    {teamInfo.active_game !== undefined && (
-                      <div className="mt-2">
-                        <div className="inline-flex items-center space-x-2 bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full text-xs font-medium">
-                          <div className="w-2 h-2 bg-yellow-500 rounded-full animate-pulse"></div>
-                          <span>Active Game #{String(teamInfo.active_game)}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <TeamCard
+                team={teamInfo}
+                onSettings={() => setIsSettingsOpen(true)}
+              />
             ) : (
               <div className="p-4 text-center">
                 <div className="mb-3">
@@ -493,16 +443,17 @@ export default function App() {
         />
       </div>
 
-      {teamInfo && (
-        <RenameTeamModal
-          isOpen={isRenameTeamModalOpen}
-          currentName={teamInfo.name}
-          onClose={() => setIsRenameTeamModalOpen(false)}
-          onSubmit={handleRenameTeam}
-        />
-      )}
-
-      {/* Create Team Modal */}
+      {/* Team settings (also opened from the account menu) */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        teamName={teamInfo?.name}
+        teamColor={teamInfo?.color}
+        teamFormation={teamInfo?.formation}
+        onSaveTeam={teamInfo ? saveTeam : undefined}
+        theme={pitchTheme}
+        onTheme={setPitchTheme}
+      />
       <CreateTeamModal
         isOpen={isCreateTeamModalOpen}
         onClose={() => setIsCreateTeamModalOpen(false)}

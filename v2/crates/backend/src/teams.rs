@@ -5,10 +5,26 @@ use crate::state::Store;
 use crate::types::*;
 use candid::Principal;
 use ployball_engine::rating::Rating;
-use ployball_engine::Side;
+use ployball_engine::{Side, FORMATIONS};
 
 pub const NAME_MIN: usize = 3;
 pub const NAME_MAX: usize = 24;
+/// Size of the kit colour palette; the frontend owns the actual colours.
+pub const TEAM_COLORS: u8 = 12;
+
+fn check_color(color: Option<u8>) -> Res<()> {
+    match color {
+        Some(c) if c >= TEAM_COLORS => Err(format!("team colour must be below {TEAM_COLORS}")),
+        _ => Ok(()),
+    }
+}
+
+fn check_formation(formation: Option<u8>) -> Res<()> {
+    match formation {
+        Some(f) if f >= FORMATIONS => Err(format!("formation must be below {FORMATIONS}")),
+        _ => Ok(()),
+    }
+}
 
 pub fn clean_name(name: &str) -> Res<String> {
     let collapsed = name.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -22,7 +38,9 @@ pub fn clean_name(name: &str) -> Res<String> {
     Ok(collapsed)
 }
 
-pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: String, country: u16) -> Res<TeamView> {
+pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: String, country: u16, color: Option<u8>, formation: Option<u8>) -> Res<TeamView> {
+    check_color(color)?;
+    check_formation(formation)?;
     let mut user = require_user(s, &caller, now)?;
     if user.team_id.is_some() {
         return Err("you already have a team".into());
@@ -54,6 +72,8 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
         outgoing_request: None,
         glicko: None,
         rated_at: None,
+        color,
+        formation,
     };
     s.put_team(team);
     s.team_names.insert(key, id);
@@ -61,6 +81,26 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
     s.put_user(user.clone());
     s.emit(now, EventKind::TeamCreated { team_id: id, user_id: user.id, name });
     Ok(team_view(s, id).expect("team just created"))
+}
+
+pub fn set_color(s: &mut Store, caller: Principal, now: Timestamp, color: u8) -> Res<TeamView> {
+    check_color(Some(color))?;
+    let user = require_user(s, &caller, now)?;
+    let id = user.team_id.ok_or("you have no team")?;
+    let mut team = s.team(id).ok_or("team not found")?;
+    team.color = Some(color);
+    s.put_team(team);
+    Ok(team_view(s, id).expect("team exists"))
+}
+
+pub fn set_formation(s: &mut Store, caller: Principal, now: Timestamp, formation: u8) -> Res<TeamView> {
+    check_formation(Some(formation))?;
+    let user = require_user(s, &caller, now)?;
+    let id = user.team_id.ok_or("you have no team")?;
+    let mut team = s.team(id).ok_or("team not found")?;
+    team.formation = Some(formation);
+    s.put_team(team);
+    Ok(team_view(s, id).expect("team exists"))
 }
 
 /// Renames the caller's team. Only the team record and the name index change;
@@ -105,6 +145,8 @@ pub fn view_of(s: &Store, t: &Team) -> TeamView {
         active_game: t.active_game,
         created_at: t.created_at,
         form: form(s, t.id),
+        color: t.color,
+        formation: t.formation,
     }
 }
 
@@ -168,6 +210,22 @@ pub fn rank(s: &Store, team_id: TeamId) -> Option<u64> {
         })
         .count() as u64;
     Some(ahead + 1)
+}
+
+/// Whether a team name can be used, for the live check in the name fields.
+/// `Yours` means the name (in any capitalisation) already belongs to the
+/// caller's own team. The real check stays in create/rename.
+pub fn name_status(s: &Store, caller: &Principal, now: Timestamp, name: &str) -> TeamNameStatus {
+    let name = match clean_name(name) {
+        Ok(n) => n,
+        Err(e) => return TeamNameStatus::Invalid(e),
+    };
+    let mine = crate::auth::session_user(s, caller, now).and_then(|(_, u)| u.team_id);
+    match s.team_names.get(&name.to_lowercase()) {
+        None => TeamNameStatus::Free,
+        Some(id) if Some(id) == mine => TeamNameStatus::Yours,
+        Some(_) => TeamNameStatus::Taken,
+    }
 }
 
 pub fn search(s: &Store, query: &str, limit: u64) -> Vec<TeamView> {

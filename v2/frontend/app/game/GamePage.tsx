@@ -12,10 +12,16 @@ import {
 } from '@/lib/backend';
 import { availableCells, ballHolder, FrameKind, isOffBalance, loadEngine, modesFor, newGameBoardFor, planMove, previewBoard, replayTurn, roleOf, samePos, tackleUnbalances, team, validateMoves, type Frame } from '@/lib/engine';
 import { useSession } from '@/app/session';
-import { ChainBadge } from '@/app/components/ChainBadge';
 import { isMuted, playSound, setMuted } from '@/lib/sounds';
 import GameTipsModal from './GameTipsModal';
 import { useAuthFlow } from '@/app/components/AuthFlow';
+import { Pitch } from './Pitch';
+import { DEFAULT_TEAM_COLOR, resolveKits, Role, teamColorHex } from '@/lib/kits';
+import { ScoreCard } from './ScoreCard';
+import { PITCH_THEMES, PitchTheme, usePitchTheme } from '@/lib/pitchTheme';
+
+/** Engine role names to the player models' roles. */
+const ENGINE_ROLES = { Keeper: Role.Goalkeeper, Defender: Role.Defender, Midfielder: Role.Midfielder, Forward: Role.Forward } as const;
 
 /** The moves from `moves` that the canister would still accept together:
  * adds moves back pass by pass, so a move that needs another one is kept
@@ -43,8 +49,6 @@ enum GameSubmissionState {
     WAITING_FOR_OPPONENT = 'waiting_for_opponent',
 }
 
-const FIELD_WIDTH = 17;
-const FIELD_HEIGHT = 11;
 const POLL_MS = 1500;
 const FRAME_MS = 400;
 
@@ -55,7 +59,6 @@ interface HistoryState {
     turn: number;
 }
 
-const sideClass = (side: Side | undefined) => (side === Side.Team1 ? 'team1' : side === Side.Team2 ? 'team2' : '');
 /** The line-up foul shown while its frames play. */
 interface FoulMark {
     side: Side;
@@ -314,6 +317,14 @@ export default function GamePage() {
     }, [params]);
 
     const mySide = game?.my_side;
+    // Team 1 (home) wears a light shade of its colour, team 2 (away) a dark shade.
+    const color1 = game?.team1.color;
+    const color2 = game?.team2.color;
+    const kits = useMemo(
+        () => resolveKits(teamColorHex(color1, DEFAULT_TEAM_COLOR[Side.Team1]), teamColorHex(color2, DEFAULT_TEAM_COLOR[Side.Team2])),
+        [color1, color2],
+    );
+    const [pitchTheme, setPitchTheme] = usePitchTheme();
     useEffect(() => setSoundOff(isMuted()), []);
     const toggleSound = () => {
         setMuted(!soundOff);
@@ -585,18 +596,14 @@ export default function GamePage() {
                     {/* Game Info */}
                     <div className="mb-6">
                         {/* Scores Row */}
-                        <div className="flex justify-center gap-6 sm:gap-12 mb-4">
-                            <div className={`text-center ${mySide === Side.Team1 ? 'ring-4 ring-yellow-400 ring-opacity-75 rounded-lg p-3' : ''}`}>
-                                <div className={`text-lg font-semibold text-blue-600`}>{game.team1.name} <ChainBadge chain={game.team1.home_chain} /></div>
-                                <div className={`text-3xl font-bold text-blue-600`}>{game.score1}</div>
-                                {mySide === Side.Team1 && <div className="text-xs text-yellow-600 font-semibold mt-1">YOUR TEAM</div>}
-                            </div>
-                            <div className={`text-center ${mySide === Side.Team2 ? 'ring-4 ring-yellow-400 ring-opacity-75 rounded-lg p-3' : ''}`}>
-                                <div className={`text-lg font-semibold text-red-600`}>{game.team2.name} <ChainBadge chain={game.team2.home_chain} /></div>
-                                <div className={`text-3xl font-bold text-red-600`}>{game.score2}</div>
-                                {mySide === Side.Team2 && <div className="text-xs text-yellow-600 font-semibold mt-1">YOUR TEAM</div>}
-                            </div>
-                        </div>
+                        <ScoreCard
+                            team1={game.team1}
+                            team2={game.team2}
+                            score1={game.score1}
+                            score2={game.score2}
+                            kits={kits}
+                            mySide={mySide}
+                        />
 
                         {/* Game Info Row */}
                         <div className="text-center">
@@ -639,7 +646,7 @@ export default function GamePage() {
                         </div>
                     )}
                     {/* How to Play Button - Above Field, Aligned with Field Right Edge */}
-                    <div className="flex justify-end gap-1 mb-1" style={{ maxWidth: '800px', margin: '0 auto' }}>
+                    <div className="flex justify-end items-center gap-1 mb-1" style={{ maxWidth: '800px', margin: '0 auto' }}>
                         <button
                             onClick={toggleSound}
                             aria-label={soundOff ? 'Unmute sounds' : 'Mute sounds'}
@@ -651,6 +658,14 @@ export default function GamePage() {
                                 {soundOff ? <path d="M23 9l-6 6M17 9l6 6" /> : <path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14" />}
                             </svg>
                         </button>
+                        <select
+                            aria-label="Player style"
+                            value={pitchTheme}
+                            onChange={(e) => setPitchTheme(e.target.value as PitchTheme)}
+                            className="text-xs bg-white bg-opacity-90 text-gray-700 px-1 py-1 rounded shadow-sm"
+                        >
+                            {PITCH_THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                        </select>
                         <button
                             onClick={() => setShowTips(!showTips)}
                             className="flex items-center gap-1 text-xs bg-white bg-opacity-90 hover:bg-opacity-100 text-gray-700 hover:text-gray-900 px-2 py-1 rounded shadow-sm transition-all duration-200"
@@ -662,55 +677,25 @@ export default function GamePage() {
                         </button>
                     </div>
 
-                    <div className="field">
-                        <div className="grid grid-cols-[repeat(17,1fr)] grid-rows-[repeat(11,1fr)] absolute inset-0 w-full h-full">
-                            {board.team1.map((p, index) => (
-                                <div key={`t1-${index}`} className={`player team1 player${index} ${mySide === Side.Team1 && movedIds.has(index) ? 'action-done' : ''} ${isOffBalance(board, Side.Team1, index) ? 'off-balance' : ''} ${foulMark?.side === Side.Team1 && foulMark.players.includes(index) ? 'ring-4 ring-red-500' : ''}`}
-                                    title={isOffBalance(board, Side.Team1, index) ? 'Off balance: cannot tackle this turn' : undefined}
-                                    style={{ gridRow: p.y + 1, gridColumn: p.x + 1 }}>
-                                    {isOffBalance(board, Side.Team1, index) && <span className="off-balance-badge" aria-label="Off balance" />}
-                                    {isDebugMode && (
-                                        <div className="absolute -top-2 -left-2 bg-blue-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                                            {index}
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-                            {board.team2.map((p, index) => (
-                                <div key={`t2-${index}`} className={`player team2 player${index} ${mySide === Side.Team2 && movedIds.has(index) ? 'action-done' : ''} ${isOffBalance(board, Side.Team2, index) ? 'off-balance' : ''} ${foulMark?.side === Side.Team2 && foulMark.players.includes(index) ? 'ring-4 ring-red-500' : ''}`}
-                                    title={isOffBalance(board, Side.Team2, index) ? 'Off balance: cannot tackle this turn' : undefined}
-                                    style={{ gridRow: p.y + 1, gridColumn: p.x + 1 }}>
-                                    {isOffBalance(board, Side.Team2, index) && <span className="off-balance-badge" aria-label="Off balance" />}
-                                    {isDebugMode && (
-                                        <div className="absolute -top-2 -left-2 bg-red-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                                            {index}
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-                            <div className={`ball ${sideClass(board.ball_owner)} ${canPlan && ballMoved ? 'action-done' : ''}`} style={{
-                                gridRow: board.ball.y + 1,
-                                gridColumn: board.ball.x + 1
-                            }} />
-
-                            {Array.from({ length: FIELD_WIDTH }, (_, x) =>
-                                Array.from({ length: FIELD_HEIGHT }, (_, y) => {
-                                    const isHighlighted = highlighted.some((c) => c.x === x && c.y === y);
-                                    const isMargin = x === 0 || x === FIELD_WIDTH - 1;
-                                    const isSelected = selectedPos && selectedPos.x === x && selectedPos.y === y;
-                                    return (
-                                        <div
-                                            onClick={() => onCellClick(x, y)}
-                                            key={`${x}-${y}`}
-                                            data-cell={`${x}-${y}`}
-                                            className={`field-cell relative cell-${x}-${y} ${isHighlighted ? `highlighted ${modeClass(currentMode)}` : ''} ${unbalancing.some((c) => c.x === x && c.y === y) ? 'unbalances' : ''} ${isMargin ? 'field_margin' : 'field_cell'} ${isSelected ? 'ring-2 ring-yellow-300 ring-inset' : ''}`}
-                                            style={{ gridRow: y + 1, gridColumn: x + 1 }}
-                                        />
-                                    );
-                                }),
-                            )}
-                        </div>
-                    </div>
+                    <Pitch
+                        board={board}
+                        kits={kits}
+                        formation1={game.formation1}
+                        formation2={game.formation2}
+                        doneSide={mySide}
+                        doneIds={movedIds}
+                        ballDone={canPlan && ballMoved}
+                        highlighted={highlighted}
+                        highlightClass={modeClass(currentMode)}
+                        selected={selectedPos}
+                        onCellClick={onCellClick}
+                        debug={isDebugMode}
+                        theme={pitchTheme}
+                        roleFor={(side, id) => ENGINE_ROLES[roleOf(board, side, id)]}
+                        offBalance={(side, id) => isOffBalance(board, side, id)}
+                        fouled={(side, id) => foulMark?.side === side && foulMark.players.includes(id)}
+                        unbalancing={unbalancing}
+                    />
 
                     {canPlan && (
                         <div className="mt-2 text-center text-sm text-gray-700">

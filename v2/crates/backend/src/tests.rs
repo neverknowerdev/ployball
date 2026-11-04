@@ -66,8 +66,8 @@ fn setup_two_teams() -> (Wallet, Wallet, TeamId, TeamId) {
     let b = Wallet::new(9);
     a.sign_in(8453, T0);
     b.sign_in(4663, T0);
-    let ta = state::with_mut(|s| teams::create_team(s, a.session, T0, "Red Lions".into(), 1)).unwrap();
-    let tb = state::with_mut(|s| teams::create_team(s, b.session, T0, "Blue Hawks".into(), 2)).unwrap();
+    let ta = state::with_mut(|s| teams::create_team(s, a.session, T0, "Red Lions".into(), 1, None, None)).unwrap();
+    let tb = state::with_mut(|s| teams::create_team(s, b.session, T0, "Blue Hawks".into(), 2, None, None)).unwrap();
     (a, b, ta.id, tb.id)
 }
 
@@ -193,7 +193,7 @@ fn email_sign_up_and_login() {
     assert_eq!(first.user.identities, vec!["email:vlad@example.com".to_string()]);
     assert_eq!(first.user.home_chain, "");
     assert_eq!(first.session_expires_at, T0 + 3 * DAY_SECS * SECOND);
-    let team = state::with_mut(|s| teams::create_team(s, session(1), T0, "Inbox United".into(), 3)).unwrap();
+    let team = state::with_mut(|s| teams::create_team(s, session(1), T0, "Inbox United".into(), 3, None, None)).unwrap();
 
     // The address is case-insensitive and can only be registered once.
     let dup = state::with_mut(|s| email::sign_up(s, session(2), T0, creds("vlad@example.com ", "other"))).unwrap_err();
@@ -347,9 +347,9 @@ fn team_names_are_unique_across_chains() {
     let (a, _b, _, _) = setup_two_teams();
     let c = Wallet::new(13);
     c.sign_in(4663, T0);
-    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "  red   LIONS ".into(), 1)).is_err());
-    assert!(state::with_mut(|s| teams::create_team(s, a.session, T0, "Second".into(), 1)).is_err());
-    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, "  Green   Owls ".into(), 1)).unwrap();
+    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "  red   LIONS ".into(), 1, None, None)).is_err());
+    assert!(state::with_mut(|s| teams::create_team(s, a.session, T0, "Second".into(), 1, None, None)).is_err());
+    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, "  Green   Owls ".into(), 1, None, None)).unwrap();
     assert_eq!(t.name, "Green Owls");
     assert_eq!(t.home_chain, "eip155:4663");
     assert_eq!(state::with(|s| teams::search(s, "owl", 10)).len(), 1);
@@ -1124,6 +1124,110 @@ fn a_foul_on_the_last_turn_still_gets_its_penalty_and_it_does_not_count() {
 }
 
 #[test]
+fn team_colour_is_validated_set_and_snapshotted_into_games() {
+    let (a, b, ta, tb) = setup_two_teams();
+    // Teams created without a colour have none.
+    assert_eq!(state::with(|s| teams::team_view(s, ta)).unwrap().color, None);
+
+    // Create with a colour; out-of-range indices are rejected.
+    let c = Wallet::new(13);
+    c.sign_in(4663, T0);
+    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(teams::TEAM_COLORS), None)).is_err());
+    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(255), None)).is_err());
+    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 1, Some(teams::TEAM_COLORS - 1), None)).unwrap();
+    assert_eq!(t.color, Some(11));
+
+    // set_team_color: validated, changes the view.
+    assert!(state::with_mut(|s| teams::set_color(s, a.session, T0, teams::TEAM_COLORS)).is_err());
+    assert_eq!(state::with(|s| teams::team_view(s, ta)).unwrap().color, None);
+    let v = state::with_mut(|s| teams::set_color(s, a.session, T0, 3)).unwrap();
+    assert_eq!((v.id, v.color), (ta, Some(3)));
+    assert_eq!(state::with(|s| teams::team_view(s, ta)).unwrap().color, Some(3));
+    // No team, no colour.
+    let d = Wallet::new(15);
+    d.sign_in(4663, T0);
+    assert!(state::with_mut(|s| teams::set_color(s, d.session, T0, 1)).is_err());
+
+    // A game started after the change snapshots it; later changes don't touch it.
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
+    let g = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!((g.team1.color, g.team2.color), (Some(3), None));
+    state::with_mut(|s| teams::set_color(s, a.session, T0, 5)).unwrap();
+    assert_eq!(state::with(|s| teams::team_view(s, ta)).unwrap().color, Some(5));
+    let g = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!(g.team1.color, Some(3));
+}
+
+#[test]
+fn team_formation_is_validated_set_and_used_at_kick_off() {
+    let (a, b, ta, tb) = setup_two_teams();
+    assert_eq!(state::with(|s| teams::team_view(s, ta)).unwrap().formation, None);
+
+    // Create with a formation; unknown ids are rejected.
+    let c = Wallet::new(16);
+    c.sign_in(4663, T0);
+    assert!(state::with_mut(|s| teams::create_team(s, c.session, T0, "Grey Owls".into(), 1, None, Some(ployball_engine::FORMATIONS))).is_err());
+    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, "Grey Owls".into(), 1, None, Some(3))).unwrap();
+    assert_eq!(t.formation, Some(3));
+
+    // set_team_formation: validated, changes the view.
+    assert!(state::with_mut(|s| teams::set_formation(s, a.session, T0, 4)).is_err());
+    let v = state::with_mut(|s| teams::set_formation(s, a.session, T0, 1)).unwrap();
+    assert_eq!((v.id, v.formation), (ta, Some(1)));
+
+    // A new game lines each team up in its formation; later changes don't touch it.
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
+    let g = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!((g.formation1, g.formation2), (Some(1), Some(0)));
+    assert_eq!(g.board, ployball_engine::new_game_board_for(1, 0));
+    state::with_mut(|s| teams::set_formation(s, a.session, T0, 2)).unwrap();
+    assert_eq!(state::with(|s| s.game(game_id)).unwrap().formation1, Some(1));
+}
+
+#[test]
+fn team_name_status_reports_free_taken_yours_and_invalid() {
+    let (a, b, _ta, _tb) = setup_two_teams();
+    let status = |caller: Principal, name: &str| state::with(|s| teams::name_status(s, &caller, T0, name));
+    assert_eq!(status(a.session, "Green Owls"), TeamNameStatus::Free);
+    assert_eq!(status(a.session, "  red   LIONS "), TeamNameStatus::Yours);
+    assert_eq!(status(b.session, "red lions"), TeamNameStatus::Taken);
+    assert_eq!(status(Principal::anonymous(), "Red Lions"), TeamNameStatus::Taken);
+    assert!(matches!(status(a.session, "x"), TeamNameStatus::Invalid(_)));
+}
+
+#[test]
+fn teams_stored_before_colour_still_decode() {
+    #[derive(candid::CandidType)]
+    struct OldTeam {
+        id: TeamId,
+        owner: UserId,
+        name: String,
+        country: u16,
+        rating: u64,
+        created_at: Timestamp,
+        games: u64,
+        wins: u64,
+        draws: u64,
+        losses: u64,
+        goals_for: u64,
+        goals_against: u64,
+        active_game: Option<GameId>,
+        outgoing_request: Option<RequestId>,
+        glicko: Option<ployball_engine::rating::Rating>,
+        rated_at: Option<Timestamp>,
+    }
+    let old = OldTeam {
+        id: 7, owner: 3, name: "Old FC".into(), country: 1, rating: 1500, created_at: T0,
+        games: 2, wins: 1, draws: 0, losses: 1, goals_for: 3, goals_against: 2, active_game: None, outgoing_request: None,
+        glicko: None, rated_at: None,
+    };
+    let team: Team = candid::decode_one(&candid::encode_one(&old).unwrap()).unwrap();
+    assert_eq!((team.id, team.wins, team.color), (7, 1, None));
+}
+
+#[test]
 fn rename_team_rules() {
     let (a, b, _, _) = setup_two_teams();
     let rename = |w: &Wallet, n: &str| state::with_mut(|s| teams::rename_team(s, w.session, T0, n.into()));
@@ -1162,7 +1266,7 @@ fn public() -> LobbyOpts {
 fn third_team(seed: u8, name: &str) -> (Wallet, TeamId) {
     let c = Wallet::new(seed);
     c.sign_in(8453, T0);
-    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, name.into(), 3)).unwrap();
+    let t = state::with_mut(|s| teams::create_team(s, c.session, T0, name.into(), 3, None, None)).unwrap();
     (c, t.id)
 }
 
