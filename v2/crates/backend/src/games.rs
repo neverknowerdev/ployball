@@ -51,7 +51,7 @@ pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, m
         team.active_game = Some(id);
         s.put_team(team);
         s.queue.remove(&t);
-        crate::lobbies::on_game_start(s, t);
+        crate::lobbies::release_team(s, t);
         s.team_games.insert((t, id), ());
     }
     s.active_games.insert(id, ());

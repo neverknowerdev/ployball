@@ -120,9 +120,10 @@ pub fn joined_by(s: &Store, team: TeamId, now: Timestamp) -> Option<GameLobby> {
     (effective(&l, now) == LobbyStatus::Open && l.guest_team == Some(team)).then_some(l)
 }
 
-/// Called whenever a team enters a game: closes the lobby it hosts and gives
-/// up a seat it holds elsewhere.
-pub fn on_game_start(s: &mut Store, team: TeamId) {
+/// Closes the lobby a team hosts and gives up a seat it holds elsewhere.
+/// Called when the team enters a game, and before an account merge deletes
+/// the team, so no lobby points at a team that no longer exists.
+pub fn release_team(s: &mut Store, team: TeamId) {
     if let Some(code) = s.lobby_by_host.get(&team) {
         match s.lobby(&code) {
             Some(l) if l.status == LobbyStatus::Open => finish(s, l, LobbyStatus::Closed),
