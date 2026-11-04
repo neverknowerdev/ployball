@@ -1,13 +1,15 @@
 'use client';
 
-import { FORMATIONS, Role } from '@/lib/kits';
+import { FORMATIONS, Role, ROLE_NAMES } from '@/lib/kits';
 
-const COLUMN_X: Record<Role, number> = { [Role.Goalkeeper]: 7, [Role.Defender]: 25, [Role.Midfielder]: 43, [Role.Forward]: 61 };
+const COLUMN_X: Record<Role, number> = { [Role.Goalkeeper]: 7.5, [Role.Defender]: 25, [Role.Midfielder]: 43, [Role.Forward]: 60.5 };
+/** One letter per role, drawn on the dots and explained in the legend. */
+const LETTER: Record<Role, string> = { [Role.Goalkeeper]: 'G', [Role.Defender]: 'D', [Role.Midfielder]: 'M', [Role.Forward]: 'F' };
 const W = 68;
 const H = 46;
 
 /** A tiny half pitch (own goal on the left) with one dot per player, by role. */
-export function FormationDiagram({ roles, color = '#ffffff', className }: { roles: Role[]; color?: string; className?: string }) {
+export function FormationDiagram({ roles, color = '#ffffff', letters = true, className }: { roles: Role[]; color?: string; letters?: boolean; className?: string }) {
     const columns = new Map<Role, number>();
     roles.forEach((r) => columns.set(r, (columns.get(r) ?? 0) + 1));
     const seen = new Map<Role, number>();
@@ -23,7 +25,10 @@ export function FormationDiagram({ roles, color = '#ffffff', className }: { role
                 const y = (H * (k + 1)) / (n + 1);
                 return (
                     <g key={i}>
-                        <circle cx={COLUMN_X[role]} cy={y} r="4.2" fill={color} stroke="#0f172a" strokeWidth="1" />
+                        <circle cx={COLUMN_X[role]} cy={y} r="5.2" fill={color} stroke="#0f172a" strokeWidth="0.9" />
+                        {letters && <text x={COLUMN_X[role]} y={y} dy="0.35em" textAnchor="middle" fontSize="6.2" fontWeight="700" fill="#0f172a" fontFamily="system-ui, sans-serif">
+                            {LETTER[role]}
+                        </text>}
                     </g>
                 );
             })}
@@ -31,7 +36,8 @@ export function FormationDiagram({ roles, color = '#ffffff', className }: { role
     );
 }
 
-/** The four formations as cards with a diagram; `value` is a formation id. */
+/** The four formations as cards with a diagram; `value` is a formation id.
+ *  Only the selected card spells out the roles, to keep the row calm. */
 export function FormationPicker({ value, onChange, disabled, color, hint }: { value: number; onChange: (id: number) => void; disabled?: boolean; color?: string; hint?: string }) {
     return (
         <div className="space-y-2" data-testid="formations">
@@ -46,13 +52,21 @@ export function FormationPicker({ value, onChange, disabled, color, hint }: { va
                         onClick={() => onChange(f.id)}
                         className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border-2 text-gray-800 disabled:opacity-50 ${value === f.id ? 'border-green-700 bg-green-50' : 'border-gray-200 hover:border-gray-400 bg-white'}`}
                     >
-                        <FormationDiagram roles={f.roles} color={color} className="w-full h-auto" />
+                        <FormationDiagram roles={f.roles} color={color} letters={value === f.id} className="w-full h-auto" />
                         <span className="text-sm font-bold leading-none">{f.name}</span>
                         <span className="text-[11px] text-gray-500 leading-none">{f.label}</span>
                     </button>
                 ))}
             </div>
-            <p className="text-xs text-gray-500">How your team lines up at kick-off: defenders, midfielders and forwards, with the keeper always in goal. {hint ?? 'You can change it later in Settings.'}</p>
+            <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-600" data-testid="formation-legend">
+                {Object.values(Role).map((r) => (
+                    <span key={r} className="inline-flex items-center gap-1">
+                        <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-slate-900 bg-white text-[9px] font-bold text-slate-900">{LETTER[r]}</span>
+                        {ROLE_NAMES[r]}
+                    </span>
+                ))}
+            </p>
+            <p className="text-xs text-gray-500">How your team lines up at kick-off. {hint ?? 'You can change it later in Settings.'}</p>
         </div>
     );
 }
