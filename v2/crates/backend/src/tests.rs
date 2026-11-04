@@ -7,6 +7,9 @@ use candid::Principal;
 use k256::ecdsa::SigningKey;
 use ployball_engine::{Move, MoveType, Pos, Side};
 
+mod account_flows;
+mod mail_flows;
+
 const T0: u64 = 1_791_633_365 * SECOND;
 const DOMAIN: &str = "ployball.fun";
 
@@ -46,7 +49,7 @@ impl Wallet {
 
     fn sign_in(&self, chain_id: u64, now: u64) -> SessionInfo {
         let msg = state::with_mut(|s| {
-            auth::prepare(s, self.session, now, PrepareSignIn { address: self.address.clone(), chain_id, domain: DOMAIN.into() }, AuthPurpose::Login)
+            auth::prepare(s, self.session, now, PrepareSignIn { address: self.address.clone(), chain: None, chain_id: Some(chain_id), domain: DOMAIN.into() }, AuthPurpose::Login)
         })
         .unwrap();
         state::with_mut(|s| auth::login(s, self.session, now, &self.sign(&msg.message))).unwrap()
@@ -72,7 +75,7 @@ fn setup_two_teams() -> (Wallet, Wallet, TeamId, TeamId) {
 fn sign_in_message_is_siwe_and_binds_the_session() {
     let a = Wallet::new(7);
     let msg = state::with_mut(|s| {
-        auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.to_uppercase().replace("0X", "0x"), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::Login)
+        auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.to_uppercase().replace("0X", "0x"), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::Login)
     })
     .unwrap();
     assert!(msg.message.starts_with("ployball.fun wants you to sign in with your Ethereum account:\n0x"));
@@ -96,7 +99,7 @@ fn sign_in_rejects_wrong_wallet_other_session_and_expiry() {
     let a = Wallet::new(7);
     let b = Wallet::new(9);
     let prep = |w: &Wallet| {
-        state::with_mut(|s| auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::Login)).unwrap()
+        state::with_mut(|s| auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::Login)).unwrap()
     };
     let msg = prep(&a);
     // Signed by another wallet.
@@ -108,8 +111,8 @@ fn sign_in_rejects_wrong_wallet_other_session_and_expiry() {
     let msg = prep(&a);
     assert!(state::with_mut(|s| auth::login(s, a.session, T0 + 11 * 60 * SECOND, &a.sign(&msg.message))).is_err());
     // Unsupported chain and anonymous caller.
-    assert!(state::with_mut(|s| auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.clone(), chain_id: 1, domain: DOMAIN.into() }, AuthPurpose::Login)).is_err());
-    assert!(state::with_mut(|s| auth::prepare(s, Principal::anonymous(), T0, PrepareSignIn { address: a.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::Login)).is_err());
+    assert!(state::with_mut(|s| auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.clone(), chain: None, chain_id: Some(1), domain: DOMAIN.into() }, AuthPurpose::Login)).is_err());
+    assert!(state::with_mut(|s| auth::prepare(s, Principal::anonymous(), T0, PrepareSignIn { address: a.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::Login)).is_err());
 }
 
 #[test]
@@ -120,7 +123,7 @@ fn allowed_domains_are_enforced() {
         v.allowed_domains = vec!["ployball.fun".into()];
         s.settings.set(state::Stored(v));
     });
-    let r = |d: &str| state::with_mut(|s| auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.clone(), chain_id: 8453, domain: d.into() }, AuthPurpose::Login));
+    let r = |d: &str| state::with_mut(|s| auth::prepare(s, a.session, T0, PrepareSignIn { address: a.address.clone(), chain: None, chain_id: Some(8453), domain: d.into() }, AuthPurpose::Login));
     assert!(r("ployball.fun").is_ok());
     assert!(r("evil.example").is_err());
 }
@@ -146,10 +149,10 @@ fn linked_wallets_share_one_user_across_chains() {
     let second = Wallet { session: a.session, ..Wallet::new(11) };
     let first = a.sign_in(8453, T0);
     let msg = state::with_mut(|s| {
-        auth::prepare(s, a.session, T0, PrepareSignIn { address: second.address.clone(), chain_id: 4663, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
+        auth::prepare(s, a.session, T0, PrepareSignIn { address: second.address.clone(), chain: None, chain_id: Some(4663), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
-    let user = state::with_mut(|s| auth::link_wallet(s, a.session, T0, &second.sign(&msg.message))).unwrap();
+    let user = added(state::with_mut(|s| auth::link_wallet(s, a.session, T0, &second.sign(&msg.message))).unwrap());
     assert_eq!(user.identities.len(), 2);
 
     // Signing in later with the linked wallet, from a new session, reaches the same user.
@@ -161,6 +164,13 @@ fn linked_wallets_share_one_user_across_chains() {
     // The same EOA on another EVM chain is the same user too.
     let again = Wallet { session: Principal::self_authenticating([43]), ..Wallet::new(7) };
     assert_eq!(again.sign_in(4663, T0 + SECOND).user.id, first.user.id);
+}
+
+fn added(r: AddResult) -> User {
+    match r {
+        AddResult::Added(u) => u,
+        other => panic!("expected Added, got {other:?}"),
+    }
 }
 
 fn creds(email: &str, password: &str) -> EmailCredentials {
@@ -246,7 +256,7 @@ fn password_can_be_changed() {
 fn wallet_account_adds_an_email_login() {
     let a = Wallet::new(7);
     let first = a.sign_in(8453, T0);
-    let user = state::with_mut(|s| email::link(s, a.session, T0, creds("A@example.com", "pw"))).unwrap();
+    let user = added(state::with_mut(|s| email::link(s, a.session, T0, creds("A@example.com", "pw"))).unwrap());
     assert_eq!(user.identities, vec![format!("eip155:{}", a.address), "email:a@example.com".to_string()]);
     assert!(state::with_mut(|s| email::link(s, a.session, T0, creds("b@example.com", "pw"))).unwrap_err().contains("already has an email"));
 
@@ -258,7 +268,9 @@ fn wallet_account_adds_an_email_login() {
     assert!(state::with_mut(|s| email::sign_up(s, session(10), T0, creds("a@example.com", "pw"))).is_err());
     let b = Wallet::new(9);
     b.sign_in(4663, T0);
-    assert!(state::with_mut(|s| email::link(s, b.session, T0, creds("a@example.com", "pw"))).unwrap_err().contains("another"));
+    // Linking it needs its password; with it, both accounts being empty, a merge is offered.
+    assert!(state::with_mut(|s| email::link(s, b.session, T0, creds("a@example.com", "wrong"))).is_err());
+    assert!(matches!(state::with_mut(|s| email::link(s, b.session, T0, creds("a@example.com", "pw"))), Ok(AddResult::OwnedByOther(o)) if o.can_merge));
     // Linking needs a session.
     assert!(state::with_mut(|s| email::link(s, session(11), T0, creds("c@example.com", "pw"))).is_err());
 }
@@ -268,10 +280,10 @@ fn email_account_links_a_wallet_and_gets_its_home_chain() {
     let user = state::with_mut(|s| email::sign_up(s, session(1), T0, creds("a@example.com", "pw"))).unwrap().user;
     let w = Wallet { session: session(1), ..Wallet::new(7) };
     let msg = state::with_mut(|s| {
-        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 4663, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
+        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(4663), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
-    let linked = state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap();
+    let linked = added(state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap());
     assert_eq!(linked.home_chain, "eip155:4663");
     assert_eq!(linked.identities.len(), 2);
 
@@ -288,7 +300,7 @@ fn a_wallet_link_only_completes_for_the_account_that_started_it() {
     let b = state::with_mut(|s| email::sign_up(s, session(9), T0, creds("b@example.com", "pw"))).unwrap().user;
     let w = Wallet { session: session(1), ..Wallet::new(7) };
     let msg = state::with_mut(|s| {
-        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
+        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
     state::with_mut(|s| email::login(s, session(1), T0, creds("b@example.com", "pw"))).unwrap();
@@ -299,10 +311,10 @@ fn a_wallet_link_only_completes_for_the_account_that_started_it() {
     // The wallet is still free, so A can link it.
     state::with_mut(|s| email::login(s, session(1), T0, creds("a@example.com", "pw"))).unwrap();
     let msg = state::with_mut(|s| {
-        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
+        auth::prepare(s, w.session, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::LinkWallet)
     })
     .unwrap();
-    let linked = state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap();
+    let linked = added(state::with_mut(|s| auth::link_wallet(s, w.session, T0, &w.sign(&msg.message))).unwrap());
     assert_eq!(linked.id, a.id);
 }
 
@@ -313,7 +325,7 @@ fn tabs_sharing_a_session_key_keep_their_own_challenges() {
     let a = Wallet { session: shared, ..Wallet::new(11) };
     let b = Wallet { session: shared, ..Wallet::new(12) };
     let prep = |w: &Wallet| {
-        state::with_mut(|s| auth::prepare(s, shared, T0, PrepareSignIn { address: w.address.clone(), chain_id: 8453, domain: DOMAIN.into() }, AuthPurpose::Login)).unwrap()
+        state::with_mut(|s| auth::prepare(s, shared, T0, PrepareSignIn { address: w.address.clone(), chain: None, chain_id: Some(8453), domain: DOMAIN.into() }, AuthPurpose::Login)).unwrap()
     };
     let msg_a = prep(&a);
     let msg_b = prep(&b);

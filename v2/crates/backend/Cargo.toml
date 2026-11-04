@@ -21,3 +21,14 @@ sha3 = { version = "0.12", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 hex = "0.4"
 pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "alloc"] }
+ed25519-dalek = { version = "3", default-features = false }
+rsa = { version = "0.9", default-features = false, features = ["std", "sha2"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+sha2_010 = { package = "sha2", version = "0.10", default-features = false }
+
+# `rsa` (RS256 passkey verification only) pulls in `rand`, which wants
+# `getrandom`. Nothing here asks for randomness; this makes a stray call fail
+# instead of breaking the wasm32-unknown-unknown build.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["custom"] }

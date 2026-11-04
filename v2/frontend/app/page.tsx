@@ -20,12 +20,13 @@ import {
   WalletDropdownDisconnect,
 } from "@coinbase/onchainkit/wallet";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { useChainId } from "wagmi";
+import { useRouter } from "next/navigation";
 import { CreateTeamModal } from "./components/CreateTeamModal";
 import { SearchOpponentModal } from "./components/SearchOpponentModal";
 import { GameRequestModal } from "./components/GameRequestModal";
 import { ChainBadge } from "./components/ChainBadge";
-import { AuthModal, type AuthMode } from "./components/AuthModal";
+import { useAuthFlow, type FlowDone } from "./components/AuthFlow";
+import { HeaderAccountMenu } from "./components/auth";
 import { getName } from "@coinbase/onchainkit/identity";
 import { base } from 'viem/chains';
 import { toast, ToastContainer } from "react-toastify";
@@ -33,9 +34,9 @@ import 'react-toastify/dist/ReactToastify.css';
 import React from "react";
 import { Leaderboard } from './components/Leaderboard';
 import { GlobalStats } from './components/GlobalStats';
-import { api, errorText, formatRating, nsToMs, ok, type GameRequestView } from '@/lib/backend';
+import { api, errorText, formatRating, formatRatingRange, nsToMs, ok, type GameRequestView } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
-import { chainName, homeChainName } from '@/lib/chains';
+import { homeChainName } from '@/lib/chains';
 import { gameUrl } from '@/lib/routes';
 import { useSession } from './session';
 
@@ -44,13 +45,16 @@ const LOBBY_POLL_MS = 3000;
 export default function App() {
   const { setFrameReady, isFrameReady, context } = useMiniKit();
   const [frameAdded, setFrameAdded] = useState(false);
-  const { address, isConnected, team: teamInfo, teamLoading: loading, session, email, walletUnlinked, settings, ensureSignedIn, linkWallet, signOut, refresh, error: sessionError } = useSession();
+  const { address, isConnected, team: teamInfo, teamLoading: loading, session, email, ensureSignedIn, signOut, refresh, error: sessionError } = useSession();
+  const { openSignIn } = useAuthFlow();
+  const router = useRouter();
   const signedIn = isConnected || Boolean(session);
   // A connected wallet with a team counts: Play Now asks it for the sign-in signature.
   const canPlay = Boolean(session) || Boolean(isConnected && teamInfo);
-  const [authModal, setAuthModal] = useState<AuthMode | null>(null);
-  const [linkingWallet, setLinkingWallet] = useState(false);
-  const chainId = useChainId();
+  const signInDone = useCallback((kind: FlowDone) => {
+    toast.success(kind === "signup" ? "Account created. Now create your team!" : kind === "add" ? "Added to your account." : kind === "merge" ? "Accounts joined." : "Signed in.", { position: "top-center", autoClose: 3000 });
+  }, []);
+  const showSignIn = useCallback(() => openSignIn({ onDone: signInDone }), [openSignIn, signInDone]);
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
   const [isSearchOpponentModalOpen, setIsSearchOpponentModalOpen] = useState(false);
@@ -133,7 +137,7 @@ export default function App() {
 
   const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string) => {
     if (!address && !session) {
-      setAuthModal("login");
+      showSignIn();
       return;
     }
 
@@ -171,19 +175,7 @@ export default function App() {
     } finally {
       setIsCreatingTeam(false);
     }
-  }, [address, session, ensureSignedIn, refresh]);
-
-  const handleLinkWallet = useCallback(async () => {
-    setLinkingWallet(true);
-    try {
-      await linkWallet();
-      toast.success("Wallet linked: you can now sign in with it too.", { position: "top-center", autoClose: 3000 });
-    } catch (e) {
-      toast.error("Could not link the wallet: " + errorText(e), { position: "top-center", autoClose: 5000 });
-    } finally {
-      setLinkingWallet(false);
-    }
-  }, [linkWallet]);
+  }, [address, session, ensureSignedIn, refresh, showSignIn]);
 
   useEffect(() => {
     if (!isFrameReady) {
@@ -227,8 +219,6 @@ export default function App() {
     };
   }, [session, teamInfo?.id, teamInfo?.active_game]);
 
-  const signInChains = settings?.chains.filter((c) => c.enabled).map((c) => Number(c.chain_id)) ?? [];
-  const wrongChain = isConnected && settings && !signInChains.includes(chainId) && !session;
   const teamAgeDays = teamInfo ? Math.floor((Date.now() - nsToMs(teamInfo.created_at)) / 86_400_000) : 0;
 
   const handleAddFrame = useCallback(async () => {
@@ -265,21 +255,18 @@ export default function App() {
       {/* Wallet connection - fixed to right corner */}
       <div className="absolute top-4 right-4 z-20">
         <div className="flex items-center space-x-2">
-          {session && !isConnected && (
-            <div className="flex items-center gap-2 bg-black text-white px-3 py-2 rounded-lg text-sm">
-              <span className="max-w-[140px] truncate" title={email ?? undefined}>{email ?? "Signed in"}</span>
-              <button onClick={() => signOut()} className="text-gray-300 hover:text-white underline">Sign out</button>
-            </div>
+          {session && (
+            <HeaderAccountMenu label={teamInfo?.name ?? "Player"} detail={email ?? (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : undefined)} onAccount={() => router.push("/account/")} onSignOut={() => signOut()} />
           )}
           {!session && !isConnected && (
             <button
-              onClick={() => setAuthModal("login")}
+              onClick={() => showSignIn()}
               className="bg-black text-white px-4 py-2 rounded-lg hover:bg-gray-800 transition-colors font-semibold"
             >
               Sign in
             </button>
           )}
-          {isConnected && (
+          {isConnected && !session && (
           <Wallet className="z-10">
             <ConnectWallet
               className="bg-black text-white px-4 py-2 rounded-lg hover:bg-gray-800 transition-colors"
@@ -347,13 +334,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Sign-in chains: the canister accepts wallets on Base and Robinhood Chain */}
-        {wrongChain && (
-          <div className="w-full max-w-md mb-4 bg-blue-50 text-blue-900 rounded-lg border border-blue-200 p-3 text-sm">
-            Your wallet is on {chainName(chainId)}. PloyBall signs you in on {signInChains.map(chainName).join(' or ')}; we&apos;ll ask your wallet to switch when you sign in.
-          </div>
-        )}
-
         {/* Team info section */}
         {signedIn ? (
           <div className="w-full max-w-md mb-6 bg-white rounded-lg shadow-sm border border-gray-200">
@@ -387,26 +367,25 @@ export default function App() {
                   </div>
                   <div className="flex-1">
                     <div className="flex justify-between items-start mb-2">
-                      <h2 className="text-xl font-bold text-black">{teamInfo.name}</h2>
-                      <div className="flex flex-col items-end gap-1">
-                        <span className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md">Rating {formatRating(teamInfo)}</span>
+                      <h2 className="text-xl font-bold text-black min-w-0">
+                        {teamInfo.name}{" "}
+                        <span className="text-lg align-middle cursor-default" title={countryName(teamInfo.country)}>{countryFlag(teamInfo.country)}</span>
+                      </h2>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span
+                          className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md cursor-help"
+                          title={`Rating ${formatRatingRange(teamInfo)}. Everyone starts at 1500; it goes up when you beat stronger teams.${teamInfo.provisional ? " The ? means it is still settling: it moves faster during your first games." : ""}`}
+                        >
+                          {formatRating(teamInfo)}
+                        </span>
                       </div>
                     </div>
 
-                    {/* Player info */}
-                    <div className="flex justify-between items-center mb-2">
-                      {address ? (
-                        <Identity address={address} className="bg-white px-0 space-x-1 team-coach-username">
-                          <Avatar className="w-6 h-6" />
-                          <Name className="text-black ml-0" />
-                        </Identity>
-                      ) : (
-                        <span className="text-sm text-gray-700 truncate max-w-[180px]">{email}</span>
-                      )}
-                      <div className="text-xs text-gray-600 bg-gray-100 px-2 py-1 rounded flex items-center gap-1" title={`${countryName(teamInfo.country)} · plays from ${homeChainName(teamInfo.home_chain)}`}>
-                        {countryFlag(teamInfo.country)} <ChainBadge chain={teamInfo.home_chain} />
+                    {teamInfo.home_chain && (
+                      <div className="mb-2" title={`Plays from ${homeChainName(teamInfo.home_chain)}`}>
+                        <ChainBadge chain={teamInfo.home_chain} />
                       </div>
-                    </div>
+                    )}
 
                     {/* League and matches */}
                     <div className="text-sm text-black">
@@ -442,26 +421,6 @@ export default function App() {
                 </button>
               </div>
             )}
-            {/* Account: sign-in methods on this account */}
-            {!loading && (
-              <div className="px-4 py-2 border-t border-gray-100 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-gray-500">
-                {session && email && <span className="mr-auto truncate max-w-[200px]">Email login: {email}</span>}
-                {session && !email && (
-                  <button onClick={() => setAuthModal("link")} className="text-blue-600 hover:underline">Add email login</button>
-                )}
-                {walletUnlinked && (
-                  <button onClick={handleLinkWallet} disabled={linkingWallet} className="text-blue-600 hover:underline disabled:opacity-50">
-                    {linkingWallet ? "Linking wallet..." : "Link connected wallet"}
-                  </button>
-                )}
-                {!session && (
-                  <button onClick={() => setAuthModal("login")} className="text-blue-600 hover:underline">Sign in another way</button>
-                )}
-                {session && (
-                  <button onClick={() => signOut()} className="text-gray-500 hover:underline">Sign out</button>
-                )}
-              </div>
-            )}
           </div>
         ) : (
           <div className="w-full max-w-md mb-6 bg-white rounded-lg shadow-sm border border-gray-200">
@@ -474,7 +433,7 @@ export default function App() {
               </div>
               <div className="flex flex-wrap justify-center gap-3">
                 <button
-                  onClick={() => setAuthModal("login")}
+                  onClick={() => showSignIn()}
                   className="bg-black text-white px-6 py-2 rounded-lg hover:bg-gray-800 transition-colors font-semibold"
                 >
                   Sign in
@@ -533,20 +492,10 @@ export default function App() {
         defaultTeamName={username ? `${username}'s team` : undefined}
       />
 
-      {/* Sign in / sign up (wallet or email), or add an email login */}
       {/* Build version, set by CI at build time */}
       <div className="w-full max-w-md mt-6 text-center text-xs text-gray-500">
         v{process.env.NEXT_PUBLIC_APP_VERSION || "dev"}
       </div>
-
-      <AuthModal
-        isOpen={authModal !== null}
-        initialMode={authModal ?? "login"}
-        onClose={() => setAuthModal(null)}
-        onDone={(mode) =>
-          toast.success(mode === "signup" ? "Account created. Now create your team!" : mode === "link" ? "Email login added." : "Signed in.", { position: "top-center", autoClose: 3000 })
-        }
-      />
 
       {/* Search Opponent Modal */}
       <SearchOpponentModal
