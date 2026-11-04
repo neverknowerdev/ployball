@@ -653,6 +653,37 @@ fn give_history(user: &User) {
 }
 
 #[test]
+fn a_merge_releases_the_folded_teams_lobbies() {
+    // A has history and hosts a lobby; B's empty team sits in it and hosts its own.
+    let wa = Wallet::new(7);
+    wa.sign_in(8453, T0);
+    state::with_mut(|s| teams::create_team(s, wa.session, T0, "Red Lions".into(), 1)).unwrap();
+    give_history(&user_of(wa.session, T0));
+    email_user(1, "b@example.com", T0 + SECOND);
+    let tb = state::with_mut(|s| teams::create_team(s, session(1), T0, "Empty FC".into(), 2)).unwrap();
+    let a_lobby = state::with_mut(|s| lobbies::create(s, wa.session, T0, public(), &rnd(1))).unwrap();
+    state::with_mut(|s| lobbies::join(s, session(1), T0, &a_lobby.code)).unwrap();
+    // B's own lobby: B also sits in A's, which is allowed (host one, sit in one).
+    let b_lobby = state::with_mut(|s| lobbies::create(s, session(1), T0, public(), &rnd(2))).unwrap();
+
+    let wallet_b = Wallet { session: session(1), ..Wallet::new(7) };
+    assert!(offer(link_wallet_msg(&wallet_b, T0)).can_merge);
+    state::with_mut(|s| account::confirm_merge(s, session(1), T0 + 2 * SECOND)).unwrap();
+
+    // The empty team is gone, and no lobby still points at it.
+    assert!(state::with(|s| s.team(tb.id)).is_none());
+    let a_view = state::with(|s| lobbies::get(s, &a_lobby.code, T0 + 2 * SECOND)).unwrap();
+    assert!(a_view.guest.is_none() && a_view.start_request.is_none());
+    assert_eq!(state::with(|s| s.lobby(&b_lobby.code)).unwrap().status, LobbyStatus::Closed);
+    assert!(state::with(|s| s.lobby_by_guest.get(&tb.id).is_none() && s.lobby_by_host.get(&tb.id).is_none()));
+    // The free seat can be taken again.
+    let c = Wallet::new(11);
+    c.sign_in(8453, T0);
+    state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 3)).unwrap();
+    state::with_mut(|s| lobbies::join(s, c.session, T0 + 3 * SECOND, &a_lobby.code)).unwrap();
+}
+
+#[test]
 fn an_empty_account_is_folded_into_the_one_with_history() {
     // Account A: wallet + team with games. Account B: email, empty, with a team name to free.
     let wa = Wallet::new(7);

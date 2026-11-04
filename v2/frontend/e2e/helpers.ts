@@ -1,0 +1,53 @@
+import { expect, type Browser, type Page } from '@playwright/test';
+
+const run = Date.now().toString(36).slice(-5);
+let n = 0;
+/** A team name no other test run used: names are unique across the game. */
+export const uniqueName = (base: string) => `${base} ${run}${++n}`;
+
+/** A fresh browser context, as another person on another device. */
+export async function newPlayer(browser: Browser): Promise<Page> {
+    const ctx = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+    return ctx.newPage();
+}
+
+/** Signs up with email in the open sign-in dialog (email first, then a new password). */
+export async function fillSignUp(page: Page, email = `${uniqueName('p').replace(/\s/g, '')}@e2e.test`) {
+    const emailField = page.getByLabel('Email', { exact: true });
+    await expect(emailField).toBeVisible();
+    await emailField.fill(email);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    const repeat = page.getByLabel('Repeat password');
+    await expect(repeat).toBeVisible({ timeout: 30_000 });
+    await page.getByLabel('Create a password').fill('correct horse battery');
+    await repeat.fill('correct horse battery');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(repeat).toBeHidden({ timeout: 60_000 });
+    // A new account is offered a passkey once; say "Not now".
+    const notNow = page.getByRole('button', { name: 'Not now' });
+    if (await notNow.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await notNow.click();
+    return email;
+}
+
+/** Signs up on the home page and creates a team there. */
+export async function signUpWithTeam(page: Page, team: string, country = 'Brazil') {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sign in' }).first().click();
+    await fillSignUp(page);
+    await page.getByRole('button', { name: 'Create Team' }).click();
+    await page.locator('#teamName').fill(team);
+    await page.locator('#country').selectOption({ label: country });
+    await page.locator('.modal button[type="submit"], form button[type="submit"]').last().click();
+    await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
+}
+
+/** Creates a public lobby with no rating filter from the Play hub; returns its code. */
+export async function createPublicLobby(page: Page): Promise<string> {
+    await page.goto('/play/');
+    await page.getByRole('link', { name: /Create game/ }).click();
+    await expect(page.getByRole('heading', { name: 'Create lobby' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('create-lobby').click();
+    await expect(page.getByTestId('host-waiting')).toBeVisible({ timeout: 30_000 });
+    return new URL(page.url()).searchParams.get('code')!;
+}

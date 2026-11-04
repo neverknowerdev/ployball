@@ -9,7 +9,8 @@
     "dev": "npm run prepare-build && next dev -p 3001",
     "build": "npm run prepare-build && next build",
     "typecheck": "npm run prepare-build && tsc --noEmit",
-    "lint": "next lint"
+    "lint": "next lint",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@coinbase/onchainkit": "0.38.19",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@icp-sdk/bindgen": "^0.4.1",
+    "@playwright/test": "1.63.0",
     "@types/node": "^22",
     "@types/react": "^18",
     "@types/react-dom": "^18",

@@ -63,6 +63,28 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
     Ok(team_view(s, id).expect("team just created"))
 }
 
+/// Renames the caller's team. Only the team record and the name index change;
+/// finished games keep the name they were played under (`GameTeam.name`).
+pub fn rename_team(s: &mut Store, caller: Principal, now: Timestamp, name: String) -> Res<TeamView> {
+    let user = require_user(s, &caller, now)?;
+    let team_id = user.team_id.ok_or_else(|| "you don't have a team".to_string())?;
+    let mut team = s.team(team_id).ok_or_else(|| "you don't have a team".to_string())?;
+    let name = clean_name(&name)?;
+    if name == team.name {
+        return Err("this is already your team name".into());
+    }
+    let key = name.to_lowercase();
+    // The same team may change only the capitalisation of its own name.
+    if s.team_names.get(&key).is_some_and(|id| id != team_id) {
+        return Err("this team name is taken".into());
+    }
+    s.team_names.remove(&team.name.to_lowercase());
+    s.team_names.insert(key, team_id);
+    team.name = name;
+    s.put_team(team);
+    Ok(team_view(s, team_id).expect("team just renamed"))
+}
+
 pub fn view_of(s: &Store, t: &Team) -> TeamView {
     let owner = s.user(t.owner);
     TeamView {
@@ -132,6 +154,20 @@ pub fn leaderboard(s: &Store, offset: u64, limit: u64) -> Vec<TeamView> {
     let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).collect();
     teams.sort_by(|a, b| b.rating.cmp(&a.rating).then(b.wins.cmp(&a.wins)).then(a.id.cmp(&b.id)));
     teams.iter().skip(offset as usize).take(limit.min(100) as usize).map(|t| view_of(s, t)).collect()
+}
+
+/// 1-based place on the leaderboard (same order as `leaderboard`).
+pub fn rank(s: &Store, team_id: TeamId) -> Option<u64> {
+    let me = s.team(team_id)?;
+    let ahead = s
+        .teams
+        .values()
+        .filter(|t| {
+            let t = &t.0;
+            (t.rating, t.wins, std::cmp::Reverse(t.id)) > (me.rating, me.wins, std::cmp::Reverse(me.id))
+        })
+        .count() as u64;
+    Some(ahead + 1)
 }
 
 pub fn search(s: &Store, query: &str, limit: u64) -> Vec<TeamView> {

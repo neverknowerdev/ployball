@@ -47,6 +47,13 @@ export function Leaderboard({ limit = 50, userTeam }: LeaderboardProps) {
         return () => clearInterval(t);
     }, [fetchLeaderboard]);
 
+    // Refetch when the player's own team appears or is renamed, so the table
+    // doesn't wait up to 30 s to show it.
+    const userTeamKey = userTeam ? `${userTeam.id}:${userTeam.name}` : '';
+    useEffect(() => {
+        if (userTeamKey) fetchLeaderboard();
+    }, [userTeamKey, fetchLeaderboard]);
+
     const visible = teams ? (showAll ? teams : teams.slice(0, 10)) : [];
     const userInList = !!userTeam && !!teams?.some((t) => t.id === userTeam.id);
 
@@ -120,7 +127,7 @@ export function Leaderboard({ limit = 50, userTeam }: LeaderboardProps) {
                                                     : 'border-t',
                                         ),
                                     )
-                                ) : (
+                                ) : userTeam ? null : (
                                     <tr>
                                         <td colSpan={8} className="py-4 text-center text-gray-500">No teams yet. Be the first!</td>
                                     </tr>

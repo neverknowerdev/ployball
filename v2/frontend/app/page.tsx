@@ -19,11 +19,13 @@ import {
   WalletDropdown,
   WalletDropdownDisconnect,
 } from "@coinbase/onchainkit/wallet";
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { CreateTeamModal } from "./components/CreateTeamModal";
-import { SearchOpponentModal } from "./components/SearchOpponentModal";
-import { GameRequestModal } from "./components/GameRequestModal";
+import { RenameTeamModal } from "./components/RenameTeamModal";
+import { OpenLobbyCard, useMyLobby } from "./components/lobby/OpenLobbyCard";
+import { PlayModal } from "./components/play/PlayModal";
+import { HUB, PlayNavProvider, pathFor, viewFromLocation, type PlayView } from "./components/play/nav";
 import { ChainBadge } from "./components/ChainBadge";
 import { useAuthFlow, type FlowDone } from "./components/AuthFlow";
 import { HeaderAccountMenu } from "./components/auth";
@@ -34,13 +36,12 @@ import 'react-toastify/dist/ReactToastify.css';
 import React from "react";
 import { Leaderboard } from './components/Leaderboard';
 import { GlobalStats } from './components/GlobalStats';
-import { api, errorText, formatRating, formatRatingRange, nsToMs, ok, type GameRequestView } from '@/lib/backend';
+import { api, errorText, nsToMs, ok } from '@/lib/backend';
+import { RatingPill } from './components/lobby/ui';
 import { countryFlag, countryName } from '@/lib/countries';
 import { homeChainName } from '@/lib/chains';
 import { gameUrl } from '@/lib/routes';
 import { useSession } from './session';
-
-const LOBBY_POLL_MS = 3000;
 
 export default function App() {
   const { setFrameReady, isFrameReady, context } = useMiniKit();
@@ -57,8 +58,27 @@ export default function App() {
   const showSignIn = useCallback(() => openSignIn({ onDone: signInDone }), [openSignIn, signInDone]);
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
-  const [isSearchOpponentModalOpen, setIsSearchOpponentModalOpen] = useState(false);
-  const [gameRequest, setGameRequest] = useState<GameRequestView | null>(null);
+  const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
+  const { lobby, reload: reloadLobby } = useMyLobby();
+  // The Play modal's step comes from the URL (/play/, /lobbies/, /lobby/?code=);
+  // moving between steps pushes history instead of loading a page.
+  const [play, setPlay] = useState<PlayView | null>(null);
+  useEffect(() => {
+    const sync = () => setPlay(viewFromLocation(window.location));
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  const playNav = useMemo(
+    () => ({
+      go: (view: PlayView | null) => {
+        const path = pathFor(view);
+        if (path !== window.location.pathname + window.location.search) window.history.pushState(null, "", path);
+        setPlay(view);
+      },
+    }),
+    []
+  );
   const [username, setUsername] = useState<string | null>(null);
   const error = sessionError;
 
@@ -128,12 +148,8 @@ export default function App() {
       return;
     }
 
-    setIsSearchOpponentModalOpen(true);
-  }, [teamInfo]);
-
-  const handleCancelSearch = useCallback(() => {
-    setIsSearchOpponentModalOpen(false);
-  }, []);
+    playNav.go(HUB);
+  }, [teamInfo, playNav]);
 
   const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string) => {
     if (!address && !session) {
@@ -177,47 +193,24 @@ export default function App() {
     }
   }, [address, session, ensureSignedIn, refresh, showSignIn]);
 
+  const handleRenameTeam = useCallback(async (teamName: string) => {
+    // Errors propagate to the modal, which shows them inline.
+    try {
+      await ensureSignedIn();
+      ok(await api().rename_team(teamName));
+    } catch (error) {
+      throw new Error(errorText(error));
+    }
+    await refresh();
+    toast.success(`Team renamed to "${teamName}"`, { position: "top-center", autoClose: 3000 });
+    setIsRenameTeamModalOpen(false);
+  }, [ensureSignedIn, refresh]);
+
   useEffect(() => {
     if (!isFrameReady) {
       setFrameReady();
     }
   }, [setFrameReady, isFrameReady]);
-
-  // Lobby: invites for our team, and jump into a game as soon as it starts
-  // (an invite we sent was accepted). Replaces v1's Ably team channel.
-  const knownGame = useRef<bigint | undefined>(undefined);
-  useEffect(() => {
-    if (!session || !teamInfo) return;
-    knownGame.current = teamInfo.active_game;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const lobby = ok(await api().lobby());
-        if (stopped) return;
-        if (lobby.active_game !== undefined && lobby.active_game !== knownGame.current) {
-          window.location.href = gameUrl(lobby.active_game);
-          return;
-        }
-        const request = lobby.incoming[0] ?? lobby.outgoing[0] ?? null;
-        setGameRequest((current) => (current?.id === request?.id ? current : request));
-        if (request) {
-          // The invite replaces the search, so stop searching for real too:
-          // otherwise a third player could still be matched with us.
-          setIsSearchOpponentModalOpen(false);
-          if (lobby.in_queue) await api().leave_queue().catch(() => {});
-        }
-      } catch (e) {
-        console.error('Lobby poll failed:', e);
-      }
-      if (!stopped) timer = setTimeout(poll, LOBBY_POLL_MS);
-    };
-    poll();
-    return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [session, teamInfo?.id, teamInfo?.active_game]);
 
   const teamAgeDays = teamInfo ? Math.floor((Date.now() - nsToMs(teamInfo.created_at)) / 86_400_000) : 0;
 
@@ -250,6 +243,7 @@ export default function App() {
   }, [context, frameAdded, handleAddFrame]);
 
   return (
+    <PlayNavProvider value={playNav}>
     <div className="min-h-screen w-full flex flex-col items-center p-4 font-sans mini-app-theme relative">
 
       {/* Wallet connection - fixed to right corner */}
@@ -367,17 +361,25 @@ export default function App() {
                   </div>
                   <div className="flex-1">
                     <div className="flex justify-between items-start mb-2">
-                      <h2 className="text-xl font-bold text-black min-w-0">
-                        {teamInfo.name}{" "}
-                        <span className="text-lg align-middle cursor-default" title={countryName(teamInfo.country)}>{countryFlag(teamInfo.country)}</span>
-                      </h2>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <span
-                          className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md cursor-help"
-                          title={`Rating ${formatRatingRange(teamInfo)}. Everyone starts at 1500; it goes up when you beat stronger teams.${teamInfo.provisional ? " The ? means it is still settling: it moves faster during your first games." : ""}`}
+                      <div className="flex min-w-0 items-center gap-2">
+                        <h2 className="text-xl font-bold text-black min-w-0 break-words">
+                          {teamInfo.name}{" "}
+                          <span className="text-lg align-middle cursor-default" title={countryName(teamInfo.country)}>{countryFlag(teamInfo.country)}</span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => setIsRenameTeamModalOpen(true)}
+                          title="Rename team"
+                          aria-label="Rename team"
+                          className="shrink-0 text-gray-400 hover:text-gray-700 transition-colors"
                         >
-                          {formatRating(teamInfo)}
-                        </span>
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536M9 13l6.768-6.768a2 2 0 112.828 2.828L11.828 15.83a4 4 0 01-1.414.943L6 18l1.227-4.414A4 4 0 018 12.6z" />
+                          </svg>
+                        </button>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <RatingPill team={teamInfo} className="px-2 py-1 text-sm" />
                       </div>
                     </div>
 
@@ -443,6 +445,9 @@ export default function App() {
           </div>
         )}
 
+        {/* The team's open lobby: waiting, opponent joined, or unlisted */}
+        <OpenLobbyCard lobby={lobby} onChange={reloadLobby} />
+
         {/* Primary actions next to team block */}
         <div className="w-full max-w-md mt-2 mb-2">
           <div className="flex justify-center mb-6">
@@ -464,6 +469,10 @@ export default function App() {
                   Play Now
                 </button>
                 {!canPlay && <p className="text-xs text-gray-300 mt-2">Sign in to play</p>}
+                <a href="/live/" className="mt-3 inline-flex items-center gap-2 rounded-full bg-black/40 px-3 py-1.5 text-sm text-white hover:bg-black/60">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" aria-hidden="true" />
+                  Watch live games
+                </a>
               </div>
             )}
           </div>
@@ -472,6 +481,7 @@ export default function App() {
             <button className="text-sm text-gray-600 hover:text-gray-800">Share to Feed</button>
           </div> */}
         </div>
+
 
         {/* Global game stats */}
         <GlobalStats className="mb-2" />
@@ -483,6 +493,15 @@ export default function App() {
         />
       </div>
 
+      {teamInfo && (
+        <RenameTeamModal
+          isOpen={isRenameTeamModalOpen}
+          currentName={teamInfo.name}
+          onClose={() => setIsRenameTeamModalOpen(false)}
+          onSubmit={handleRenameTeam}
+        />
+      )}
+
       {/* Create Team Modal */}
       <CreateTeamModal
         isOpen={isCreateTeamModalOpen}
@@ -493,26 +512,10 @@ export default function App() {
       />
 
       {/* Build version, set by CI at build time */}
-      <div className="w-full max-w-md mt-6 text-center text-xs text-gray-500">
+      <div className="w-full max-w-md mt-6 text-center text-xs text-white/70">
         v{process.env.NEXT_PUBLIC_APP_VERSION || "dev"}
       </div>
 
-      {/* Search Opponent Modal */}
-      <SearchOpponentModal
-        isOpen={isSearchOpponentModalOpen}
-        onClose={() => setIsSearchOpponentModalOpen(false)}
-        onCancel={handleCancelSearch}
-      />
-
-      {/* Game Request Modal */}
-      {gameRequest && (
-        <GameRequestModal
-          isOpen={true}
-          onClose={() => setGameRequest(null)}
-          request={gameRequest}
-          current_team_id={teamInfo?.id ?? null}
-        />
-      )}
       {/* Toast notifications container */}
       <ToastContainer
         position="top-center"
@@ -525,6 +528,8 @@ export default function App() {
         draggable
         pauseOnHover
       />
+      <PlayModal view={play} lobby={lobby} reload={reloadLobby} />
     </div>
+    </PlayNavProvider>
   );
 }

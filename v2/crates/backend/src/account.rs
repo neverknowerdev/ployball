@@ -234,6 +234,7 @@ fn fold_into(s: &mut Store, keep_id: UserId, fold_id: UserId) {
             s.requests.remove(&r);
         }
         s.queue.remove(&team.id);
+        crate::lobbies::release_team(s, team.id);
         s.team_names.remove(&team.name.to_lowercase());
         s.teams.remove(&team.id);
     }

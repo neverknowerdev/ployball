@@ -140,6 +140,10 @@ const PENDING_MERGES: MemoryId = MemoryId::new(24);
 const MAIL_CONFIG: MemoryId = MemoryId::new(25);
 const OUTBOX: MemoryId = MemoryId::new(26);
 const RESETS: MemoryId = MemoryId::new(27);
+// Game lobbies (ids 28-30).
+const LOBBIES: MemoryId = MemoryId::new(28);
+const LOBBY_BY_HOST: MemoryId = MemoryId::new(29);
+const LOBBY_BY_GUEST: MemoryId = MemoryId::new(30);
 
 pub struct Store {
     pub settings: StableCell<Stored<Settings>, Mem>,
@@ -188,6 +192,12 @@ pub struct Store {
     pub outbox: StableBTreeMap<u64, Stored<crate::mail::MailJob>, Mem>,
     /// sha256(reset token) -> reset request
     pub resets: StableBTreeMap<Vec<u8>, Stored<crate::reset::ResetToken>, Mem>,
+    /// lobby code -> lobby (kept a day past expiry, then purged)
+    pub lobbies: StableBTreeMap<String, Stored<GameLobby>, Mem>,
+    /// host team id -> code of the open lobby it hosts (at most one)
+    pub lobby_by_host: StableBTreeMap<u64, String, Mem>,
+    /// guest team id -> code of the open lobby it sits in (at most one)
+    pub lobby_by_guest: StableBTreeMap<u64, String, Mem>,
     /// Per-caller request counters for rate limits: (window start in secs, count).
     /// Not stable: a limit that resets on upgrade is fine.
     pub rate: std::collections::BTreeMap<(Principal, &'static str), (u64, u32)>,
@@ -232,6 +242,9 @@ impl Store {
             mail: StableCell::init(mem(MAIL_CONFIG), Stored(Default::default())),
             outbox: StableBTreeMap::init(mem(OUTBOX)),
             resets: StableBTreeMap::init(mem(RESETS)),
+            lobbies: StableBTreeMap::init(mem(LOBBIES)),
+            lobby_by_host: StableBTreeMap::init(mem(LOBBY_BY_HOST)),
+            lobby_by_guest: StableBTreeMap::init(mem(LOBBY_BY_GUEST)),
             rate: Default::default(),
         }
     }
@@ -284,6 +297,14 @@ impl Store {
 
     pub fn put_game(&mut self, g: Game) {
         self.games.insert(g.id, Stored(g));
+    }
+
+    pub fn lobby(&self, code: &str) -> Option<GameLobby> {
+        self.lobbies.get(&code.to_string()).map(|l| l.0)
+    }
+
+    pub fn put_lobby(&mut self, l: GameLobby) {
+        self.lobbies.insert(l.code.clone(), Stored(l));
     }
 
     pub fn request(&self, id: RequestId) -> Option<GameRequest> {

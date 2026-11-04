@@ -2,6 +2,57 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Colour tokens for the Play and lobby screens. Light by default (cards on the
+   home page); .theme-dark is the Play modal, its sheets and Live games. */
+:root {
+  --ink: #111827;
+  --ink-2: #374151;
+  --ink-3: #6b7280;
+  --surface: #ffffff;
+  --surface-2: #f3f4f6;
+  --surface-3: #e5e7eb;
+  --line: #e5e7eb;
+  --good: #15803d;
+  --good-soft: #f0fdf4;
+  --bad: #dc2626;
+  --bad-soft: #fef2f2;
+  --bad-line: #fecaca;
+  --warn: #a16207;
+  --warn-soft: #fefce8;
+  --field-input: #ffffff;
+}
+.theme-dark {
+  --ink: #ffffff;
+  --ink-2: rgba(255, 255, 255, 0.85);
+  --ink-3: rgba(255, 255, 255, 0.64);
+  --surface: rgba(255, 255, 255, 0.07);
+  --surface-2: rgba(255, 255, 255, 0.08);
+  --surface-3: rgba(255, 255, 255, 0.15);
+  --line: rgba(255, 255, 255, 0.15);
+  --good: #4ade80;
+  --good-soft: rgba(34, 197, 94, 0.16);
+  --bad: #fca5a5;
+  --bad-soft: rgba(239, 68, 68, 0.16);
+  --bad-line: rgba(248, 113, 113, 0.4);
+  --warn: #fde047;
+  --warn-soft: rgba(250, 204, 21, 0.13);
+  --field-input: rgba(0, 0, 0, 0.25);
+  color-scheme: dark;
+}
+/* Live games sits on the bright home grid, so its cards get a solid panel. */
+.theme-dark.theme-page {
+  --surface: rgba(51, 45, 39, 0.94);
+}
+.theme-dark input,
+.theme-dark select,
+.theme-dark textarea {
+  background-color: var(--field-input);
+  color: var(--ink);
+}
+.theme-dark input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
 
 body {
   color: var(--foreground);
@@ -21,8 +72,8 @@ body {
 }
 
 /* Modal input styling fixes */
-.modal input[type="text"],
-.modal select {
+.modal:not(.theme-dark) input[type="text"],
+.modal:not(.theme-dark) select {
   color: #1f2937 !important;
   /* Dark gray text */
   background-color: #ffffff !important;
