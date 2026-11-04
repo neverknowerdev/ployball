@@ -30,6 +30,11 @@ canisters:
           - npm --prefix frontend run build
 
 environments:
+  # The init args are encoded WITHOUT the .did types: a `vec` of records takes
+  # its type from the first element. So the record with every field set
+  # (Solana, with caip2) goes first, and the others give `caip2` explicitly as
+  # `(null : opt text)`. Otherwise post_upgrade traps on decoding the argument.
+  # crates/backend/tests/init_args.rs checks this.
   # Local network: every chain enabled (Solana too), any sign-in domain accepted.
   - name: local
     network: local
@@ -44,9 +49,9 @@ environments:
       backend: >-
         (opt record { settings = opt record {
           chains = opt vec {
-            record { chain_id = 84532 : nat64; name = "Base Sepolia"; testnet = true; enabled = true };
-            record { chain_id = 46630 : nat64; name = "Robinhood Chain Testnet"; testnet = true; enabled = true };
             record { chain_id = 0 : nat64; name = "Solana Devnet"; testnet = true; enabled = false; caip2 = opt "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" };
+            record { chain_id = 84532 : nat64; name = "Base Sepolia"; testnet = true; enabled = true; caip2 = (null : opt text) };
+            record { chain_id = 46630 : nat64; name = "Robinhood Chain Testnet"; testnet = true; enabled = true; caip2 = (null : opt text) };
           };
           housekeeping_interval_secs = opt (604800 : nat64);
         } })
@@ -62,9 +67,9 @@ environments:
       backend: >-
         (opt record { settings = opt record {
           chains = opt vec {
-            record { chain_id = 8453 : nat64; name = "Base"; testnet = false; enabled = true };
-            record { chain_id = 4663 : nat64; name = "Robinhood Chain"; testnet = false; enabled = true };
             record { chain_id = 0 : nat64; name = "Solana"; testnet = false; enabled = false; caip2 = opt "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" };
+            record { chain_id = 8453 : nat64; name = "Base"; testnet = false; enabled = true; caip2 = (null : opt text) };
+            record { chain_id = 4663 : nat64; name = "Robinhood Chain"; testnet = false; enabled = true; caip2 = (null : opt text) };
           };
           housekeeping_interval_secs = opt (86400 : nat64);
         } })
