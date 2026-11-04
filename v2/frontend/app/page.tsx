@@ -60,6 +60,9 @@ export default function App() {
   const [pitchTheme, setPitchTheme] = usePitchTheme();
   const saveTeam = useCallback(async ({ color, formation }: { color?: number; formation?: number }) => {
     try {
+      // A wallet owner who dismissed the automatic sign-in still sees their
+      // team; saving asks for the signature then.
+      await ensureSignedIn();
       if (color !== undefined) ok(await api().set_team_color(color));
       if (formation !== undefined) ok(await api().set_team_formation(formation));
       toast.success("Team settings saved", { position: "top-center", autoClose: 2000 });
@@ -68,7 +71,7 @@ export default function App() {
     } finally {
       await refresh();
     }
-  }, [refresh]);
+  }, [ensureSignedIn, refresh]);
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
   const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
   const { lobby, reload: reloadLobby } = useMyLobby();
@@ -468,7 +471,7 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         teamColor={teamInfo?.color}
         teamFormation={teamInfo?.formation}
-        onSaveTeam={session && teamInfo ? saveTeam : undefined}
+        onSaveTeam={teamInfo ? saveTeam : undefined}
         theme={pitchTheme}
         onTheme={setPitchTheme}
       />
