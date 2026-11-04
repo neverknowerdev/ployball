@@ -23,10 +23,7 @@
     /* yellow-400 with opacity */
 }
 
-.highlighted.move {
-    background-color: rgba(10, 102, 43, 0.6) !important;
-    /* green-400 with opacity */
-}
+/* Run cells use the plain .highlighted yellow. */
 
 .highlighted.pass {
     background-color: rgba(59, 130, 246, 0.6) !important;
@@ -35,7 +32,45 @@
 
 .highlighted.tackle {
     background-color: rgba(219, 137, 31, 0.885) !important;
-    /* red-400 with opacity */
+    /* orange */
+}
+
+.highlighted.shot {
+    background-color: rgba(239, 68, 68, 0.6) !important;
+    /* red-500 with opacity */
+}
+
+.highlighted.hold {
+    background-color: rgba(100, 116, 139, 0.55) !important;
+    /* slate-500 with opacity */
+}
+
+/* A tackle to this cell leaves the player off balance next turn. */
+.highlighted.unbalances::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    border-style: solid;
+    border-width: 0 10px 10px 0;
+    border-color: transparent #7c3aed transparent transparent;
+}
+
+/* Off balance: cannot tackle this turn. */
+.player.off-balance {
+    transform: rotate(-18deg);
+}
+
+.off-balance-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    background: #7c3aed;
+    border: 2px solid #fff;
+    z-index: 5;
 }
 
 .field-cell {

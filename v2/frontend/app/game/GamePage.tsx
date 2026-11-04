@@ -10,15 +10,18 @@ import {
     GameStatus, MoveType, Side,
     type Board, type Clash, type GameView, type Move, type Pos, type TurnView,
 } from '@/lib/backend';
-import { availableCells, ballHolder, FrameKind, loadEngine, modesFor, newGameBoardFor, planMove, previewBoard, replayTurn, samePos, team, validateMoves, type Frame } from '@/lib/engine';
+import { availableCells, ballHolder, FrameKind, isOffBalance, loadEngine, modesFor, newGameBoardFor, planMove, previewBoard, replayTurn, roleOf, samePos, tackleUnbalances, team, validateMoves, type Frame } from '@/lib/engine';
 import { useSession } from '@/app/session';
 import { isMuted, playSound, setMuted } from '@/lib/sounds';
 import GameTipsModal from './GameTipsModal';
 import { useAuthFlow } from '@/app/components/AuthFlow';
 import { Pitch } from './Pitch';
-import { DEFAULT_TEAM_COLOR, resolveKits, teamColorHex } from '@/lib/kits';
+import { DEFAULT_TEAM_COLOR, resolveKits, Role, teamColorHex } from '@/lib/kits';
 import { ScoreCard } from './ScoreCard';
 import { PITCH_THEMES, PitchTheme, usePitchTheme } from '@/lib/pitchTheme';
+
+/** Engine role names to the player models' roles. */
+const ENGINE_ROLES = { Keeper: Role.Goalkeeper, Defender: Role.Defender, Midfielder: Role.Midfielder, Forward: Role.Forward } as const;
 
 /** The moves from `moves` that the canister would still accept together:
  * adds moves back pass by pass, so a move that needs another one is kept
@@ -319,6 +322,11 @@ export default function GamePage() {
         if (!canPlan || !selected || !currentMode || !game || !mySide) return [];
         return availableCells(game.board, mySide, selected.id, currentMode, planned);
     }, [canPlan, selected, currentMode, game, mySide, planned]);
+    // Tackle cells that would leave the player off balance next turn.
+    const unbalancing: Pos[] = useMemo(() => {
+        if (currentMode !== MoveType.Tackle || !selected || !game || !mySide) return [];
+        return highlighted.filter((c) => tackleUnbalances(game.board, mySide, selected.id, c));
+    }, [highlighted, currentMode, selected, game, mySide]);
 
     const clearSelection = () => setSelected(null);
 
@@ -334,6 +342,9 @@ export default function GamePage() {
 
         if (selected && currentMode && highlighted.some((c) => samePos(c, pos))) {
             setPlanned(planMove(game.board, mySide, planned, selected.id, currentMode, pos));
+            if (unbalancing.some((c) => samePos(c, pos))) {
+                toast.info(`This ${roleOf(game.board, mySide, selected.id).toLowerCase()} will be off balance next turn.`);
+            }
             clearSelection();
             return;
         }
@@ -633,12 +644,18 @@ export default function GamePage() {
                         onCellClick={onCellClick}
                         debug={isDebugMode}
                         theme={pitchTheme}
+                        roleFor={(side, id) => ENGINE_ROLES[roleOf(board, side, id)]}
+                        offBalance={(side, id) => isOffBalance(board, side, id)}
+                        unbalancing={unbalancing}
                     />
 
                     {canPlan && (
                         <div className="mt-2 text-center text-sm text-gray-700">
                             {selected && currentMode
-                                ? <>Player {selected.id}: <b>{currentMode}</b>{modes.length > 1 && <> (tap again for {modes.filter((m) => m !== currentMode).join(' / ')})</>}</>
+                                ? <>
+                                    {roleOf(game.board, mySide!, selected.id)} {selected.id}: <b>{currentMode}</b>{modes.length > 1 && <> (tap again for {modes.filter((m) => m !== currentMode).join(' / ')})</>}
+                                    {isOffBalance(game.board, mySide!, selected.id) && <span className="ml-2 font-semibold text-violet-700">Off balance: can tackle again next turn</span>}
+                                </>
                                 : <>{planned.length} move{planned.length === 1 ? '' : 's'} planned. Tap a player to plan a move.</>}
                         </div>
                     )}

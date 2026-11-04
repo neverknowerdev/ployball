@@ -42,6 +42,7 @@ pub fn move_type_index(t: MoveType) -> u8 {
         MoveType::Tackle => 1,
         MoveType::Run => 2,
         MoveType::Shot => 3,
+        MoveType::Hold => 4,
     }
 }
 
@@ -51,6 +52,7 @@ pub fn move_type_from_index(i: u8) -> Result<MoveType, PackError> {
         1 => Ok(MoveType::Tackle),
         2 => Ok(MoveType::Run),
         3 => Ok(MoveType::Shot),
+        4 => Ok(MoveType::Hold),
         other => Err(PackError::UnknownMoveType(other)),
     }
 }
@@ -174,7 +176,7 @@ mod tests {
 
     #[test]
     fn move_type_indexes_are_fixed() {
-        for (t, i) in [(MoveType::Pass, 0), (MoveType::Tackle, 1), (MoveType::Run, 2), (MoveType::Shot, 3)] {
+        for (t, i) in [(MoveType::Pass, 0), (MoveType::Tackle, 1), (MoveType::Run, 2), (MoveType::Shot, 3), (MoveType::Hold, 4)] {
             assert_eq!(move_type_index(t), i);
             assert_eq!(move_type_from_index(i), Ok(t));
         }

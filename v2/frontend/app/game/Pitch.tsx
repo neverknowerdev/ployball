@@ -5,7 +5,7 @@
 
 import { Fragment, useMemo } from 'react';
 import { Side, type Board, type Pos } from '@/lib/backend';
-import { roleOf, type TeamKit } from '@/lib/kits';
+import { roleOf, type Role, type TeamKit } from '@/lib/kits';
 import { DEFAULT_PITCH_THEME, PitchTheme } from '@/lib/pitchTheme';
 import { PlayerFigure } from './PlayerFigure';
 import { TokenPlayer } from './TokenPlayer';
@@ -38,6 +38,12 @@ export interface PitchProps {
     /** Prefix for SVG ids, unique per pitch on the page. */
     idPrefix?: string;
     theme?: PitchTheme;
+    /** Role of a player; defaults to the role from the formation (`roleOf`). */
+    roleFor?: (side: Side, id: number) => Role;
+    /** Players that are off balance (can't tackle this turn): drawn leaning, with a badge. */
+    offBalance?: (side: Side, id: number) => boolean;
+    /** Highlighted tackle cells that would leave the player off balance next turn. */
+    unbalancing?: Pos[];
 }
 
 /** Base under each player (Players theme): home stands on white, away on its team colour. */
@@ -77,7 +83,7 @@ function squareStyle(index: number, count: number) {
     return { left: `${left}%`, top: `${top}%`, width: `${size}%` };
 }
 
-export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, doneIds, ballDone, highlighted = [], highlightClass = '', selected, onCellClick, debug, idPrefix = 'p', theme = DEFAULT_PITCH_THEME }: PitchProps) {
+export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, doneIds, ballDone, highlighted = [], highlightClass = '', selected, onCellClick, debug, idPrefix = 'p', theme = DEFAULT_PITCH_THEME, roleFor, offBalance, unbalancing = [] }: PitchProps) {
     // Who stands on each cell. Team 1 first, so in a duel it is on the left facing right.
     const cells = useMemo(() => {
         const m = new Map<string, Occupant[]>();
@@ -111,19 +117,22 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                         <Fragment key={`cell-${k}`}>
                             {occ.map((o, i) => {
                                 const [left, width] = slot(i, occ.length);
-                                const formation = o.side === Side.Team1 ? formation1 : formation2;
+                                const role = roleFor ? roleFor(o.side, o.id) : roleOf(o.id, o.side === Side.Team1 ? formation1 : formation2);
+                                const unbalanced = offBalance?.(o.side, o.id) ?? false;
                                 const done = doneSide === o.side && doneIds?.has(o.id);
                                 const team = o.side === Side.Team1 ? 'team1' : 'team2';
                                 return (
                                     <div
                                         key={`${team}-${o.id}`}
-                                        className={`player ${team} player${o.id} ${occ.length > 1 ? 'shared' : ''} ${done ? 'action-done' : ''}`}
+                                        className={`player ${team} player${o.id} ${occ.length > 1 ? 'shared' : ''} ${done ? 'action-done' : ''} ${unbalanced ? 'off-balance' : ''}`}
+                                        title={unbalanced ? 'Off balance: cannot tackle this turn' : undefined}
                                         style={{ gridRow: y + 1, gridColumn: x + 1, zIndex: 2 + i }}
                                     >
+                                        {unbalanced && <span className="off-balance-badge" aria-label="Off balance" />}
                                         {theme === PitchTheme.Figures ? (
                                             <PlayerFigure
                                                 uid={`${idPrefix}-${team}-${o.id}`}
-                                                role={roleOf(o.id, formation)}
+                                                role={role}
                                                 kit={kits[o.side]}
                                                 facing={facingOf(o.side)}
                                                 className="player-figure"
@@ -135,7 +144,7 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                                         ) : theme === PitchTheme.TopDown ? (
                                             <TopDownPlayer
                                                 uid={`${idPrefix}-${team}-${o.id}`}
-                                                role={roleOf(o.id, formation)}
+                                                role={role}
                                                 kit={kits[o.side]}
                                                 facing={facingOf(o.side)}
                                                 className="player-square"
@@ -145,7 +154,7 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                                             />
                                         ) : (
                                             <TokenPlayer
-                                                role={roleOf(o.id, formation)}
+                                                role={role}
                                                 kit={kits[o.side]}
                                                 facing={facingOf(o.side)}
                                                 className="player-square"
@@ -179,7 +188,7 @@ export function Pitch({ board, kits, formation1 = 0, formation2 = 0, doneSide, d
                                 onClick={onCellClick ? () => onCellClick(x, y) : undefined}
                                 key={`${x}-${y}`}
                                 data-cell={`${x}-${y}`}
-                                className={`field-cell relative cell-${x}-${y} ${isHighlighted ? `highlighted ${highlightClass}` : ''} ${isMargin ? 'field_margin' : 'field_cell'} ${isSelected ? 'ring-2 ring-yellow-300 ring-inset' : ''}`}
+                                className={`field-cell relative cell-${x}-${y} ${isHighlighted ? `highlighted ${highlightClass}` : ''} ${unbalancing.some((c) => c.x === x && c.y === y) ? 'unbalances' : ''} ${isMargin ? 'field_margin' : 'field_cell'} ${isSelected ? 'ring-2 ring-yellow-300 ring-inset' : ''}`}
                                 style={{ gridRow: y + 1, gridColumn: x + 1 }}
                             />
                         );

@@ -56,11 +56,15 @@ export default function GameTipsModal({ isOpen, onClose, isConnected, mySide }: 
                     </div>
                     <div className="flex items-start gap-2">
                         <span className="font-semibold text-blue-600">3.</span>
-                        <span>Click on player to switch his action in circle: <span className="font-semibold text-orange-600">Run</span> → <span className="font-semibold text-blue-600">Pass/Shot</span> → <span className="font-semibold text-red-600">Tackle</span></span>
+                        <span>Click on player to switch his action in circle: <span className="font-semibold text-orange-600">Run</span> → <span className="font-semibold text-blue-600">Pass/Shot</span> → <span className="font-semibold text-red-600">Tackle</span> → <span className="font-semibold text-gray-600">Hold</span></span>
                     </div>
                     <div className="flex items-start gap-2">
                         <span className="font-semibold text-blue-600">4.</span>
-                        <span><span className="font-semibold text-orange-600">Run</span> and <span className="font-semibold text-red-600">Tackle</span> actions available for every player. <span className="font-semibold text-blue-600">Pass/Shot</span> available for players with ball.</span>
+                        <span><span className="font-semibold text-orange-600">Run</span> and <span className="font-semibold text-gray-600">Hold</span> are for every player. <span className="font-semibold text-red-600">Tackle</span> is for players without the ball (not forwards, and not while <span className="font-semibold text-violet-600">off balance</span>). <span className="font-semibold text-blue-600">Pass/Shot</span> is for the player with the ball. Reach depends on the role, and only a shot can score.</span>
+                    </div>
+                    <div className="flex items-start gap-2">
+                        <span className="font-semibold text-blue-600">4a.</span>
+                        <span>Winning the ball is a roll: tackle or hold 80%, run 30% (10 less against a shot). A carrier who holds makes a tackle 50/50. Defenders in a pass or shot path can intercept it.</span>
                     </div>
                     <div className="flex items-start gap-2">
                         <span className="font-semibold text-blue-600">5.</span>
