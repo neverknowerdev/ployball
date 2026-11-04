@@ -35,7 +35,8 @@ import 'react-toastify/dist/ReactToastify.css';
 import React from "react";
 import { Leaderboard } from './components/Leaderboard';
 import { GlobalStats } from './components/GlobalStats';
-import { api, errorText, formatRating, nsToMs, ok } from '@/lib/backend';
+import { api, errorText, nsToMs, ok } from '@/lib/backend';
+import { RatingPill } from './components/lobby/ui';
 import { countryFlag, countryName } from '@/lib/countries';
 import { chainName, homeChainName } from '@/lib/chains';
 import { gameUrl } from '@/lib/routes';
@@ -395,7 +396,7 @@ export default function App() {
                         </button>
                       </div>
                       <div className="flex flex-col items-end gap-1">
-                        <span className="text-sm font-semibold text-white bg-blue-600 px-2 py-1 rounded-md">Rating {formatRating(teamInfo)}</span>
+                        <RatingPill team={teamInfo} className="px-2 py-1 text-sm" />
                       </div>
                     </div>
 

@@ -48,18 +48,18 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
     };
 
     return (
-        <Screen title="Play" back={null} field>
+        <Screen title="Play" back={null}>
             {team && (
                 <div className="mb-3 flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm" data-testid="playing-as">
                     <Crest name={team.name} size={28} />
-                    <span className="text-white/60">Playing as</span>
-                    <span className="truncate font-bold text-white">{team.name}</span>
+                    <span className="shrink-0 text-white/60">Playing as</span>
+                    <span className="min-w-0 truncate font-bold text-white" title={team.name}>{team.name}</span>
                     <RatingPill team={team} className="ml-auto" />
                 </div>
             )}
             {team?.active_game !== undefined && (
-                <Card className="mb-3 border-yellow-400 bg-yellow-50">
-                    <div className="mb-3 text-gray-900">⏱️ You have a game in progress.</div>
+                <Card className="mb-3 border-yellow-400 bg-warn-soft">
+                    <div className="mb-3 text-ink">⏱️ You have a game in progress.</div>
                     <a href={gameUrl(team.active_game)} className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-yellow-600 px-4 text-sm font-medium text-white hover:bg-yellow-700">
                         Return to game
                     </a>
@@ -68,7 +68,7 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
             <OpenLobbyCard lobby={lobby} onChange={reload} />
             {signedIn && !teamLoading && !team && (
                 <Card className="mb-3">
-                    <div className="mb-3 text-sm text-gray-700">🛡️ Create your team on the home page to start playing.</div>
+                    <div className="mb-3 text-sm text-ink-2">🛡️ Create your team on the home page to start playing.</div>
                     <NavButton to={null} kind="secondary" className="w-full">
                         Create team
                     </NavButton>

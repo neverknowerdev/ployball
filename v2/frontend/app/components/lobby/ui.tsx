@@ -1,7 +1,9 @@
 'use client';
 
-// Shared pieces of the Play modal's steps, in the home page's look: white
+// Shared pieces of the Play modal's steps: the dark grid frame, see-through
 // cards, green buttons, the yellow team shield and the blue rating pill.
+// Colours come from the ink/surface/line tokens (globals.css), so the same
+// pieces also work in light on the home page.
 
 import React, { useEffect, useState, type ReactNode } from 'react';
 import { ToastContainer } from 'react-toastify';
@@ -74,7 +76,7 @@ const OUTCOME = {
 
 /** Last results as small dots, oldest on the left; hover explains. */
 export function FormDots({ form, className = '' }: { form: Outcome[]; className?: string }) {
-    if (!form.length) return <span className={`text-[11px] text-gray-500 ${className}`}>No games yet</span>;
+    if (!form.length) return <span className={`text-[11px] text-ink-3 ${className}`}>No games yet</span>;
     const oldestFirst = [...form].reverse();
     const title = `Last ${form.length}: ${oldestFirst.map((o) => OUTCOME[o].label).join(', ')} (newest on the right)`;
     return (
@@ -99,22 +101,44 @@ export function Crest({ name, size = 40 }: { name: string; size?: number }) {
     );
 }
 
-/** The blue rating pill from the home page's team card. */
-export function RatingPill({ team, className = '' }: { team: TeamView; className?: string }) {
-    return <span className={`shrink-0 rounded-md bg-blue-600 px-1.5 py-0.5 text-[11px] font-semibold text-white ${className}`}>Rating {formatRating(team)}</span>;
+/** What a rating pill means, for its hover or tap explanation. */
+export function ratingHelp(team: { rating: bigint | number; provisional: boolean }): string {
+    const base = `Rating ${formatRatingValue(team.rating)}. Teams start at 1500; wins against stronger teams raise it most.`;
+    return team.provisional ? `${base} The ? means it is still settling: it moves faster for the first games.` : base;
 }
 
-/** Crest, name, rating and country; optional form dots underneath. */
+/**
+ * The blue rating pill: just the number ("1500?"). Hover, or tap on a phone,
+ * shows what it means.
+ */
+export function RatingPill({ team, className = '', interactive = true }: { team: { rating: bigint | number; provisional: boolean }; className?: string; interactive?: boolean }) {
+    const help = ratingHelp(team);
+    // Inside a button or link (interactive=false) the pill is not focusable itself; it still explains on hover.
+    return (
+        <span tabIndex={interactive ? 0 : undefined} aria-label={help} className={`group relative inline-flex shrink-0 cursor-help rounded-md bg-blue-600 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white outline-none focus-visible:ring-2 focus-visible:ring-white ${className}`} data-testid="rating-pill">
+            {formatRating(team)}
+            <span role="tooltip" className="pointer-events-none absolute left-1/2 top-full z-30 mt-1.5 hidden w-56 -translate-x-1/2 rounded-md bg-gray-900 px-2.5 py-2 text-left text-xs font-normal leading-snug text-white shadow-lg ring-1 ring-white/15 group-hover:block group-focus:block">
+                {help}
+            </span>
+        </span>
+    );
+}
+
+/**
+ * Crest, name, rating and country; optional form dots underneath. A long name
+ * wraps to a second line, then ends with "…", and the rating pill always stays
+ * in view next to it.
+ */
 export function TeamLine({ team, form = true, right, testId }: { team: TeamView; form?: boolean; right?: ReactNode; testId?: string }) {
     return (
         <div className="flex items-center gap-3" data-testid={testId}>
             <Crest name={team.name} />
             <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                    <span className="truncate font-bold text-black">{team.name}</span>
-                    <RatingPill team={team} />
+                <div className="flex items-start gap-2">
+                    <span className="line-clamp-2 min-w-0 break-words font-bold leading-snug text-ink" title={team.name}>{team.name}</span>
+                    <RatingPill team={team} className="mt-0.5" />
                 </div>
-                <div className="mt-0.5 flex items-center gap-2 text-xs text-gray-500">
+                <div className="mt-0.5 flex items-center gap-2 text-xs text-ink-3">
                     <span title={countryName(team.country)}>{countryFlag(team.country)}</span>
                     {form && <FormDots form={team.form} />}
                 </div>
@@ -126,7 +150,7 @@ export function TeamLine({ team, form = true, right, testId }: { team: TeamView;
 
 export function Card({ children, className = '', testId }: { children: ReactNode; className?: string; testId?: string }) {
     return (
-        <div className={`rounded-lg border p-4 text-gray-900 ${/(^|\s)bg-/.test(className) ? '' : 'bg-white'} ${/(^|\s)border-[a-z]/.test(className) ? '' : 'border-gray-200'} ${className}`} data-testid={testId}>
+        <div className={`rounded-lg border p-4 text-ink ${/(^|\s)bg-/.test(className) ? '' : 'bg-surface'} ${/(^|\s)border-[a-z]/.test(className) ? '' : 'border-line'} ${className}`} data-testid={testId}>
             {children}
         </div>
     );
@@ -136,9 +160,9 @@ type ButtonKind = 'primary' | 'secondary' | 'ghost' | 'danger';
 // The home page's buttons: green Play Now, outlined Cancel.
 const BUTTON: Record<ButtonKind, string> = {
     primary: 'bg-green-600 text-white hover:bg-green-700 font-medium',
-    secondary: 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 font-medium',
-    ghost: 'text-gray-500 hover:text-gray-900',
-    danger: 'border border-red-200 bg-white text-red-600 hover:bg-red-50 font-medium',
+    secondary: 'border border-line bg-surface text-ink-2 hover:bg-surface-3 font-medium',
+    ghost: 'text-ink-3 hover:text-ink',
+    danger: 'border border-bad-line bg-surface text-bad hover:bg-bad-soft font-medium',
 };
 
 export function Button({
@@ -168,7 +192,7 @@ export function NavButton({ kind = 'primary', className = '', to, ...rest }: { t
 }
 
 export function Label({ children }: { children: ReactNode }) {
-    return <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-700">{children}</div>;
+    return <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-2">{children}</div>;
 }
 
 /** The home page's grid, fainter and smaller, over a muted gradient of its brown. */
@@ -184,7 +208,7 @@ const FIELD = [
  * bar with a close button) over the home page, with a back arrow to the
  * previous step. Steps swap inside it without a page load.
  */
-export function Screen({ title, back = HUB, children, right, testId, field = false }: { title?: string; back?: PlayView | null; children: ReactNode; right?: ReactNode; testId?: string; field?: boolean }) {
+export function Screen({ title, back = HUB, children, right, testId }: { title?: string; back?: PlayView | null; children: ReactNode; right?: ReactNode; testId?: string }) {
     const { go } = usePlayNav();
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -197,20 +221,20 @@ export function Screen({ title, back = HUB, children, right, testId, field = fal
     return (
         <div className="fixed inset-0 z-40 flex items-center justify-center text-[15px]">
             <div className="absolute inset-0 bg-black bg-opacity-50 backdrop-blur-md" onClick={() => go(null)} aria-hidden="true" />
-            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className={`modal relative mx-5 flex max-h-[86vh] w-full max-w-md flex-col overflow-hidden rounded-xl shadow-2xl ${field ? 'text-white ring-2 ring-white/90' : 'bg-white text-gray-900'}`}
-                style={field ? { background: FIELD } : undefined}
+            <div role="dialog" aria-modal="true" aria-label={title ?? 'Play'} data-testid={testId ?? 'play-modal'} className="modal theme-dark relative mx-5 flex max-h-[86vh] w-full max-w-md flex-col overflow-hidden rounded-xl text-ink shadow-2xl ring-2 ring-white/90"
+                style={{ background: FIELD }}
             >
-                <div className={`flex min-h-[60px] items-center gap-2 border-b px-4 py-3 ${field ? 'border-white/10' : 'border-gray-200'}`}>
+                <div className="flex min-h-[60px] items-center gap-2 border-b border-white/10 px-4 py-3">
                     {back !== null && (
-                        <NavLink to={back} aria-label="Back" className="-ml-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900">
+                        <NavLink to={back} aria-label="Back" className="-ml-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-3 hover:bg-surface-3 hover:text-ink">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                                 <path d="M15 18l-6-6 6-6" />
                             </svg>
                         </NavLink>
                     )}
-                    <h1 className={`flex-1 truncate text-xl font-semibold ${field ? 'text-white' : 'text-gray-900'}`}>{title ?? 'Play'}</h1>
+                    <h1 className="flex-1 truncate text-xl font-semibold text-ink">{title ?? 'Play'}</h1>
                     {right}
-                    <button type="button" onClick={() => go(null)} aria-label="Close" className={`-mr-2 inline-flex h-10 w-10 items-center justify-center rounded-lg ${field ? 'text-white/80 hover:bg-white/15 hover:text-white' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600'}`}>
+                    <button type="button" onClick={() => go(null)} aria-label="Close" className="-mr-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-white/80 hover:bg-white/15 hover:text-white">
                         <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                         </svg>
@@ -228,7 +252,7 @@ export function Screen({ title, back = HUB, children, right, testId, field = fal
 export function Page({ title, children }: { title: string; children: ReactNode }) {
     return (
         <div className="min-h-screen w-full p-4 text-[15px]">
-            <div className="mx-auto w-full max-w-md">
+            <div className="theme-dark theme-page mx-auto w-full max-w-md">
                 <a href="/" className="-ml-2 mb-2 inline-flex min-h-[44px] items-center gap-1 px-2 text-sm text-gray-200 hover:text-white">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                         <path d="M15 18l-6-6 6-6" />
@@ -236,7 +260,7 @@ export function Page({ title, children }: { title: string; children: ReactNode }
                     PloyBall
                 </a>
                 <h1 className="mb-4 text-2xl font-bold text-white">{title}</h1>
-                <div className="text-gray-900">{children}</div>
+                <div className="text-ink">{children}</div>
             </div>
             <ToastContainer position="top-center" autoClose={4000} />
         </div>
@@ -253,18 +277,19 @@ export function Sheet({ open, onClose, title, children, testId }: { open: boolea
     }, [open, onClose]);
     if (!open) return null;
     return (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose} data-layer="top">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center" onClick={onClose} data-layer="top">
             <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={title}
                 data-testid={testId}
-                className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-xl bg-white p-5 text-gray-900 shadow-2xl sm:mx-3 sm:rounded-xl"
+                className="theme-dark max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-xl p-5 text-ink shadow-2xl ring-2 ring-white/90 sm:mx-3 sm:rounded-xl"
+                style={{ background: FIELD }}
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="mb-3 flex items-center justify-between">
                     <h2 className="text-lg font-semibold">{title}</h2>
-                    <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 min-h-[44px] min-w-[44px] text-gray-400 hover:text-gray-600">
+                    <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 min-h-[44px] min-w-[44px] text-ink-3 hover:text-ink-2">
                         ✕
                     </button>
                 </div>
@@ -285,16 +310,16 @@ export function HowToPlay() {
             <button
                 type="button"
                 onClick={() => setOpen(true)}
-                className="flex w-full min-h-[44px] items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-left text-sm hover:bg-gray-100"
+                className="flex w-full min-h-[44px] items-center justify-between rounded-lg border border-line bg-surface-2 px-4 py-3 text-left text-sm hover:bg-surface-3"
             >
                 <span>
-                    <span className="text-gray-500">New to PloyBall?</span> <span className="font-semibold text-gray-900">How to play</span>
+                    <span className="text-ink-3">New to PloyBall?</span> <span className="font-semibold text-ink">How to play</span>
                 </span>
-                <span aria-hidden="true" className="text-gray-400">›</span>
+                <span aria-hidden="true" className="text-ink-3">›</span>
             </button>
             <Sheet open={open} onClose={() => setOpen(false)} title="How to play" testId="how-to-play">
                 {HOWTO_VIDEO && <video className="mb-4 w-full rounded-lg bg-black" src={HOWTO_VIDEO} controls playsInline preload="none" />}
-                <ul className="mb-4 space-y-2 text-sm text-gray-700">
+                <ul className="mb-4 space-y-2 text-sm text-ink-2">
                     <li>Two teams of 6 players on a 15×11 grid. Both coaches plan their moves for the turn at the same time.</li>
                     <li>When both have committed, the turn plays out: runs, passes, tackles and shots.</li>
                     <li>Commit within a minute each turn. A match is a fixed number of turns; most goals wins and moves your rating.</li>

@@ -5,10 +5,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { api, errorText, formatRating, formatRatingValue, ok, type LobbyOpts, type TeamView } from '@/lib/backend';
+import { api, errorText, formatRatingValue, ok, type LobbyOpts, type TeamView } from '@/lib/backend';
 import { useSession } from '@/app/session';
 import { AuthModal } from '../AuthModal';
-import { Button, Card, Crest, Label, Screen } from '../lobby/ui';
+import { Button, Card, Crest, Label, RatingPill, Screen } from '../lobby/ui';
 import { lobbyView, usePlayNav } from './nav';
 
 type EloFilter = 'any' | 'near' | 'custom';
@@ -74,7 +74,7 @@ export function CreateLobby() {
                 <Card className="mb-4">
                     <Label>Invite a team (optional)</Label>
                     <TeamSearch value={invited} onChange={setInvited} excludeId={team?.id} />
-                    <p className="mt-2 text-xs text-gray-500">
+                    <p className="mt-2 text-xs text-ink-3">
                         {invited ? `Only ${invited.name} can join. They see it under Invites.` : 'Without an invite, anyone with the link can join.'}
                     </p>
                 </Card>
@@ -89,7 +89,7 @@ export function CreateLobby() {
                         <Choice selected={elo === 'custom'} onClick={() => setElo('custom')} title="Custom" />
                     </div>
                     {elo === 'near' && team && (
-                        <p className="mt-2 text-xs text-gray-500">
+                        <p className="mt-2 text-xs text-ink-3">
                             Rating {formatRatingValue(team.rating > NEAR ? team.rating - NEAR : 0n)}–{formatRatingValue(team.rating + NEAR)}
                         </p>
                     )}
@@ -102,11 +102,11 @@ export function CreateLobby() {
                 </Card>
             )}
 
-            {error && <p className="mb-3 text-sm text-red-600" role="alert">{error}</p>}
+            {error && <p className="mb-3 text-sm text-bad" role="alert">{error}</p>}
             <Button className="w-full" onClick={create} disabled={busy || (signedIn && !team)} data-testid="create-lobby">
                 {busy ? 'Creating…' : isPublic ? 'Create public lobby' : 'Create private lobby'}
             </Button>
-            {signedIn && !team && <p className="mt-2 text-center text-xs text-gray-500">Create your team on the home page first.</p>}
+            {signedIn && !team && <p className="mt-2 text-center text-xs text-ink-3">Create your team on the home page first.</p>}
             <AuthModal isOpen={authOpen} initialMode="login" onClose={() => setAuthOpen(false)} />
         </Screen>
     );
@@ -119,10 +119,10 @@ function Choice({ selected, onClick, title, text }: { selected: boolean; onClick
             role="radio"
             aria-checked={selected}
             onClick={onClick}
-            className={`min-h-[56px] rounded-lg border px-3 py-2 text-left transition-colors ${selected ? 'border-green-600 bg-green-50' : 'border-gray-200 hover:bg-gray-50'}`}
+            className={`min-h-[56px] rounded-lg border px-3 py-2 text-left transition-colors ${selected ? 'border-green-600 bg-good-soft' : 'border-line hover:bg-surface-3'}`}
         >
-            <span className="block text-sm font-semibold text-gray-900">{title}</span>
-            {text && <span className="block text-xs text-gray-500">{text}</span>}
+            <span className="block text-sm font-semibold text-ink">{title}</span>
+            {text && <span className="block text-xs text-ink-3">{text}</span>}
         </button>
     );
 }
@@ -130,13 +130,13 @@ function Choice({ selected, onClick, title, text }: { selected: boolean; onClick
 function EloInput({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder: string }) {
     return (
         <label className="block">
-            <span className="mb-1 block text-xs text-gray-500">{label}</span>
+            <span className="mb-1 block text-xs text-ink-3">{label}</span>
             <input
                 inputMode="numeric"
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder={placeholder}
-                className="min-h-[44px] w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                className="min-h-[44px] w-full rounded-lg border border-line bg-surface-2 px-3 text-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
         </label>
     );
@@ -176,13 +176,15 @@ function TeamSearch({ value, onChange, excludeId }: { value: TeamView | null; on
 
     if (value) {
         return (
-            <div className="flex items-center gap-3 rounded-lg border border-green-500 bg-green-50 p-3" data-testid="invited-team">
+            <div className="flex items-center gap-3 rounded-lg border border-green-500 bg-good-soft p-3" data-testid="invited-team">
                 <Crest name={value.name} size={32} />
                 <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold text-gray-900">{value.name}</div>
-                    <div className="text-xs text-gray-500">Rating {formatRating(value)}</div>
+                    <div className="flex items-start gap-2">
+                        <span className="line-clamp-2 min-w-0 break-words font-semibold text-ink">{value.name}</span>
+                        <RatingPill team={value} className="mt-0.5" />
+                    </div>
                 </div>
-                <button type="button" onClick={() => onChange(null)} className="min-h-[44px] px-2 text-sm text-gray-500 hover:text-gray-900">
+                <button type="button" onClick={() => onChange(null)} className="min-h-[44px] px-2 text-sm text-ink-3 hover:text-ink">
                     Change
                 </button>
             </div>
@@ -214,23 +216,23 @@ function TeamSearch({ value, onChange, excludeId }: { value: TeamView | null; on
                     e.preventDefault();
                 }}
                 placeholder="Search teams by name"
-                className="min-h-[44px] w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                className="min-h-[44px] w-full rounded-lg border border-line bg-surface-2 px-3 text-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
             {open && (
-                <ul id="team-search-results" role="listbox" className="mt-2 overflow-hidden rounded-lg border border-gray-200 bg-gray-50">
-                    {loading && results.length === 0 && <li className="px-3 py-3 text-sm text-gray-500">Searching…</li>}
-                    {!loading && results.length === 0 && <li className="px-3 py-3 text-sm text-gray-500">No team matches “{query.trim()}”</li>}
+                <ul id="team-search-results" role="listbox" className="mt-2 overflow-hidden rounded-lg border border-line bg-surface-2">
+                    {loading && results.length === 0 && <li className="px-3 py-3 text-sm text-ink-3">Searching…</li>}
+                    {!loading && results.length === 0 && <li className="px-3 py-3 text-sm text-ink-3">No team matches “{query.trim()}”</li>}
                     {results.map((t, i) => (
                         <li key={String(t.id)} role="option" aria-selected={i === active}>
                             <button
                                 type="button"
                                 onMouseEnter={() => setActive(i)}
                                 onClick={() => pick(t)}
-                                className={`flex min-h-[48px] w-full items-center gap-3 px-3 text-left ${i === active ? 'bg-gray-100' : ''}`}
+                                className={`flex min-h-[48px] w-full items-center gap-3 px-3 text-left ${i === active ? 'bg-surface-2' : ''}`}
                             >
                                 <Crest name={t.name} size={28} />
-                                <span className="flex-1 truncate text-gray-900">{t.name}</span>
-                                <span className="text-xs text-gray-500">Rating {formatRating(t)}</span>
+                                <span className="min-w-0 flex-1 truncate text-ink">{t.name}</span>
+                                <RatingPill team={t} interactive={false} />
                             </button>
                         </li>
                     ))}

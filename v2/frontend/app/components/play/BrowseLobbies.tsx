@@ -84,17 +84,17 @@ export function BrowseLobbies() {
                         role="tab"
                         aria-selected={filter === key}
                         onClick={() => setFilter(key)}
-                        className={`min-h-[40px] rounded-full px-4 text-sm ${filter === key ? 'bg-green-600 font-medium text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                        className={`min-h-[40px] rounded-full px-4 text-sm ${filter === key ? 'bg-green-600 font-medium text-white' : 'bg-surface-2 text-ink-2 hover:bg-surface-3'}`}
                     >
                         {label}
                     </button>
                 ))}
             </div>
-            {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
-            {!list && !error && <p className="text-sm text-gray-500">Loading lobbies…</p>}
+            {error && <p className="mb-3 text-sm text-bad">{error}</p>}
+            {!list && !error && <p className="text-sm text-ink-3">Loading lobbies…</p>}
             {list && shown.length === 0 && (
                 <Card className="text-center">
-                    <p className="mb-3 text-sm text-gray-700">
+                    <p className="mb-3 text-sm text-ink-2">
                         {filter === 'invites' ? 'No invites for your team right now.' : filter === 'fits' && list.lobbies.length ? 'No open lobby fits your rating right now.' : 'No open lobbies right now.'}
                     </p>
                     <NavButton to={CREATE} className="w-full">
@@ -106,19 +106,18 @@ export function BrowseLobbies() {
                 {shown.map((l) => {
                     const fits = !team || ratingFits(l, team.rating);
                     return (
-                        <Card key={l.code} testId="lobby-item">
-                            <TeamLine team={l.host} />
-                            <div className="mt-3 flex items-center justify-between gap-2">
-                                <div className="text-xs text-gray-500">
-                                    <div>{createdAgo(l.created_at, now)}</div>
-                                    <div>
-                                        {l.invited ? 'Invite for your team' : ratingRangeLabel(l)}
-                                        {!fits && ' · outside your rating'}
-                                    </div>
-                                </div>
-                                <Button onClick={() => join(l)} disabled={joining !== null || !fits} className="shrink-0 px-6">
-                                    {joining === l.code ? 'Joining…' : 'Join'}
-                                </Button>
+                        <Card key={l.code} testId="lobby-item" className="p-3">
+                            <TeamLine
+                                team={l.host}
+                                right={
+                                    <Button onClick={() => join(l)} disabled={joining !== null || !fits} className="shrink-0 px-5">
+                                        {joining === l.code ? 'Joining…' : 'Join'}
+                                    </Button>
+                                }
+                            />
+                            <div className="mt-1.5 pl-[52px] text-xs text-ink-3">
+                                {createdAgo(l.created_at, now)} · {l.invited ? 'Invite for your team' : ratingRangeLabel(l)}
+                                {!fits && ' · outside your rating'}
                             </div>
                         </Card>
                     );
