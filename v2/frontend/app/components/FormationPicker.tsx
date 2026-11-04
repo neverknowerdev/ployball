@@ -36,8 +36,7 @@ export function FormationDiagram({ roles, color = '#ffffff', letters = true, cla
     );
 }
 
-/** The four formations as cards with a diagram; `value` is a formation id.
- *  Only the selected card spells out the roles, to keep the row calm. */
+/** The four formations as cards with a diagram; `value` is a formation id. */
 export function FormationPicker({ value, onChange, disabled, color, hint }: { value: number; onChange: (id: number) => void; disabled?: boolean; color?: string; hint?: string }) {
     return (
         <div className="space-y-2" data-testid="formations">
@@ -52,7 +51,7 @@ export function FormationPicker({ value, onChange, disabled, color, hint }: { va
                         onClick={() => onChange(f.id)}
                         className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border-2 text-gray-800 disabled:opacity-50 ${value === f.id ? 'border-green-700 bg-green-50' : 'border-gray-200 hover:border-gray-400 bg-white'}`}
                     >
-                        <FormationDiagram roles={f.roles} color={color} letters={value === f.id} className="w-full h-auto" />
+                        <FormationDiagram roles={f.roles} color={color} className="w-full h-auto" />
                         <span className="text-sm font-bold leading-none">{f.name}</span>
                         <span className="text-[11px] text-gray-500 leading-none">{f.label}</span>
                     </button>
