@@ -54,10 +54,10 @@ export function FormationPicker({ value, onChange, disabled, color, hint, compac
                         aria-checked={value === f.id}
                         disabled={disabled}
                         onClick={() => onChange(f.id)}
-                        className={`flex items-center rounded-lg border-2 text-gray-800 disabled:opacity-50 ${compact ? 'flex-row gap-2 p-1 text-left' : 'flex-col gap-1 p-1.5'} ${value === f.id ? 'border-green-700 bg-green-50' : 'border-gray-200 hover:border-gray-400 bg-white'}`}
+                        className={`flex items-center rounded-lg border-2 text-gray-800 disabled:opacity-50 ${compact ? 'flex-row gap-1.5 p-1 pr-1.5' : 'flex-col gap-1 p-1.5'} ${value === f.id ? 'border-green-700 bg-green-50' : 'border-gray-200 hover:border-gray-400 bg-white'}`}
                     >
-                        <FormationDiagram roles={f.roles} color={color} className={compact ? 'h-auto w-[60%] shrink-0' : 'w-full h-auto'} />
-                        <span className={`flex flex-col ${compact ? 'gap-0.5' : 'items-center gap-1'}`}>
+                        <FormationDiagram roles={f.roles} color={color} className={compact ? 'h-auto w-[56%] shrink-0' : 'w-full h-auto'} />
+                        <span className={`flex flex-col items-center text-center ${compact ? 'min-w-0 flex-1 gap-0.5' : 'gap-1'}`}>
                             <span className="text-sm font-bold leading-none">{f.name}</span>
                             <span className="text-[11px] text-gray-500 leading-tight">{f.label}</span>
                         </span>

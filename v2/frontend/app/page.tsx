@@ -22,7 +22,6 @@ import {
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { CreateTeamModal } from "./components/CreateTeamModal";
-import { RenameTeamModal } from "./components/RenameTeamModal";
 import { OpenLobbyCard, useMyLobby } from "./components/lobby/OpenLobbyCard";
 import { PlayModal } from "./components/play/PlayModal";
 import { HUB, PlayNavProvider, pathFor, viewFromLocation, type PlayView } from "./components/play/nav";
@@ -58,22 +57,24 @@ export default function App() {
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [pitchTheme, setPitchTheme] = usePitchTheme();
-  const saveTeam = useCallback(async ({ color, formation }: { color?: number; formation?: number }) => {
+  const saveTeam = useCallback(async ({ name, color, formation }: { name?: string; color?: number; formation?: number }) => {
+    // A wallet owner who dismissed the automatic sign-in still sees their
+    // team; saving asks for the signature then. Errors go back to the modal,
+    // which shows them inline and stays open.
     try {
-      // A wallet owner who dismissed the automatic sign-in still sees their
-      // team; saving asks for the signature then.
       await ensureSignedIn();
+      // The name first: it is the change most likely to be refused (taken).
+      if (name !== undefined) ok(await api().rename_team(name));
       if (color !== undefined) ok(await api().set_team_color(color));
       if (formation !== undefined) ok(await api().set_team_formation(formation));
       toast.success("Team settings saved", { position: "top-center", autoClose: 2000 });
     } catch (error) {
-      toast.error("Could not save team settings: " + errorText(error), { position: "top-center", autoClose: 5000 });
+      throw new Error(errorText(error));
     } finally {
       await refresh();
     }
   }, [ensureSignedIn, refresh]);
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
-  const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
   const { lobby, reload: reloadLobby } = useMyLobby();
   // The Play modal's step comes from the URL (/play/, /lobbies/, /lobby/?code=);
   // moving between steps pushes history instead of loading a page.
@@ -207,19 +208,6 @@ export default function App() {
       setIsCreatingTeam(false);
     }
   }, [address, session, ensureSignedIn, refresh, showSignIn]);
-
-  const handleRenameTeam = useCallback(async (teamName: string) => {
-    // Errors propagate to the modal, which shows them inline.
-    try {
-      await ensureSignedIn();
-      ok(await api().rename_team(teamName));
-    } catch (error) {
-      throw new Error(errorText(error));
-    }
-    await refresh();
-    toast.success(`Team renamed to "${teamName}"`, { position: "top-center", autoClose: 3000 });
-    setIsRenameTeamModalOpen(false);
-  }, [ensureSignedIn, refresh]);
 
   useEffect(() => {
     if (!isFrameReady) {
@@ -366,7 +354,6 @@ export default function App() {
             ) : teamInfo ? (
               <TeamCard
                 team={teamInfo}
-                onRename={() => setIsRenameTeamModalOpen(true)}
                 onSettings={() => setIsSettingsOpen(true)}
               />
             ) : (
@@ -456,19 +443,11 @@ export default function App() {
         />
       </div>
 
-      {teamInfo && (
-        <RenameTeamModal
-          isOpen={isRenameTeamModalOpen}
-          currentName={teamInfo.name}
-          onClose={() => setIsRenameTeamModalOpen(false)}
-          onSubmit={handleRenameTeam}
-        />
-      )}
-
-      {/* Create Team Modal */}
+      {/* Team settings (also opened from the account menu) */}
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
+        teamName={teamInfo?.name}
         teamColor={teamInfo?.color}
         teamFormation={teamInfo?.formation}
         onSaveTeam={teamInfo ? saveTeam : undefined}

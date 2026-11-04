@@ -1,7 +1,8 @@
 'use client';
 
-// Settings: the team colour and formation (stored on the team, everyone
-// sees them) and how players are drawn on the pitch (this device only).
+// Team settings: the team name, colour and formation (stored on the team,
+// everyone sees them) and how players are drawn on the pitch (this device
+// only). Opened from the team card and from the account menu.
 
 import { useEffect, useMemo, useState } from 'react';
 import { Side, type Board } from '@/lib/backend';
@@ -10,6 +11,7 @@ import { PITCH_THEMES, type PitchTheme } from '@/lib/pitchTheme';
 import { Pitch } from '@/app/game/Pitch';
 import { TeamColorField } from './TeamColorPicker';
 import { FormationPicker } from './FormationPicker';
+import { cleanTeamName, TEAM_NAME_MAX, teamNameProblem } from '@/lib/teamName';
 
 const p = (x: number, y: number) => ({ x, y });
 
@@ -24,28 +26,35 @@ const PREVIEW: Board = {
 export interface SettingsModalProps {
     isOpen: boolean;
     onClose: () => void;
+    /** The team's current name; undefined when there is no team yet. */
+    teamName?: string;
     /** The team's stored colour; undefined if never picked. */
     teamColor?: number;
     /** The team's stored formation id; undefined if never picked (2-2-1). */
     teamFormation?: number;
-    /** Saves what changed; undefined when there is no team yet. */
-    onSaveTeam?: (changes: { color?: number; formation?: number }) => Promise<void>;
+    /** Saves what changed; undefined when there is no team yet. Rejects with
+     *  a message to show in the form (e.g. a taken name). */
+    onSaveTeam?: (changes: { name?: string; color?: number; formation?: number }) => Promise<void>;
     theme: PitchTheme;
     onTheme: (t: PitchTheme) => void;
 }
 
-export function SettingsModal({ isOpen, onClose, teamColor, teamFormation, onSaveTeam, theme, onTheme }: SettingsModalProps) {
+export function SettingsModal({ isOpen, onClose, teamName, teamColor, teamFormation, onSaveTeam, theme, onTheme }: SettingsModalProps) {
     const stored = teamColor ?? DEFAULT_TEAM_COLOR_ID[Side.Team1];
     const [color, setColor] = useState(stored);
     const storedFormation = teamFormation ?? DEFAULT_FORMATION;
     const [formation, setFormation] = useState(storedFormation);
+    const [name, setName] = useState(teamName ?? '');
+    const [error, setError] = useState<string | undefined>();
     const [saving, setSaving] = useState(false);
     useEffect(() => {
         if (isOpen) {
+            setName(teamName ?? '');
+            setError(undefined);
             setColor(stored);
             setFormation(storedFormation);
         }
-    }, [isOpen, stored, storedFormation]);
+    }, [isOpen, teamName, stored, storedFormation]);
 
     // Preview: your team at home (light) against a team in the same colour away (dark).
     const kits = useMemo(() => resolveKits(TEAM_COLORS[color].hex, TEAM_COLORS[color].hex), [color]);
@@ -53,14 +62,25 @@ export function SettingsModal({ isOpen, onClose, teamColor, teamFormation, onSav
     if (!isOpen) return null;
 
     const save = async () => {
+        const newName = cleanTeamName(name);
+        const renamed = teamName !== undefined && newName !== teamName;
+        if (renamed) {
+            const problem = teamNameProblem(newName);
+            if (problem) return setError(problem);
+        }
         const changes = {
+            name: renamed ? newName : undefined,
             color: color !== stored || teamColor === undefined ? color : undefined,
             formation: formation !== storedFormation ? formation : undefined,
         };
-        if (onSaveTeam && (changes.color !== undefined || changes.formation !== undefined)) {
+        if (onSaveTeam && (changes.name !== undefined || changes.color !== undefined || changes.formation !== undefined)) {
             setSaving(true);
+            setError(undefined);
             try {
                 await onSaveTeam(changes);
+            } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+                return;
             } finally {
                 setSaving(false);
             }
@@ -73,7 +93,7 @@ export function SettingsModal({ isOpen, onClose, teamColor, teamFormation, onSav
             <div className="absolute inset-0 bg-black bg-opacity-50" onClick={() => !saving && onClose()} />
             <div className="relative bg-white rounded-xl shadow-2xl w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto" data-testid="settings-modal">
                 <div className="flex items-center justify-between p-5 border-b border-gray-200">
-                    <h2 className="text-xl font-semibold text-gray-900">Settings</h2>
+                    <h2 className="text-xl font-semibold text-gray-900">{onSaveTeam ? 'Team settings' : 'Settings'}</h2>
                     <button onClick={onClose} disabled={saving} className="text-gray-400 hover:text-gray-600 disabled:opacity-50" aria-label="Close">
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -82,6 +102,22 @@ export function SettingsModal({ isOpen, onClose, teamColor, teamFormation, onSav
                 </div>
 
                 <div className="p-5 space-y-5">
+                    {onSaveTeam && teamName !== undefined && (
+                        <div>
+                            <label htmlFor="settingsTeamName" className="block text-sm font-medium text-gray-700 mb-2">Team name</label>
+                            <input
+                                id="settingsTeamName"
+                                type="text"
+                                value={name}
+                                onChange={(e) => { setName(e.target.value); setError(undefined); }}
+                                maxLength={TEAM_NAME_MAX + 8}
+                                disabled={saving}
+                                className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent ${error ? 'border-red-300' : 'border-gray-300'}`}
+                            />
+                            <p className="mt-1 text-xs text-gray-500">Games already played keep the name the team had then.</p>
+                        </div>
+                    )}
+
                     {onSaveTeam && (
                         <div>
                             <div className="text-sm font-medium text-gray-700 mb-2">Team colour</div>
@@ -133,6 +169,7 @@ export function SettingsModal({ isOpen, onClose, teamColor, teamFormation, onSav
                     </div>
                 </div>
 
+                {error && <p className="px-5 pb-3 text-sm text-red-600" role="alert" data-testid="settings-error">{error}</p>}
                 <div className="flex gap-3 p-5 pt-0">
                     <button onClick={onClose} disabled={saving} className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50">Cancel</button>
                     <button onClick={save} disabled={saving} className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">

@@ -124,7 +124,6 @@ export default function PitchPreview() {
                             goals_for: BigInt(20), goals_against: BigInt(13), created_at: BigInt(Date.now() - 9 * 86_400_000) * BigInt(1_000_000),
                             form: [], color: c1,
                         } as unknown as TeamView}
-                        onRename={() => {}}
                         onSettings={() => setSettingsOpen(true)}
                     />
                 </div>
