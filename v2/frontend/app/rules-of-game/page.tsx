@@ -303,8 +303,8 @@ export default function RulesOfGame() {
                         </p>
                         <ul className="list-disc pl-5">
                             <li>All players move to the penalty positions. The next turn is the penalty kick.</li>
-                            <li>The kicker (your forward, player 5) stands on the penalty spot and shoots at one of 3 gate cells. The keeper of the team that fouled picks one of 3 goal-line cells.</li>
-                            <li>If the keeper picks the same lane as the shot, it is a save. The keeper holds the ball and play goes on from the penalty positions.</li>
+                            <li>The kicker (your forward, player 5) stands on the penalty spot and shoots at one of 3 gate cells. The keeper of the team that fouled makes a Save: a tackle onto one of 3 goal-line cells (staying in the centre counts too).</li>
+                            <li>If the keeper picks the same lane as the shot, it is always a save (no 70% roll on a penalty). The keeper holds the ball and play goes on from the penalty positions.</li>
                             <li>If the shot goes in, it is a goal. The game restarts from the centre with the team that fouled on the ball.</li>
                             <li>Penalty kicks do not count toward the turn limit.</li>
                         </ul>

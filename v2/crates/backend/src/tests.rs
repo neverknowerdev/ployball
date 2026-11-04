@@ -1014,8 +1014,7 @@ fn penalty_kick(to_y: u8) -> Vec<Move> {
 }
 
 fn keeper_dive(to_y: u8) -> Vec<Move> {
-    let move_type = if to_y == 5 { MoveType::Hold } else { MoveType::Tackle };
-    vec![Move { player_id: 0, move_type, from: Pos::new(1, 5), to: Pos::new(1, to_y) }]
+    vec![Move { player_id: 0, move_type: MoveType::Tackle, from: Pos::new(1, 5), to: Pos::new(1, to_y) }]
 }
 
 fn start_invite_game() -> (Wallet, Wallet, GameId) {

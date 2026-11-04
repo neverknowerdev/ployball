@@ -466,8 +466,8 @@ pub fn move_targets(board: &Board, side: Side, player_id: u8, move_type: MoveTyp
         return vec![current];
     }
     if let Some(shooter) = board.penalty {
-        let allowed = if side == shooter { crate::penalty::penalty_targets(shooter).to_vec() } else { crate::penalty::keeper_cells(shooter).to_vec() };
-        return allowed.into_iter().filter(|c| *c != current).collect();
+        let allowed = if side == shooter { crate::penalty::penalty_targets(shooter) } else { crate::penalty::keeper_cells(shooter) };
+        return allowed.to_vec();
     }
     let role = role_of(board, side, player_id);
     let d = reach(role, move_type);
@@ -510,12 +510,12 @@ pub fn ball_holder(board: &Board) -> Option<(Side, u8)> {
 /// the role can) or hold; everyone else can run, tackle (if the role can and
 /// the player is not off balance) or hold.
 pub fn modes_for(board: &Board, side: Side, player_id: u8) -> Vec<MoveType> {
-    // Penalty kick: only the kicker shoots and the defending keeper steps
-    // along the goal line (tackle) or stays (hold).
+    // Penalty kick: only the kicker shoots and the defending keeper tackles
+    // to one of the three goal-line cells (staying put is a tackle too).
     if let Some(shooter) = board.penalty {
         return match (side == shooter, player_id) {
             (true, crate::penalty::PENALTY_KICKER) => vec![MoveType::Shot],
-            (false, crate::penalty::PENALTY_KEEPER) => vec![MoveType::Tackle, MoveType::Hold],
+            (false, crate::penalty::PENALTY_KEEPER) => vec![MoveType::Tackle],
             _ => Vec::new(),
         };
     }

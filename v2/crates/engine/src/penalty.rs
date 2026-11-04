@@ -113,7 +113,8 @@ pub fn keeper_cells(shooter: Side) -> [Pos; 3] {
 
 /// Moves allowed on the penalty turn: exactly one per side. The shooting side's
 /// kicker shoots at one of `penalty_targets`; the fouling side's keeper
-/// holds (stays) or tackles one step to another of `keeper_cells`.
+/// tackles to one of `keeper_cells`; staying on the centre cell is a tackle
+/// too (only on a penalty), and Hold is not allowed.
 pub fn validate_penalty_moves(board: &Board, shooter: Side, side: Side, moves: &[Move]) -> Result<(), MoveError> {
     let fail = |player_id: Option<u8>, message: &str| Err(MoveError { side, player_id, message: message.into() });
     let [m] = moves else {
@@ -131,15 +132,13 @@ pub fn validate_penalty_moves(board: &Board, shooter: Side, side: Side, moves: &
             return fail(Some(m.player_id), "shoot at one of the highlighted gate cells");
         }
     } else {
-        if m.player_id != PENALTY_KEEPER || !matches!(m.move_type, MoveType::Tackle | MoveType::Hold) {
+        if m.player_id != PENALTY_KEEPER || m.move_type != MoveType::Tackle {
             return fail(Some(m.player_id), "only the keeper moves on a penalty");
         }
         if !keeper_cells(shooter).contains(&m.to) {
             return fail(Some(m.player_id), "the keeper stays on the goal line");
         }
-        if (m.move_type == MoveType::Hold) != (m.to == m.from) {
-            return fail(Some(m.player_id), "hold to stay, tackle to step along the line");
-        }
+
     }
     Ok(())
 }
@@ -297,13 +296,11 @@ mod tests {
         for t in [(0, 3), (0, 5), (0, 7)] {
             validate_moves(&b, Side::Team2, &[mv(5, MoveType::Shot, kicker, t)]).unwrap();
         }
-        for t in [(1, 4), (1, 6)] {
+        for t in [(1, 4), (1, 5), (1, 6)] {
             validate_moves(&b, Side::Team1, &[mv(0, MoveType::Tackle, keeper, t)]).unwrap();
         }
-        validate_moves(&b, Side::Team1, &[mv(0, MoveType::Hold, keeper, (1, 5))]).unwrap();
-        // A stay is a hold; a hold can't move.
-        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Tackle, keeper, (1, 5))]).is_err());
-        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Hold, keeper, (1, 4))]).is_err());
+        // The keeper tackles on every cell, staying put included: no Hold.
+        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Hold, keeper, (1, 5))]).is_err());
         // Wrong player, wrong move type, wrong target, extra moves.
         assert!(validate_moves(&b, Side::Team2, &[mv(5, MoveType::Shot, kicker, (0, 4))]).is_err());
         assert!(validate_moves(&b, Side::Team2, &[mv(5, MoveType::Pass, kicker, (0, 5))]).is_err());
@@ -326,8 +323,7 @@ mod tests {
             for (ti, target) in penalty_targets(shooter).into_iter().enumerate() {
                 for (ki, cell) in keeper_cells(shooter).into_iter().enumerate() {
                     let shot = vec![Move { player_id: PENALTY_KICKER, move_type: MoveType::Shot, from: kicker, to: target }];
-                    let kind = if cell == keeper { MoveType::Hold } else { MoveType::Tackle };
-                    let dive = vec![Move { player_id: PENALTY_KEEPER, move_type: kind, from: keeper, to: cell }];
+                    let dive = vec![Move { player_id: PENALTY_KEEPER, move_type: MoveType::Tackle, from: keeper, to: cell }];
                     validate_moves(&b, fouling, &dive).unwrap();
                     let (m1, m2) = if shooter == Side::Team1 { (shot, dive) } else { (dive, shot) };
                     let mut r = no_rolls();
@@ -357,7 +353,7 @@ mod tests {
         let kicker = b.team2[5];
         let keeper = b.team1[0];
         let mut r = no_rolls();
-        let out = resolve_turn(&b, &[mv(0, MoveType::Hold, keeper, (1, 5))], &[mv(5, MoveType::Shot, kicker, (0, 5))], opts(&mut r));
+        let out = resolve_turn(&b, &[mv(0, MoveType::Tackle, keeper, (1, 5))], &[mv(5, MoveType::Shot, kicker, (0, 5))], opts(&mut r));
         let after = out.board;
         // Normal moves are allowed again: the keeper passes, others run.
         validate_moves(&after, Side::Team1, &[mv(0, MoveType::Pass, after.team1[0], (1, 3)), mv(3, MoveType::Run, after.team1[3], (5, 4))]).unwrap();

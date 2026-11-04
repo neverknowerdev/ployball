@@ -62,6 +62,8 @@ interface FoulMark {
     players: number[];
 }
 const modeClass = (mode: MoveType | undefined) => (mode ? mode.toLowerCase() : '');
+/** On a penalty kick the keeper's tackle is shown as "Save"; it is still a tackle. */
+const modeLabel = (board: { penalty?: unknown }, mode: MoveType): string => (board.penalty != null && mode === MoveType.Tackle ? 'Save' : mode);
 
 /** A resolved turn replayed in the browser: the stored moves and clash
  * results run through the engine give the frames to animate. */
@@ -463,7 +465,7 @@ export default function GamePage() {
         ? null
         : mySide === penaltyShooter
             ? 'Penalty: shoot with your forward at a highlighted gate cell.'
-            : 'Penalty against you: keep your keeper (Hold) or step to a highlighted cell.';
+            : 'Penalty against you: pick a Save cell for your keeper.';
     const secondsLeft = game ? Math.max(0, Math.ceil((nsToMs(game.turn_deadline) - now) / 1000)) : 0;
     const holder = board ? ballHolder(board) : undefined;
     const movedIds = new Set(canPlan || submission !== GameSubmissionState.IDLE ? planned.filter((m) => m.move_type !== MoveType.Pass && m.move_type !== MoveType.Shot).map((m) => m.player_id) : []);
@@ -703,7 +705,7 @@ export default function GamePage() {
                         <div className="mt-2 text-center text-sm text-gray-700">
                             {selected && currentMode
                                 ? <>
-                                    {roleOf(game.board, mySide!, selected.id)} {selected.id}: <b>{currentMode}</b>{modes.length > 1 && <> (tap again for {modes.filter((m) => m !== currentMode).join(' / ')})</>}
+                                    {roleOf(game.board, mySide!, selected.id)} {selected.id}: <b>{modeLabel(game.board, currentMode)}</b>{modes.length > 1 && <> (tap again for {modes.filter((m) => m !== currentMode).map((m) => modeLabel(game.board, m)).join(' / ')})</>}
                                     {isOffBalance(game.board, mySide!, selected.id) && <span className="ml-2 font-semibold text-violet-700">Off balance: can tackle again next turn</span>}
                                 </>
                                 : <>{planned.length} move{planned.length === 1 ? '' : 's'} planned. Tap a player to plan a move.</>}
