@@ -67,10 +67,11 @@ export default function RulesOfGame() {
                         <li><strong>Choose Move Types</strong>:
                             <ul className="list-circle pl-5">
                                 <li>Click to player to see available cells to do action. Click to player again to change move action type:</li>
-                                <li><strong>RUN</strong> (orange cells): Move a player up to 2 cells in any direction. If they have the ball, it moves with them.</li>
-                                <li><strong>PASS</strong> (blue cells): If a player has the ball, pass it up to 3 cells away to a teammate.</li>
-                                <li><strong>SHOT</strong> (blue cells): If a player has the ball, attempt a shot towards the goal, up to 4 cells away.</li>
-                                <li><strong>TACKLE</strong> (red cells): If a player doesn’t have the ball, attempt to steal it by moving 1 cell towards an opponent or staying in place to intercept.</li>
+                                <li><strong>RUN</strong> (orange cells): Move a player up to 2 cells in a straight or diagonal line. If they have the ball, it moves with them.</li>
+                                <li><strong>PASS</strong> (blue cells): If a player has the ball, pass it along a line. How far depends on the player&apos;s role.</li>
+                                <li><strong>SHOT</strong> (blue cells): If a player has the ball, shoot along a line. How far depends on the role. Only a shot can score.</li>
+                                <li><strong>TACKLE</strong> (red cells): If a player doesn’t have the ball, try to win it by moving 1 cell (defenders and the keeper sometimes 2) towards it. Forwards can&apos;t tackle.</li>
+                                <li><strong>HOLD</strong>: Stay on the current cell. A player you give no move also holds.</li>
                             </ul>
                         </li>
                         <li><strong>Commit Moves</strong>: Once you've planned moves for your players, click the "Commit Moves" button. Your moves will be encrypted to ensure fairness.</li>
@@ -113,13 +114,14 @@ export default function RulesOfGame() {
                     </ul>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Team Formation</h3>
-                    <p className="text-base text-gray-700">Each team consists of 6 players in a 2-2-1 formation:</p>
+                    <p className="text-base text-gray-700">Each team has 6 players. A player&apos;s role comes from the team&apos;s formation (defenders-midfielders-forwards) and decides how far each of its moves reaches. Player 0 is always the goalkeeper, and player 5 is always a forward who takes the kick-off.</p>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li><strong>1 Goalkeeper</strong> (Player 0)</li>
-                        <li><strong>2 Defenders</strong> (Players 1-2)</li>
-                        <li><strong>2 Midfielders</strong> (Players 3-4)</li>
-                        <li><strong>1 Forward</strong> (Player 5)</li>
+                        <li><strong>2-2-1 Balanced</strong> (default): 2 defenders, 2 midfielders, 1 forward</li>
+                        <li><strong>3-1-1 Wall</strong>: 3 defenders, 1 midfielder, 1 forward</li>
+                        <li><strong>1-3-1 Diamond</strong>: 1 defender, 3 midfielders, 1 forward</li>
+                        <li><strong>2-1-2 Twin strikers</strong>: 2 defenders, 1 midfielder, 2 forwards</li>
                     </ul>
+                    <p className="text-base text-gray-700 mt-2">Choosing a formation in team settings is coming later. For now every game uses 2-2-1, and the starting positions below are for 2-2-1.</p>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Starting Positions</h3>
                     <p className="text-base text-gray-700"><strong>Team 1 (Left side):</strong></p>
@@ -132,8 +134,8 @@ export default function RulesOfGame() {
                     <p className="text-base text-gray-700 mt-2"><strong>Team 2 (Right side):</strong></p>
                     <ul className="list-disc pl-5 text-base text-gray-700">
                         <li>Goalkeeper: (15, 5)</li>
-                        <li>Defenders: (12, 2), (12, 8)</li>
-                        <li>Midfielders: (10, 2), (10, 8)</li>
+                        <li>Defenders: (13, 2), (13, 8)</li>
+                        <li>Midfielders: (11, 3), (11, 7)</li>
                         <li>Forward: (10, 5)</li>
                     </ul>
                 </section>
@@ -151,9 +153,17 @@ export default function RulesOfGame() {
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Move Types</h3>
 
+                    <p className="text-base text-gray-700">Every move is a straight or diagonal line. How far a move reaches depends on the player&apos;s role:</p>
+                    <ul className="list-disc pl-5 text-base text-gray-700">
+                        <li><strong>Forward</strong>: shot 5, pass 3, run 2, cannot tackle</li>
+                        <li><strong>Midfielder</strong>: shot 4, pass 5, run 2, tackle 1</li>
+                        <li><strong>Defender</strong>: shot 2, pass 3, run 2, tackle 1 or 2</li>
+                        <li><strong>Goalkeeper</strong>: cannot shoot, pass 2, run 2, tackle 1 (or 2, straight up or down along its own goal line only)</li>
+                    </ul>
+
                     <h4 className="text-lg font-medium mt-3 mb-1">1. RUN</h4>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li><strong>Distance</strong>: 2 cells in any direction (including diagonals)</li>
+                        <li><strong>Distance</strong>: up to 2 cells (straight or diagonal), for every role</li>
                         <li><strong>Purpose</strong>: Move a player to a new position</li>
                         <li><strong>Ball Interaction</strong>: If player has ball, ball moves with player</li>
                         <li><strong>Availability</strong>: All players can always run</li>
@@ -161,30 +171,38 @@ export default function RulesOfGame() {
 
                     <h4 className="text-lg font-medium mt-3 mb-1">2. PASS</h4>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li><strong>Distance</strong>: 3 cells in any direction (including diagonals)</li>
-                        <li><strong>Purpose</strong>: Pass the ball to a teammate</li>
+                        <li><strong>Distance</strong>: by role (see above)</li>
+                        <li><strong>Purpose</strong>: Pass the ball to a teammate or an open cell</li>
                         <li><strong>Requirements</strong>: Player must have possession of the ball</li>
                         <li><strong>Ball Movement</strong>: Ball travels to target position, player stays in place</li>
+                        <li><strong>Limit</strong>: A pass can never go into the goal</li>
                         <li><strong>Availability</strong>: Only when player has ball</li>
                     </ul>
 
                     <h4 className="text-lg font-medium mt-3 mb-1">3. TACKLE</h4>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li><strong>Distance</strong>: 1 cell in any direction (including diagonals)</li>
-                        <li><strong>Purpose</strong>: Attempt to steal the ball from opponent</li>
+                        <li><strong>Distance</strong>: 1 cell for midfielders, 1 or 2 for defenders, 1 for the keeper (2 only straight up or down along its own goal line). Forwards cannot tackle</li>
+                        <li><strong>Purpose</strong>: Try to win the ball</li>
                         <li><strong>Requirements</strong>: Player must not have the ball</li>
-                        <li><strong>Special Rule</strong>: Can stay in current position (distance 0)</li>
+                        <li><strong>Off balance</strong>: A midfielder is off balance for the next turn after any tackle, and a defender after a 2-cell tackle. An off-balance player can run or hold but not tackle (shown with a violet badge)</li>
                         <li><strong>Availability</strong>: Only when player doesn&apos;t have ball</li>
                     </ul>
 
                     <h4 className="text-lg font-medium mt-3 mb-1">4. SHOT</h4>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li><strong>Distance</strong>: 4 cells in any direction (including diagonals)</li>
+                        <li><strong>Distance</strong>: by role (see above). The keeper cannot shoot</li>
                         <li><strong>Purpose</strong>: Shoot the ball toward the goal</li>
                         <li><strong>Requirements</strong>: Player must have possession of the ball</li>
                         <li><strong>Ball Movement</strong>: Ball travels to target position, player stays in place</li>
-                        <li><strong>Goal Scoring</strong>: If ball reaches goal area, team scores</li>
+                        <li><strong>Goal Scoring</strong>: Only a shot can score. If it reaches the goal area, the team scores</li>
                         <li><strong>Availability</strong>: Only when player has ball</li>
+                    </ul>
+
+                    <h4 className="text-lg font-medium mt-3 mb-1">5. HOLD</h4>
+                    <ul className="list-disc pl-5 text-base text-gray-700">
+                        <li><strong>Distance</strong>: 0, the player stays on the current cell</li>
+                        <li><strong>Purpose</strong>: Guard the cell and the ball&apos;s path. A holding player defends like a tackling one (a forward like a runner)</li>
+                        <li><strong>Availability</strong>: A player with no move counts as holding</li>
                     </ul>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Movement Rules</h3>
@@ -194,11 +212,12 @@ export default function RulesOfGame() {
                         <li>All moves follow straight-line paths (including diagonals)</li>
                         <li>Path is calculated step-by-step from origin to destination</li>
                         <li>Movement stops if path goes out of bounds</li>
+                        <li>Only a shot can enter the goal</li>
                     </ul>
 
-                    <h4 className="text-lg font-medium mt-3 mb-1">Collision Detection</h4>
+                    <h4 className="text-lg font-medium mt-3 mb-1">Sharing Cells</h4>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li>Players cannot occupy the same cell</li>
+                        <li>Players of both teams can end up on the same cell. When that cell holds the ball, they duel for it (see Conflict Resolution)</li>
                         <li>Two players from the same team cannot move to the same cell</li>
                         <li>Ball and player can occupy the same cell (possession)</li>
                     </ul>
@@ -209,10 +228,9 @@ export default function RulesOfGame() {
                         <li>Ball moves with the player who has it</li>
                         <li>Ball changes possession when:
                             <ul className="list-circle pl-5">
-                                <li>Player with ball moves (RUN)</li>
-                                <li>Ball is passed to another player (PASS)</li>
-                                <li>Ball is shot (SHOT)</li>
-                                <li>Opponent successfully tackles (TACKLE)</li>
+                                <li>A pass reaches a teammate (PASS)</li>
+                                <li>An opponent wins the ball in a duel (TACKLE, HOLD or RUN onto the ball)</li>
+                                <li>An opponent intercepts a pass or shot</li>
                             </ul>
                         </li>
                     </ul>
@@ -222,20 +240,21 @@ export default function RulesOfGame() {
                     <h2 className="text-2xl font-semibold mb-4">Conflict Resolution</h2>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Ball Contests</h3>
-                    <p className="text-base text-gray-700">When two players from different teams end up on the same cell with the ball:</p>
+                    <p className="text-base text-gray-700">Winning the ball is a dice roll. The same odds apply to a duel (players of both teams on the ball&apos;s cell) and to an interception (a defender standing in the path of a pass or shot).</p>
                     <ol className="list-decimal pl-5 text-base text-gray-700">
-                        <li><strong>Tackle vs Ball Holder</strong>: Tackle always wins</li>
-                        <li><strong>Tackle vs Tackle</strong>: When two players both attempt to tackle during a pass, random resolution (50/50 chance)</li>
-                        <li><strong>Other Conflicts</strong>: Random resolution (50/50 chance)</li>
-                        <li><strong>Winner Takes Ball</strong>: Winning player gains possession</li>
-                        <li><strong>Ball Stops Moving</strong>: If ball is intercepted, it stops at that position</li>
+                        <li><strong>Odds</strong>: A player who tackled or held takes the ball 80% of the time. A player who ran takes it 30%. Every player can hold, forwards included, so a forward defends by holding (forwards can&apos;t tackle)</li>
+                        <li><strong>Against a shot</strong>: 10 less, so 70% and 20%. The keeper&apos;s save is an interception too: 70% when the keeper is in the shot&apos;s path</li>
+                        <li><strong>Duel against the ball carrier</strong>: If the carrier runs, the other player rolls with those odds; if the roll fails, the carrier keeps the ball and carries on running. If the carrier holds, it counts like a loose ball: a tackle is 50/50 and a run wins only 20%</li>
+                        <li><strong>Loose ball</strong>: Two equal moves are 50/50 (a tackle against a hold counts as equal). A tackle or hold beats a run 80/20</li>
+                        <li><strong>Missed interception</strong>: The ball carries on along its path, and the next defender in the way rolls again. If the ball would have stopped on that defender&apos;s cell, it rolls one cell further</li>
                     </ol>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Move Validation</h3>
                     <ul className="list-disc pl-5 text-base text-gray-700">
                         <li>All moves must be within field bounds</li>
-                        <li>Players cannot move to occupied cells (except tackles)</li>
-                        <li>Move distances must match move type requirements</li>
+                        <li>Two teammates cannot move to the same cell</li>
+                        <li>Move distances must match the player&apos;s role and move type</li>
+                        <li>An off-balance player cannot tackle</li>
                         <li>Each player can only make one move per turn</li>
                     </ul>
                 </section>
@@ -245,7 +264,7 @@ export default function RulesOfGame() {
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Goal Scoring</h3>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li><strong>Goal Condition</strong>: Ball reaches opponent&apos;s goal area</li>
+                        <li><strong>Goal Condition</strong>: A shot reaches opponent&apos;s goal area (a pass cannot go into the goal)</li>
                         <li><strong>Goal Areas</strong>:
                             <ul className="list-circle pl-5">
                                 <li>Team 1 goal: x=0, y=3-7</li>
@@ -387,24 +406,24 @@ export default function RulesOfGame() {
                     <h3 className="text-xl font-medium mt-4 mb-2">Offensive Strategy</h3>
                     <ul className="list-disc pl-5 text-base text-gray-700">
                         <li>Use RUN to advance players toward goal</li>
-                        <li>PASS to maintain possession and create opportunities</li>
-                        <li>SHOT when in range of goal area</li>
+                        <li>Midfielders pass the farthest (5), forwards shoot the farthest (5)</li>
+                        <li>SHOT when in range of goal area, but remember a defender in the path may intercept it</li>
                         <li>Coordinate multiple players for complex plays</li>
                     </ul>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Defensive Strategy</h3>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li>Use TACKLE to disrupt opponent&apos;s ball movement</li>
-                        <li>Position players to block passing lanes</li>
-                        <li>Use RUN to cover defensive positions</li>
+                        <li>TACKLE or HOLD wins the ball 80% of the time, RUN only 30%. Defend by tackling or holding, not running</li>
+                        <li>Tackling leaves midfielders off balance (and defenders after a 2-cell tackle), so don&apos;t count on tackling again next turn</li>
+                        <li>Stand in passing and shooting lanes to intercept</li>
                         <li>Anticipate opponent&apos;s moves</li>
                     </ul>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Ball Control</h3>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li>Keep ball moving to avoid tackles</li>
-                        <li>Use short passes to maintain possession</li>
-                        <li>Long passes for quick attacks</li>
+                        <li>A carrier who is challenged keeps the ball if the challenger&apos;s roll fails, so running past defenders is a gamble</li>
+                        <li>Pass around defenders: every defender in the path gets a roll</li>
+                        <li>Long midfielder passes (5) for quick attacks</li>
                         <li>Shots for direct goal attempts</li>
                     </ul>
                 </section>

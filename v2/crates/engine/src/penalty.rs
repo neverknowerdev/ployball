@@ -79,9 +79,15 @@ fn mirror(shooter: Side, x: u8) -> u8 {
 const DEFENDING: [(u8, u8); 6] = [(1, 5), (2, 1), (2, 9), (4, 4), (4, 6), (6, 5)];
 const SHOOTING: [(u8, u8); 6] = [(15, 5), (3, 1), (3, 9), (5, 3), (5, 7), (2, 5)];
 
-/// The board for a penalty taken by `shooter`: both teams in the penalty
-/// formation, the ball on the kicker, `penalty` set.
+/// The board for a penalty taken by `shooter` in the default formations.
 pub fn penalty_board(shooter: Side) -> Board {
+    penalty_board_for(shooter, Some(0), Some(0))
+}
+
+/// The board for a penalty taken by `shooter`: both teams in the penalty
+/// formation (the same for every team formation), the ball on the kicker,
+/// `penalty` set. The formations are kept so roles stay the same.
+pub fn penalty_board_for(shooter: Side, formation1: Option<u8>, formation2: Option<u8>) -> Board {
     let place = |cells: &[(u8, u8); 6]| cells.iter().map(|&(x, y)| Pos::new(mirror(shooter, x), y)).collect::<Vec<_>>();
     let (shoot, defend) = (place(&SHOOTING), place(&DEFENDING));
     let ball = shoot[PENALTY_KICKER as usize];
@@ -89,7 +95,7 @@ pub fn penalty_board(shooter: Side) -> Board {
         Side::Team1 => (shoot, defend),
         Side::Team2 => (defend, shoot),
     };
-    Board { team1, team2, ball, ball_owner: Some(shooter), penalty: Some(shooter) }
+    Board { team1, team2, ball, ball_owner: Some(shooter), penalty: Some(shooter), formation1, formation2, off_balance: None }
 }
 
 /// The three gate cells the kicker may shoot at: high, centre, low.
@@ -107,7 +113,7 @@ pub fn keeper_cells(shooter: Side) -> [Pos; 3] {
 
 /// Moves allowed on the penalty turn: exactly one per side. The shooting side's
 /// kicker shoots at one of `penalty_targets`; the fouling side's keeper
-/// tackles (stays or steps) to one of `keeper_cells`.
+/// holds (stays) or tackles one step to another of `keeper_cells`.
 pub fn validate_penalty_moves(board: &Board, shooter: Side, side: Side, moves: &[Move]) -> Result<(), MoveError> {
     let fail = |player_id: Option<u8>, message: &str| Err(MoveError { side, player_id, message: message.into() });
     let [m] = moves else {
@@ -125,11 +131,14 @@ pub fn validate_penalty_moves(board: &Board, shooter: Side, side: Side, moves: &
             return fail(Some(m.player_id), "shoot at one of the highlighted gate cells");
         }
     } else {
-        if m.player_id != PENALTY_KEEPER || m.move_type != MoveType::Tackle {
+        if m.player_id != PENALTY_KEEPER || !matches!(m.move_type, MoveType::Tackle | MoveType::Hold) {
             return fail(Some(m.player_id), "only the keeper moves on a penalty");
         }
         if !keeper_cells(shooter).contains(&m.to) {
             return fail(Some(m.player_id), "the keeper stays on the goal line");
+        }
+        if (m.move_type == MoveType::Hold) != (m.to == m.from) {
+            return fail(Some(m.player_id), "hold to stay, tackle to step along the line");
         }
     }
     Ok(())
@@ -237,7 +246,7 @@ mod tests {
             mv(4, MoveType::Run, b.team1[4], (6, 6)),
             mv(5, MoveType::Run, b.team1[5], (6, 5)),
         ];
-        let m2 = vec![mv(0, MoveType::Tackle, b.team2[0], (15, 5))];
+        let m2 = vec![mv(0, MoveType::Hold, b.team2[0], (15, 5))];
         (b, m1, m2)
     }
 
@@ -288,9 +297,13 @@ mod tests {
         for t in [(0, 3), (0, 5), (0, 7)] {
             validate_moves(&b, Side::Team2, &[mv(5, MoveType::Shot, kicker, t)]).unwrap();
         }
-        for t in [(1, 4), (1, 5), (1, 6)] {
+        for t in [(1, 4), (1, 6)] {
             validate_moves(&b, Side::Team1, &[mv(0, MoveType::Tackle, keeper, t)]).unwrap();
         }
+        validate_moves(&b, Side::Team1, &[mv(0, MoveType::Hold, keeper, (1, 5))]).unwrap();
+        // A stay is a hold; a hold can't move.
+        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Tackle, keeper, (1, 5))]).is_err());
+        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Hold, keeper, (1, 4))]).is_err());
         // Wrong player, wrong move type, wrong target, extra moves.
         assert!(validate_moves(&b, Side::Team2, &[mv(5, MoveType::Shot, kicker, (0, 4))]).is_err());
         assert!(validate_moves(&b, Side::Team2, &[mv(5, MoveType::Pass, kicker, (0, 5))]).is_err());
@@ -313,7 +326,9 @@ mod tests {
             for (ti, target) in penalty_targets(shooter).into_iter().enumerate() {
                 for (ki, cell) in keeper_cells(shooter).into_iter().enumerate() {
                     let shot = vec![Move { player_id: PENALTY_KICKER, move_type: MoveType::Shot, from: kicker, to: target }];
-                    let dive = vec![Move { player_id: PENALTY_KEEPER, move_type: MoveType::Tackle, from: keeper, to: cell }];
+                    let kind = if cell == keeper { MoveType::Hold } else { MoveType::Tackle };
+                    let dive = vec![Move { player_id: PENALTY_KEEPER, move_type: kind, from: keeper, to: cell }];
+                    validate_moves(&b, fouling, &dive).unwrap();
                     let (m1, m2) = if shooter == Side::Team1 { (shot, dive) } else { (dive, shot) };
                     let mut r = no_rolls();
                     let out = resolve_turn(&b, &m1, &m2, opts(&mut r));
@@ -342,11 +357,12 @@ mod tests {
         let kicker = b.team2[5];
         let keeper = b.team1[0];
         let mut r = no_rolls();
-        let out = resolve_turn(&b, &[mv(0, MoveType::Tackle, keeper, (1, 5))], &[mv(5, MoveType::Shot, kicker, (0, 5))], opts(&mut r));
+        let out = resolve_turn(&b, &[mv(0, MoveType::Hold, keeper, (1, 5))], &[mv(5, MoveType::Shot, kicker, (0, 5))], opts(&mut r));
         let after = out.board;
         // Normal moves are allowed again: the keeper passes, others run.
-        validate_moves(&after, Side::Team1, &[mv(0, MoveType::Pass, after.team1[0], (1, 2)), mv(3, MoveType::Run, after.team1[3], (5, 4))]).unwrap();
-        // The kicker can tackle the keeper (current rules).
-        validate_moves(&after, Side::Team2, &[mv(5, MoveType::Tackle, after.team2[5], (1, 5))]).unwrap();
+        validate_moves(&after, Side::Team1, &[mv(0, MoveType::Pass, after.team1[0], (1, 3)), mv(3, MoveType::Run, after.team1[3], (5, 4))]).unwrap();
+        // The forward kicker can't tackle, but it can run at the keeper.
+        assert!(validate_moves(&after, Side::Team2, &[mv(5, MoveType::Tackle, after.team2[5], (1, 5))]).is_err());
+        validate_moves(&after, Side::Team2, &[mv(5, MoveType::Run, after.team2[5], (1, 5))]).unwrap();
     }
 }

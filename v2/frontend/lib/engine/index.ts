@@ -82,6 +82,22 @@ export function ballHolder(board: Board): { side: Side; id: number } | undefined
   return wasm.ballHolder(board) ?? undefined;
 }
 
+export type Role = 'Keeper' | 'Defender' | 'Midfielder' | 'Forward';
+
+export function roleOf(board: Board, side: Side, playerId: number): Role {
+  return wasm.roleOf(board, side, playerId);
+}
+
+/** The player may not tackle this turn (after a tackle last turn). */
+export function isOffBalance(board: Board, side: Side, playerId: number): boolean {
+  return wasm.isOffBalance(board, side, playerId);
+}
+
+/** Tackling to `to` would leave the player off balance next turn. */
+export function tackleUnbalances(board: Board, side: Side, playerId: number, to: Pos): boolean {
+  return wasm.tackleUnbalances(board, side, playerId, to);
+}
+
 export function modesFor(board: Board, side: Side, playerId: number): MoveType[] {
   return wasm.modesFor(board, side, playerId);
 }

@@ -6,37 +6,15 @@
 //! commit. Keeping both here means the UI and the canister cannot disagree.
 
 use crate::engine::*;
-use crate::engine::path_to;
-
-/// Move types a player may choose: the ball holder can run, pass or shoot,
-/// everyone else can run or tackle.
-pub fn modes_for(board: &Board, side: Side, player_id: u8) -> Vec<MoveType> {
-    // Penalty kick: only the kicker (shot) and the defending keeper (tackle) move.
-    if let Some(shooter) = board.penalty {
-        return match (side == shooter, player_id) {
-            (true, crate::penalty::PENALTY_KICKER) => vec![MoveType::Shot],
-            (false, crate::penalty::PENALTY_KEEPER) => vec![MoveType::Tackle],
-            _ => Vec::new(),
-        };
-    }
-    if ball_holder(board) == Some((side, player_id)) && board.ball_owner == Some(side) {
-        vec![MoveType::Run, MoveType::Pass, MoveType::Shot]
-    } else {
-        vec![MoveType::Run, MoveType::Tackle]
-    }
-}
 
 /// Cells `player_id` may target with `move_type`, given the team's other
-/// planned moves. A run or tackle may not end on a teammate who stays, or on
-/// another teammate's planned destination; a pass or shot ignores players.
-/// A player who already has a planned move is re-planned (their old move is
-/// ignored), and only one pass or shot is allowed per turn.
+/// planned moves. A run, tackle or hold may not end on a teammate who stays,
+/// or on another teammate's planned destination; a pass or shot ignores
+/// players. A player who already has a planned move is re-planned (their old
+/// move is ignored), and only one pass or shot is allowed per turn.
 pub fn available_cells_planned(board: &Board, side: Side, player_id: u8, move_type: MoveType, planned: &[Move]) -> Vec<Pos> {
     let team = team_of(board, side);
-    let Some(&current) = team.get(player_id as usize) else {
-        return Vec::new();
-    };
-    if !modes_for(board, side, player_id).contains(&move_type) {
+    if team.get(player_id as usize).is_none() || !modes_for(board, side, player_id).contains(&move_type) {
         return Vec::new();
     }
     let others: Vec<&Move> = planned.iter().filter(|m| m.player_id != player_id).collect();
@@ -54,25 +32,7 @@ pub fn available_cells_planned(board: &Board, side: Side, player_id: u8, move_ty
         }
         blocked.extend(others.iter().filter(|m| !m.move_type.moves_ball()).map(|m| m.to));
     }
-
-    let d = move_type.distance();
-    let dirs = [(0, -d), (d, 0), (0, d), (-d, 0), (-d, -d), (d, -d), (-d, d), (d, d)];
-    let mut cells = Vec::new();
-    for (dx, dy) in dirs {
-        for cell in path_to(current, current.x as i32 + dx, current.y as i32 + dy, move_type) {
-            if !blocked.contains(&cell) && !cells.contains(&cell) {
-                cells.push(cell);
-            }
-        }
-    }
-    if move_type == MoveType::Tackle && !blocked.contains(&current) {
-        cells.push(current);
-    }
-    if let Some(shooter) = board.penalty {
-        let allowed = if side == shooter { crate::penalty::penalty_targets(shooter) } else { crate::penalty::keeper_cells(shooter) };
-        cells.retain(|c| allowed.contains(c));
-    }
-    cells
+    move_targets(board, side, player_id, move_type).into_iter().filter(|c| !blocked.contains(c)).collect()
 }
 
 /// Adds or replaces `player_id`'s move in `planned` and returns the new plan,
@@ -134,9 +94,13 @@ mod tests {
     #[test]
     fn holder_can_pass_and_shoot_others_cannot() {
         let b = new_game_board();
-        assert_eq!(modes_for(&b, Side::Team1, 5), vec![MoveType::Run, MoveType::Pass, MoveType::Shot]);
-        assert_eq!(modes_for(&b, Side::Team1, 0), vec![MoveType::Run, MoveType::Tackle]);
-        assert_eq!(modes_for(&b, Side::Team2, 5), vec![MoveType::Run, MoveType::Tackle]);
+        assert_eq!(modes_for(&b, Side::Team1, 5), vec![MoveType::Run, MoveType::Pass, MoveType::Shot, MoveType::Hold]);
+        assert_eq!(modes_for(&b, Side::Team1, 0), vec![MoveType::Run, MoveType::Tackle, MoveType::Hold]);
+        // Forwards never tackle; a keeper with the ball cannot shoot.
+        assert_eq!(modes_for(&b, Side::Team2, 5), vec![MoveType::Run, MoveType::Hold]);
+        let mut k = b.clone();
+        k.ball = k.team1[0];
+        assert_eq!(modes_for(&k, Side::Team1, 0), vec![MoveType::Run, MoveType::Pass, MoveType::Hold]);
         assert!(available_cells_planned(&b, Side::Team1, 0, MoveType::Pass, &[]).is_empty());
     }
 
@@ -144,7 +108,7 @@ mod tests {
     fn every_offered_plan_passes_validation() {
         // Greedily build plans move by move from both kick-off boards and check
         // the canister would accept each intermediate plan.
-        for board in [start_positions(Side::Team1), start_positions(Side::Team2)] {
+        for board in (0..FORMATIONS).flat_map(|f| [start_positions_for(Side::Team1, f, (f + 1) % FORMATIONS), start_positions_for(Side::Team2, f, f)]) {
             for side in [Side::Team1, Side::Team2] {
                 for first in every_single_move(&board, side, &[]) {
                     let mut plan = vec![first];
@@ -196,14 +160,15 @@ mod tests {
         let b = crate::penalty::penalty_board(Side::Team2);
         assert_eq!(modes_for(&b, Side::Team2, 5), vec![MoveType::Shot]);
         assert!(modes_for(&b, Side::Team2, 3).is_empty());
-        assert_eq!(modes_for(&b, Side::Team1, 0), vec![MoveType::Tackle]);
+        assert_eq!(modes_for(&b, Side::Team1, 0), vec![MoveType::Tackle, MoveType::Hold]);
         assert!(modes_for(&b, Side::Team1, 1).is_empty());
         let mut shots = available_cells_planned(&b, Side::Team2, 5, MoveType::Shot, &[]);
         shots.sort_by_key(|p| p.y);
         assert_eq!(shots, vec![Pos::new(0, 3), Pos::new(0, 5), Pos::new(0, 7)]);
         let mut dives = available_cells_planned(&b, Side::Team1, 0, MoveType::Tackle, &[]);
         dives.sort_by_key(|p| p.y);
-        assert_eq!(dives, vec![Pos::new(1, 4), Pos::new(1, 5), Pos::new(1, 6)]);
+        assert_eq!(dives, vec![Pos::new(1, 4), Pos::new(1, 6)]);
+        assert_eq!(available_cells_planned(&b, Side::Team1, 0, MoveType::Hold, &[]), vec![Pos::new(1, 5)]);
         assert!(available_cells_planned(&b, Side::Team1, 3, MoveType::Run, &[]).is_empty());
         // Every offered cell passes validation.
         for to in shots {
@@ -214,5 +179,7 @@ mod tests {
             let plan = plan_move(&b, Side::Team1, &[], 0, MoveType::Tackle, to).unwrap();
             validate_moves(&b, Side::Team1, &plan).unwrap();
         }
+        let plan = plan_move(&b, Side::Team1, &[], 0, MoveType::Hold, Pos::new(1, 5)).unwrap();
+        validate_moves(&b, Side::Team1, &plan).unwrap();
     }
 }

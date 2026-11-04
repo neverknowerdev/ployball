@@ -99,6 +99,35 @@ pub fn modes_for(board: JsValue, side: JsValue, player_id: u8) -> Result<JsValue
     to_js(&engine::modes_for(&board, side, player_id))
 }
 
+/// The player's role: `"Keeper"`, `"Defender"`, `"Midfielder"` or `"Forward"`.
+#[wasm_bindgen(js_name = roleOf)]
+pub fn role_of(board: JsValue, side: JsValue, player_id: u8) -> Result<JsValue, JsError> {
+    let board: Board = from_js(board, "board")?;
+    let side: Side = from_js(side, "side")?;
+    to_js(&engine::role_of(&board, side, player_id))
+}
+
+/// Whether the player is off balance (may not tackle this turn).
+#[wasm_bindgen(js_name = isOffBalance)]
+pub fn is_off_balance(board: JsValue, side: JsValue, player_id: u8) -> Result<bool, JsError> {
+    let board: Board = from_js(board, "board")?;
+    let side: Side = from_js(side, "side")?;
+    Ok(engine::is_off_balance(&board, side, player_id))
+}
+
+/// Whether this tackle would leave the player off balance next turn.
+#[wasm_bindgen(js_name = tackleUnbalances)]
+pub fn tackle_unbalances(board: JsValue, side: JsValue, player_id: u8, to: JsValue) -> Result<bool, JsError> {
+    let board: Board = from_js(board, "board")?;
+    let side: Side = from_js(side, "side")?;
+    let to: Pos = from_js(to, "position")?;
+    let Some(from) = engine::team_of(&board, side).get(player_id as usize).copied() else {
+        return Ok(false);
+    };
+    let steps = (to.x as i32 - from.x as i32).abs().max((to.y as i32 - from.y as i32).abs());
+    Ok(engine::tackle_unbalances(engine::role_of(&board, side, player_id), steps))
+}
+
 /// Cells the player can reach with `move_type`, given the team's planned moves.
 #[wasm_bindgen(js_name = availableCells)]
 pub fn available_cells(board: JsValue, side: JsValue, player_id: u8, move_type: JsValue, planned: JsValue) -> Result<JsValue, JsError> {

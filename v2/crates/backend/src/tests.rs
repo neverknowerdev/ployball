@@ -58,7 +58,7 @@ impl Wallet {
 
 fn keeper_stays(side: Side) -> Vec<Move> {
     let x = if side == Side::Team1 { 1 } else { 15 };
-    vec![Move { player_id: 0, move_type: MoveType::Tackle, from: Pos::new(x, 5), to: Pos::new(x, 5) }]
+    vec![Move { player_id: 0, move_type: MoveType::Hold, from: Pos::new(x, 5), to: Pos::new(x, 5) }]
 }
 
 fn setup_two_teams() -> (Wallet, Wallet, TeamId, TeamId) {
@@ -1014,7 +1014,8 @@ fn penalty_kick(to_y: u8) -> Vec<Move> {
 }
 
 fn keeper_dive(to_y: u8) -> Vec<Move> {
-    vec![Move { player_id: 0, move_type: MoveType::Tackle, from: Pos::new(1, 5), to: Pos::new(1, to_y) }]
+    let move_type = if to_y == 5 { MoveType::Hold } else { MoveType::Tackle };
+    vec![Move { player_id: 0, move_type, from: Pos::new(1, 5), to: Pos::new(1, to_y) }]
 }
 
 fn start_invite_game() -> (Wallet, Wallet, GameId) {
@@ -1077,9 +1078,10 @@ fn a_saved_penalty_keeps_the_formation_and_play_goes_on() {
     assert_eq!((b2.ball, b2.ball_owner), (Pos::new(1, 6), Some(Side::Team1)));
     assert_eq!(b2.team2, ployball_engine::penalty_board(Side::Team2).team2);
 
-    // Turn 3 is a normal turn again: the keeper passes and the kicker tackles.
-    let pass = vec![Move { player_id: 0, move_type: MoveType::Pass, from: Pos::new(1, 6), to: Pos::new(1, 9) }];
-    let tackle = vec![Move { player_id: 5, move_type: MoveType::Tackle, from: Pos::new(2, 5), to: Pos::new(1, 6) }];
+    // Turn 3 is a normal turn again: the keeper passes and the forward kicker
+    // (who can't tackle) runs at the keeper's cell.
+    let pass = vec![Move { player_id: 0, move_type: MoveType::Pass, from: Pos::new(1, 6), to: Pos::new(1, 8) }];
+    let tackle = vec![Move { player_id: 5, move_type: MoveType::Run, from: Pos::new(2, 5), to: Pos::new(1, 6) }];
     state::with_mut(|s| commit(s, a.session, T0, game_id, 3, pass)).unwrap();
     let r = state::with_mut(|s| commit(s, b.session, T0, game_id, 3, tackle)).unwrap();
     assert!(r.resolved);

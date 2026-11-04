@@ -10,7 +10,7 @@ import {
     GameStatus, MoveType, Side,
     type Board, type Clash, type GameView, type Move, type Pos, type TurnView,
 } from '@/lib/backend';
-import { availableCells, ballHolder, FrameKind, loadEngine, modesFor, newGameBoardFor, planMove, previewBoard, replayTurn, samePos, team, validateMoves, type Frame } from '@/lib/engine';
+import { availableCells, ballHolder, FrameKind, isOffBalance, loadEngine, modesFor, newGameBoardFor, planMove, previewBoard, replayTurn, roleOf, samePos, tackleUnbalances, team, validateMoves, type Frame } from '@/lib/engine';
 import { useSession } from '@/app/session';
 import { ChainBadge } from '@/app/components/ChainBadge';
 import { isMuted, playSound, setMuted } from '@/lib/sounds';
@@ -326,6 +326,11 @@ export default function GamePage() {
         if (!canPlan || !selected || !currentMode || !game || !mySide) return [];
         return availableCells(game.board, mySide, selected.id, currentMode, planned);
     }, [canPlan, selected, currentMode, game, mySide, planned]);
+    // Tackle cells that would leave the player off balance next turn.
+    const unbalancing: Pos[] = useMemo(() => {
+        if (currentMode !== MoveType.Tackle || !selected || !game || !mySide) return [];
+        return highlighted.filter((c) => tackleUnbalances(game.board, mySide, selected.id, c));
+    }, [highlighted, currentMode, selected, game, mySide]);
 
     const clearSelection = () => setSelected(null);
 
@@ -341,6 +346,9 @@ export default function GamePage() {
 
         if (selected && currentMode && highlighted.some((c) => samePos(c, pos))) {
             setPlanned(planMove(game.board, mySide, planned, selected.id, currentMode, pos));
+            if (unbalancing.some((c) => samePos(c, pos))) {
+                toast.info(`This ${roleOf(game.board, mySide, selected.id).toLowerCase()} will be off balance next turn.`);
+            }
             clearSelection();
             return;
         }
@@ -455,7 +463,7 @@ export default function GamePage() {
         ? null
         : mySide === penaltyShooter
             ? 'Penalty: shoot with your forward at a highlighted gate cell.'
-            : 'Penalty against you: move your keeper to a highlighted cell.';
+            : 'Penalty against you: keep your keeper (Hold) or step to a highlighted cell.';
     const secondsLeft = game ? Math.max(0, Math.ceil((nsToMs(game.turn_deadline) - now) / 1000)) : 0;
     const holder = board ? ballHolder(board) : undefined;
     const movedIds = new Set(canPlan || submission !== GameSubmissionState.IDLE ? planned.filter((m) => m.move_type !== MoveType.Pass && m.move_type !== MoveType.Shot).map((m) => m.player_id) : []);
@@ -644,8 +652,10 @@ export default function GamePage() {
                     <div className="field">
                         <div className="grid grid-cols-[repeat(17,1fr)] grid-rows-[repeat(11,1fr)] absolute inset-0 w-full h-full">
                             {board.team1.map((p, index) => (
-                                <div key={`t1-${index}`} className={`player team1 player${index} ${mySide === Side.Team1 && movedIds.has(index) ? 'action-done' : ''} ${foulMark?.side === Side.Team1 && foulMark.players.includes(index) ? 'ring-4 ring-red-500' : ''}`}
+                                <div key={`t1-${index}`} className={`player team1 player${index} ${mySide === Side.Team1 && movedIds.has(index) ? 'action-done' : ''} ${isOffBalance(board, Side.Team1, index) ? 'off-balance' : ''} ${foulMark?.side === Side.Team1 && foulMark.players.includes(index) ? 'ring-4 ring-red-500' : ''}`}
+                                    title={isOffBalance(board, Side.Team1, index) ? 'Off balance: cannot tackle this turn' : undefined}
                                     style={{ gridRow: p.y + 1, gridColumn: p.x + 1 }}>
+                                    {isOffBalance(board, Side.Team1, index) && <span className="off-balance-badge" aria-label="Off balance" />}
                                     {isDebugMode && (
                                         <div className="absolute -top-2 -left-2 bg-blue-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
                                             {index}
@@ -654,8 +664,10 @@ export default function GamePage() {
                                 </div>
                             ))}
                             {board.team2.map((p, index) => (
-                                <div key={`t2-${index}`} className={`player team2 player${index} ${mySide === Side.Team2 && movedIds.has(index) ? 'action-done' : ''} ${foulMark?.side === Side.Team2 && foulMark.players.includes(index) ? 'ring-4 ring-red-500' : ''}`}
+                                <div key={`t2-${index}`} className={`player team2 player${index} ${mySide === Side.Team2 && movedIds.has(index) ? 'action-done' : ''} ${isOffBalance(board, Side.Team2, index) ? 'off-balance' : ''} ${foulMark?.side === Side.Team2 && foulMark.players.includes(index) ? 'ring-4 ring-red-500' : ''}`}
+                                    title={isOffBalance(board, Side.Team2, index) ? 'Off balance: cannot tackle this turn' : undefined}
                                     style={{ gridRow: p.y + 1, gridColumn: p.x + 1 }}>
+                                    {isOffBalance(board, Side.Team2, index) && <span className="off-balance-badge" aria-label="Off balance" />}
                                     {isDebugMode && (
                                         <div className="absolute -top-2 -left-2 bg-red-600 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
                                             {index}
@@ -678,7 +690,7 @@ export default function GamePage() {
                                             onClick={() => onCellClick(x, y)}
                                             key={`${x}-${y}`}
                                             data-cell={`${x}-${y}`}
-                                            className={`field-cell relative cell-${x}-${y} ${isHighlighted ? `highlighted ${modeClass(currentMode)}` : ''} ${isMargin ? 'field_margin' : 'field_cell'} ${isSelected ? 'ring-2 ring-yellow-300 ring-inset' : ''}`}
+                                            className={`field-cell relative cell-${x}-${y} ${isHighlighted ? `highlighted ${modeClass(currentMode)}` : ''} ${unbalancing.some((c) => c.x === x && c.y === y) ? 'unbalances' : ''} ${isMargin ? 'field_margin' : 'field_cell'} ${isSelected ? 'ring-2 ring-yellow-300 ring-inset' : ''}`}
                                             style={{ gridRow: y + 1, gridColumn: x + 1 }}
                                         />
                                     );
@@ -690,7 +702,10 @@ export default function GamePage() {
                     {canPlan && (
                         <div className="mt-2 text-center text-sm text-gray-700">
                             {selected && currentMode
-                                ? <>Player {selected.id}: <b>{currentMode}</b>{modes.length > 1 && <> (tap again for {modes.filter((m) => m !== currentMode).join(' / ')})</>}</>
+                                ? <>
+                                    {roleOf(game.board, mySide!, selected.id)} {selected.id}: <b>{currentMode}</b>{modes.length > 1 && <> (tap again for {modes.filter((m) => m !== currentMode).join(' / ')})</>}
+                                    {isOffBalance(game.board, mySide!, selected.id) && <span className="ml-2 font-semibold text-violet-700">Off balance: can tackle again next turn</span>}
+                                </>
                                 : <>{planned.length} move{planned.length === 1 ? '' : 's'} planned. Tap a player to plan a move.</>}
                         </div>
                     )}
