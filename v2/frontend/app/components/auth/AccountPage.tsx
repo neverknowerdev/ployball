@@ -7,7 +7,7 @@ import {
 } from "./ui";
 
 export type AccountMethod =
-  | { kind: "passkey"; id: string; name: string; used: string; thisDevice?: boolean; isNew?: boolean; added: string; lastUsed: string; storedIn: string }
+  | { kind: "passkey"; id: string; name: string; used: string; thisDevice?: boolean; isNew?: boolean; added: string; lastUsed: string; storedIn: string; provider?: string }
   | { kind: "email"; id: string; email: string; passwordChanged?: string; isNew?: boolean }
   | { kind: "wallet"; id: string; address: string; walletId: string; walletName: string; chains: ChainId[]; main?: boolean; rewardsChain?: ChainId; added: string; used: string; isNew?: boolean };
 
@@ -53,8 +53,9 @@ const SESSION_OPTIONS = [1, 3, 7, 30];
 function methodRow(m: AccountMethod): { title: string; sub: string; icon: ReactNode; pills: ReactNode } {
   if (m.kind === "passkey") {
     return {
-      title: m.name,
-      sub: m.isNew ? "Added just now" : `Used ${m.used}`,
+      // Say it's a passkey first; the name (by default the device it was made on) goes below.
+      title: m.provider ? `Passkey · ${m.provider}` : "Passkey",
+      sub: m.isNew ? `${m.name} · added just now` : m.name,
       icon: <IconTile><KeyIcon className="w-5 h-5" /></IconTile>,
       pills: (
         <>

@@ -5,6 +5,7 @@
 // need a recent "Confirm it's you" run, get `step_up_required` from the
 // canister, show the confirm sheet and run again.
 
+import { passkeyProvider } from "@/lib/passkeyProviders";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast, ToastContainer } from "react-toastify";
@@ -127,7 +128,8 @@ export default function AccountRoute() {
     if (m.kind === MethodKind.Passkey) {
       return {
         kind: "passkey", id: m.identity, name: m.passkey?.name ?? m.label ?? "Passkey", used: ago(m.last_used_at), thisDevice: m.this_session, isNew,
-        added: dateText(m.added_at), lastUsed: ago(m.last_used_at), storedIn: m.passkey?.backup_eligible ? "A synced passkey (iCloud, Google or a password manager)" : "This device only",
+        added: dateText(m.added_at), lastUsed: ago(m.last_used_at), provider: passkeyProvider(m.passkey?.aaguid),
+        storedIn: passkeyProvider(m.passkey?.aaguid) ?? (m.passkey?.backup_eligible ? "A synced passkey (iCloud, Google or a password manager)" : "This device only"),
       };
     }
     if (m.kind === MethodKind.Email) return { kind: "email", id: m.identity, email: m.identity.slice("email:".length), isNew };

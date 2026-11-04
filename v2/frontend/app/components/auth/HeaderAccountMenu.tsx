@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, LogoutIcon, TeamAvatar, UserIcon, cx } from "./ui";
 
 export interface HeaderAccountMenuProps {
-  /** Team name, or the email / "Player" when there is no team yet. */
+  /** Team name, or "Player" when there is no team yet. */
   label: string;
+  /** How the player is signed in (email or short wallet), shown in the menu. */
+  detail?: string;
   onAccount?: () => void;
   onSignOut?: () => void;
   /** Start open (design preview). */
@@ -13,7 +15,7 @@ export interface HeaderAccountMenuProps {
 }
 
 /** The black header button for a signed-in player, with its dropdown. */
-export function HeaderAccountMenu({ label, onAccount, onSignOut, defaultOpen = false }: HeaderAccountMenuProps) {
+export function HeaderAccountMenu({ label, detail, onAccount, onSignOut, defaultOpen = false }: HeaderAccountMenuProps) {
   const [open, setOpen] = useState(defaultOpen);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -29,15 +31,21 @@ export function HeaderAccountMenu({ label, onAccount, onSignOut, defaultOpen = f
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={`Account: ${label}`}
         onClick={() => setOpen(!open)}
-        className="h-10 pl-1.5 pr-2 rounded-lg bg-black text-white text-sm font-semibold flex items-center gap-2 hover:bg-gray-800 transition-colors"
+        className="h-10 p-1.5 sm:pr-2 rounded-lg bg-black text-white text-sm font-semibold flex items-center gap-2 hover:bg-gray-800 transition-colors"
       >
         <TeamAvatar name={label} size={28} />
-        <span className="max-w-[140px] truncate">{label}</span>
-        <ChevronDown className={cx("w-4 h-4 transition-transform", open && "rotate-180")} />
+        {/* Phones show only the avatar; the name is in the menu. */}
+        <span className="hidden sm:inline max-w-[140px] truncate">{label}</span>
+        <ChevronDown className={cx("hidden sm:block w-4 h-4 transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <div role="menu" aria-label="Account menu" className="absolute right-0 mt-2 w-56 rounded-xl bg-white text-gray-900 shadow-xl border border-gray-200 py-1 z-30">
+        <div role="menu" aria-label="Account menu" className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl bg-white text-gray-900 shadow-xl border border-gray-200 py-1 z-30">
+          <div className="px-4 py-3 border-b border-gray-100">
+            <div className="text-sm font-semibold truncate">{label}</div>
+            {detail && <div className="text-xs text-gray-500 truncate">{detail}</div>}
+          </div>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onAccount?.(); }} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-medium hover:bg-gray-50 text-left">
             <UserIcon className="w-[18px] h-[18px]" /> Account and sign-in
           </button>

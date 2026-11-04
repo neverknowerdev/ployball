@@ -256,7 +256,7 @@ export default function App() {
       <div className="absolute top-4 right-4 z-20">
         <div className="flex items-center space-x-2">
           {session && (
-            <HeaderAccountMenu label={teamInfo?.name ?? email ?? "Player"} onAccount={() => router.push("/account/")} onSignOut={() => signOut()} />
+            <HeaderAccountMenu label={teamInfo?.name ?? "Player"} detail={email ?? (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : undefined)} onAccount={() => router.push("/account/")} onSignOut={() => signOut()} />
           )}
           {!session && !isConnected && (
             <button
@@ -374,16 +374,8 @@ export default function App() {
                     </div>
 
                     {/* Player info */}
-                    <div className="flex justify-between items-center mb-2">
-                      {address ? (
-                        <Identity address={address} className="bg-white px-0 space-x-1 team-coach-username">
-                          <Avatar className="w-6 h-6" />
-                          <Name className="text-black ml-0" />
-                        </Identity>
-                      ) : (
-                        <span className="text-sm text-gray-700 truncate max-w-[180px]">{email}</span>
-                      )}
-                      <div className="text-xs text-gray-600 bg-gray-100 px-2 py-1 rounded flex items-center gap-1" title={`${countryName(teamInfo.country)} · plays from ${homeChainName(teamInfo.home_chain)}`}>
+                    <div className="flex items-center mb-2">
+                      <div className="text-xs text-gray-600 bg-gray-100 px-2 py-1 rounded flex items-center gap-1" title={teamInfo.home_chain ? `${countryName(teamInfo.country)} · plays from ${homeChainName(teamInfo.home_chain)}` : countryName(teamInfo.country)}>
                         {countryFlag(teamInfo.country)} <ChainBadge chain={teamInfo.home_chain} />
                       </div>
                     </div>
@@ -420,21 +412,6 @@ export default function App() {
                 >
                   Create Team
                 </button>
-              </div>
-            )}
-            {/* Account: sign-in methods on this account */}
-            {!loading && (
-              <div className="px-4 py-2 border-t border-gray-100 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-gray-500">
-                {session && email && <span className="mr-auto truncate max-w-[200px]">Email login: {email}</span>}
-                {session && (
-                  <button onClick={() => router.push("/account/")} className="text-blue-600 hover:underline">Account and sign-in</button>
-                )}
-                {!session && (
-                  <button onClick={() => showSignIn()} className="text-blue-600 hover:underline">Sign in another way</button>
-                )}
-                {session && (
-                  <button onClick={() => signOut()} className="text-gray-500 hover:underline">Sign out</button>
-                )}
               </div>
             )}
           </div>
