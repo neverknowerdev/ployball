@@ -17,6 +17,10 @@
 # run creates the `ployball-staging` tunnel and the staging DNS record.
 # Comment and dispatch triggers use this file from main, so they work once it
 # is merged.
+#
+# Progress shows on the `/staging` comment itself (.github/scripts/staging-comment.js):
+# 👀 and a "starting" note when the run begins, 🚀 and the link when staging is
+# up, 😕 if it fails, and the link struck through once staging stops.
 name: Staging
 run-name: "Staging PR #${{ inputs.pr || github.event.issue.number || github.event.pull_request.number }}"
 
@@ -31,6 +35,10 @@ on:
         description: Hours to keep staging up
         required: false
         default: '3'
+      comment:
+        description: Id of a PR comment to show progress on (optional, like a /staging comment)
+        required: false
+        default: ''
   issue_comment:
     types: [created]
   pull_request:
@@ -44,6 +52,7 @@ permissions:
 env:
   STAGING_HOURS: ${{ inputs.hours || '3' }}
   STAGING_HOST: staging.ployball.fun
+  CLOUDFLARED_VERSION: 2025.8.1
 
 jobs:
   staging:
@@ -67,6 +76,7 @@ jobs:
         uses: actions/github-script@v7
         env:
           PR_INPUT: ${{ inputs.pr || github.event.issue.number }}
+          COMMENT_INPUT: ${{ inputs.comment }}
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -76,9 +86,8 @@ jobs:
             if (pr.head.repo?.full_name !== `${owner}/${repo}`) throw new Error(`PR #${pr.number} comes from a fork.`);
             core.exportVariable('PR', String(pr.number));
             core.exportVariable('HEAD_SHA', pr.head.sha);
-            if (context.eventName === 'issue_comment') {
-              await github.rest.reactions.createForIssueComment({ owner, repo, comment_id: context.payload.comment.id, content: 'rocket' });
-            }
+            const comment = context.eventName === 'issue_comment' ? context.payload.comment.id : process.env.COMMENT_INPUT;
+            core.exportVariable('STAGING_COMMENT_ID', String(comment || ''));
 
       - uses: actions/checkout@v4
         with:
@@ -93,6 +102,13 @@ jobs:
           ref: ${{ github.sha }}
           path: .staging-ci
           sparse-checkout: .github/scripts
+
+      - name: Show that staging is starting
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const staging = require(`${process.env.GITHUB_WORKSPACE}/.staging-ci/.github/scripts/staging-comment.js`);
+            await staging.update({ github, context, core }, 'starting');
 
       - name: Version
         id: version
@@ -118,14 +134,26 @@ jobs:
       - name: Bot smoke test
         run: node frontend/scripts/smoke.mjs --host http://localhost:8000 --canister "$BACKEND"
 
+      - name: Cache cloudflared
+        id: cloudflared
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/cloudflared
+          key: cloudflared-${{ runner.os }}-${{ env.CLOUDFLARED_VERSION }}
+
+      - name: Download cloudflared
+        if: steps.cloudflared.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.cache/cloudflared
+          curl -fsSL --retry 5 --retry-all-errors -o ~/.cache/cloudflared/cloudflared \
+            "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION/cloudflared-linux-amd64"
+          chmod +x ~/.cache/cloudflared/cloudflared
+
       - name: Point staging.ployball.fun here
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          export CLOUDFLARED="$RUNNER_TEMP/cloudflared"
-          curl -fsSL -o "$CLOUDFLARED" \
-            https://github.com/cloudflare/cloudflared/releases/download/2025.8.1/cloudflared-linux-amd64
-          chmod +x "$CLOUDFLARED"
+          export CLOUDFLARED="$HOME/.cache/cloudflared/cloudflared"
           "$GITHUB_WORKSPACE/.staging-ci/.github/scripts/staging-tunnel.sh" "$FRONTEND"
           url="https://$STAGING_HOST"
           # Wait until the app and the API answer through the tunnel.
@@ -158,20 +186,12 @@ jobs:
               environment_url: `https://${process.env.STAGING_HOST}`, auto_inactive: true,
             });
             core.exportVariable('DEPLOYMENT_ID', String(dep.data.id));
-            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
-            const body = [
-              '<!-- ployball-staging -->',
-              `<!-- run:${context.runId} -->`,
-              `### Staging: https://${process.env.STAGING_HOST}`,
-              '',
-              `Version \`${process.env.VERSION}\` on a local ICP network (no mainnet canisters). ` +
-              `Up until about ${until.toISOString().slice(11, 16)} UTC, or until staging is started for another PR. ` +
-              `Comment \`/staging\` to start it again. Each run starts with an empty game. [Run log](${run})`,
-            ].join('\n');
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr });
-            const mine = comments.find(c => c.body?.startsWith('<!-- ployball-staging -->'));
-            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
-            else await github.rest.issues.createComment({ owner, repo, issue_number: pr, body });
+            const staging = require(`${process.env.GITHUB_WORKSPACE}/.staging-ci/.github/scripts/staging-comment.js`);
+            await staging.update({ github, context, core }, 'ready', {
+              url: `https://${process.env.STAGING_HOST}`,
+              version: process.env.VERSION,
+              until: until.toISOString().slice(11, 16),
+            });
 
       - name: Keep staging up
         run: |
@@ -184,26 +204,24 @@ jobs:
           done
 
       - name: Mark staging as stopped
-        if: always() && env.DEPLOYMENT_ID != ''
+        if: always()
         uses: actions/github-script@v7
+        env:
+          JOB_STATUS: ${{ job.status }}
         with:
           script: |
             const { owner, repo } = context.repo;
-            await github.rest.repos.createDeploymentStatus({
-              owner, repo, deployment_id: Number(process.env.DEPLOYMENT_ID), state: 'inactive',
-            });
-            const pr = Number(process.env.PR);
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr });
-            const mine = comments.find(c => c.body?.startsWith('<!-- ployball-staging -->'));
-            // A newer run may already have posted its own link; only replace ours.
-            if (mine && mine.body.includes(`<!-- run:${context.runId} -->`)) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body: [
-                '<!-- ployball-staging -->',
-                '### Staging stopped for this PR',
-                '',
-                `It timed out, the PR closed, or staging was started for another PR. Comment \`/staging\` to start it again.`,
-              ].join('\n') });
+            const wasUp = Boolean(process.env.DEPLOYMENT_ID);
+            if (wasUp) {
+              await github.rest.repos.createDeploymentStatus({
+                owner, repo, deployment_id: Number(process.env.DEPLOYMENT_ID), state: 'inactive',
+              });
             }
+            const script = `${process.env.GITHUB_WORKSPACE}/.staging-ci/.github/scripts/staging-comment.js`;
+            if (!process.env.PR || !require('fs').existsSync(script)) return;
+            const staging = require(script);
+            const stage = !wasUp && process.env.JOB_STATUS === 'failure' ? 'failed' : 'stopped';
+            await staging.update({ github, context, core }, stage, { wasUp, url: `https://${process.env.STAGING_HOST}` });
 
   stop:
     name: Stop staging for a closed PR

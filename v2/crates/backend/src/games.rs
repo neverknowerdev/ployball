@@ -52,6 +52,7 @@ pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, m
         team.active_game = Some(id);
         s.put_team(team);
         s.queue.remove(&t);
+        crate::lobbies::release_team(s, t);
         s.team_games.insert((t, id), ());
     }
     s.active_games.insert(id, ());
@@ -468,6 +469,43 @@ pub fn team_games(s: &Store, team_id: TeamId, limit: u32) -> Vec<GameSummary> {
         .rev()
         .take(limit.min(50) as usize)
         .filter_map(|id| s.game(id).map(|g| summary(&g)))
+        .collect()
+}
+
+/// Games in progress whose last turn resolved within `live_stale_secs`,
+/// most recently moved first. A quiet game drops off this list but is not
+/// touched: it comes back as soon as a turn resolves.
+pub fn live_games(s: &Store, now: Timestamp, limit: u32) -> Vec<LiveGame> {
+    let stale = s.settings().live_stale_secs() * SECOND;
+    let mut games: Vec<Game> = s
+        .active_games
+        .keys()
+        .filter_map(|id| s.game(id))
+        .filter(|g| g.status == GameStatus::Active && g.turn_started_at + stale > now)
+        .collect();
+    games.sort_by(|a, b| b.turn_started_at.cmp(&a.turn_started_at).then(b.id.cmp(&a.id)));
+    games
+        .into_iter()
+        .take(limit.min(50) as usize)
+        .filter_map(|g| {
+            let goals = s
+                .turns
+                .range((g.id, 1)..=(g.id, u32::MAX))
+                .filter_map(|e| e.value().0.goal.map(|side| GoalMark { turn: e.key().1, side }))
+                .collect();
+            Some(LiveGame {
+                id: g.id,
+                team1: crate::teams::team_view(s, g.team1.team_id)?,
+                team2: crate::teams::team_view(s, g.team2.team_id)?,
+                score1: g.score1,
+                score2: g.score2,
+                turns_played: g.turns_played,
+                max_turns: g.max_turns,
+                created_at: g.created_at,
+                last_move_at: g.turn_started_at,
+                goals,
+            })
+        })
         .collect()
 }
 

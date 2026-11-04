@@ -8,7 +8,7 @@ Everything runs as two canisters:
 - **backend**: the Rust canister in `crates/backend`. It holds all game state: users, sessions, teams, games, ratings and the sync outbox.
 - **frontend**: an asset canister serving `frontend/out`, the v1 Next.js app exported as static files. Players open this web app. It runs the same Rust game engine in the browser, compiled to WASM, to plan moves.
 
-Players sign in with an EVM wallet on Base or Robinhood Chain, or with email and password. With a wallet, they sign a text message and the canister checks the signature; no gas or transaction is needed. One account can have both.
+Players sign in with an EVM wallet on Base or Robinhood Chain (regular or smart-contract wallets), a Solana wallet, a passkey, or email and password. With a wallet, they sign a text message and the canister checks the signature; no gas or transaction is needed. One account can have both.
 
 ## 1. Install the tools (once)
 
@@ -158,7 +158,7 @@ Claude runs in a cloud container that starts fresh each session, so it needs thr
 
 You can take access back at any time with `--remove-controller <claude principal>`. To keep production in your own hands, add Claude as a controller of preview only; Claude then prepares a release, and you run `./scripts/deploy-ic.sh production`.
 
-No chain keys or RPC keys are needed today. Wallet sign-in only checks signatures, and the home-chain sync is a stub. When the sync is built, the canister will sign its own transactions with ICP threshold ECDSA, so there is still no private key to hand over.
+No chain keys are needed today. Wallet sign-in only checks signatures (smart wallets also need a chain read, see "Solana and smart wallets" below), and the home-chain sync is a stub. When the sync is built, the canister will sign its own transactions with ICP threshold ECDSA, so there is still no private key to hand over.
 
 ## 7. Upgrading the canisters
 
@@ -186,11 +186,152 @@ Shipping a new version is the same command as the first deploy: `./scripts/deplo
 | Current settings | `icp canister call backend get_settings -e production --query` |
 | Change a setting | `icp canister call backend admin_update_settings '(record { default_session_ttl_secs = opt (604800 : nat64) })' -e production` |
 | Turn a chain off | `admin_update_settings` with the full `chains` list, using `enabled = false` for that chain |
+| Passkey RP id | `admin_update_settings '(record { passkey_rp_id = opt "ployball.fun" })'` (`opt ""` clears it). `deploy-ic.sh` sets `ployball.fun` for production and `preview.ployball.fun` for preview when a matching `--domain` is passed. Unset (local, staging): the host the passkey is made on. Changing it later strands passkeys made under the old id. |
+| Smart-wallet RPC URLs | `admin_update_settings '(record { evm_rpc_urls = opt vec { record { chain = "eip155:4663"; url = "https://..." } } })'` replaces the whole list (`opt vec {}` clears it). See "Solana and smart wallets" below. |
 | Pending chain sync | `icp canister call backend sync_overview -e production --query` |
 
 Settings live in canister state. `init_args` in `icp.yaml` is re-applied on every upgrade, but it only sets the fields it lists (`chains`). Changes made with `admin_update_settings`, such as allowed domains, admins and session length, survive upgrades.
 
+### Solana and smart wallets
+
+**Solana** (Sign In With Solana: the wallet signs the message with ed25519, the canister checks it; no RPC needed). Chains are CAIP-2 ids in the same `chains` setting: Solana mainnet is `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, devnet is `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`.
+
+- Local and staging use the built-in defaults, which enable every chain, Solana included.
+- Preview and production list their chains in `icp.yaml`, and Solana is **not** in that list, so it is off. To turn it on, add a record to that environment's `chains` and deploy, e.g. `record { chain_id = 0 : nat64; name = "Solana"; testnet = false; enabled = true; caip2 = opt "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" }` (devnet on preview: `name = "Solana Devnet"; testnet = true` and the devnet id). `admin_update_settings` needs the full `chains` list, like for any other chain; `init_args` re-applies the `icp.yaml` list on every upgrade, so keep the two in step.
+- `chain_id` is 0 for non-EVM chains; the id is in `caip2`.
+
+**Smart wallets** (Coinbase Smart Wallet, Safe and other contract wallets, also not yet deployed ones) sign with ERC-1271 / ERC-6492. The canister checks them with an `eth_call` through the [EVM RPC canister](https://github.com/dfinity/evm-rpc-canister) (`7hfb6-caaaa-aaaar-qadga-cai` on mainnet). A smart wallet is one account per chain (`eip155:<chainId>:0x...`), because the same address can be a different contract on another chain.
+
+- Base mainnet (`eip155:8453`) uses the EVM RPC canister's built-in providers, so nothing needs configuring.
+- Every other EVM chain (Base Sepolia, Robinhood Chain 4663 and 46630) needs a JSON-RPC URL in the `evm_rpc_urls` setting (a list of `chain` + `url`, https only), set by an admin:
+
+  ```bash
+  icp canister call backend admin_update_settings '(record { evm_rpc_urls = opt vec {
+    record { chain = "eip155:46630"; url = "https://<robinhood testnet rpc>" };
+    record { chain = "eip155:4663"; url = "https://<robinhood mainnet rpc>" };
+    record { chain = "eip155:84532"; url = "https://<base sepolia rpc>" };
+  } })' -e preview
+  ```
+
+  The setting survives upgrades (it is not in `icp.yaml`). URLs can carry API keys, so `get_settings` only returns them to admins. Without an entry, a smart-wallet sign-in on that chain fails with a clear message and regular wallets are not affected.
+- Each smart-wallet check attaches 5B cycles to the call; the EVM RPC canister refunds what it does not use (a check costs a few hundred million). The backend canister needs a cycles balance for this. Checks are limited to 10 per minute per browser session.
+- The RPC provider is trusted for the answer. Use a provider you trust for a chain you enable.
+
 Before upgrading production, test the same build on preview. Stable memory keeps all data across upgrades. If you change a stored type, add only optional fields.
+
+### Email sending
+
+The canister sends password-reset and "password changed" emails itself, with an HTTPS outcall (non-replicated, so one node makes the call) to a mail provider. Providers are data, not code: an admin sets the list per environment and can switch provider later with no deploy. Nothing is sent until at least one enabled provider with a key is set; until then a reset request is accepted but its mail ends up `Failed` in the outbox.
+
+Provider kinds: `Resend`, `Brevo`, `Postmark`, `Cloudflare = record { account_id }` (Cloudflare Email Sending), `Custom` (any HTTPS mail API, no code change, see "Any other provider" below) and `GenericJson` (the older JSON-only form of `Custom`; existing configs keep working). Providers are tried by `priority` (lowest first); a network error, timeout, 5xx or 429 retries the same provider after 30 s and 2 min (3 tries), a 4xx moves straight to the next provider. API keys and secrets are never returned by any query.
+
+Configure Resend first and Brevo as fallback (`admin_set_mail_providers` replaces the whole list):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "resend"; kind = variant { Resend }; api_key = "re_..."; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 10 : nat32 };
+  record { name = "brevo"; kind = variant { Brevo }; api_key = "xkeysib-..."; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 20 : nat32 };
+})' -e preview
+```
+
+(`dfx canister call backend admin_set_mail_providers '(...)' --network ic` takes the same argument.) A Cloudflare entry is `kind = variant { Cloudflare = record { account_id = "<account id>" } }`. (Fields `api_secret` and `reply_to` are optional and may be left out.) Use the preview environment with `-e preview` and production with `-e production`; each has its own list.
+
+### Any other provider (`Custom`)
+
+Every provider entry has `name`, `kind`, `api_key`, `from`, `enabled`, `priority`, plus the optional `api_secret` and `reply_to` (leave them out, or write `api_secret = null`). On an update, an empty `api_key` keeps the stored one and an absent `api_secret` keeps the stored one (`opt ""` clears it).
+
+`kind = variant { Custom = record { url; headers; body_template; format; token; success_check } }`:
+
+- `url`, header values and `body_template` may use these placeholders: `{to} {subject} {html} {text} {idempotency_key} {from}` (the full `Name <addr>`) `{from_name} {from_address} {reply_to} {api_key} {api_secret} {api_key_base64} {token}`. Values in the URL are percent-encoded; header values are used as they are (a header that renders empty, such as `Reply-To` without a reply-to, is left out); values in the body are escaped for `format`.
+- `format = variant { Json }`: values are JSON-escaped, so write placeholders inside quotes (`"to": "{to}"`); the template must render to valid JSON. `variant { Form }`: values are percent-encoded, for `application/x-www-form-urlencoded`. The `Content-Type` header defaults to match; set your own header to override.
+- `{api_key_base64}` is base64 of `api_key`, for HTTP Basic auth: store `user:password` as the key and send `Authorization: Basic {api_key_base64}`.
+- `token = opt record { url; headers; body_template; format; token_field; expires_field }` adds a first request that trades `api_key` / `api_secret` for a token (OAuth client credentials or refresh token). Its templates may use `{api_key} {api_secret} {api_key_base64}`. The answer's `token_field` (default `access_token`; dotted paths work) becomes `{token}` in the send request; `expires_field` (default `expires_in`, seconds; 50 minutes if missing) sets the cache time. The token is kept in memory until 60 s before it expires, and a 401 on the send drops it and retries once with a new one.
+- `success_check = opt record { json_field; equals }`: for APIs that answer 200 even on failure. The send only counts if that JSON field (compared as text, e.g. `"true"`) matches; otherwise the provider is skipped for that mail.
+
+`admin_set_mail_providers` checks the entry: https only, sizes, no control characters, and the templates must render (valid JSON for `Json`) on a sample mail. Test every new provider with `admin_test_mail`.
+
+The examples below are the whole list (the call replaces it); put them together as needed. Field names follow each provider's public API docs as we know them; confirm against the current docs before going live.
+
+Resend and Brevo are built in: see the example above.
+
+Maileroo (API key header; the endpoint and field names are to be confirmed in their docs):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "maileroo"; api_key = "<key>"; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 30 : nat32;
+    kind = variant { Custom = record {
+      url = "https://smtp.maileroo.com/api/v2/emails";
+      headers = vec { record { "X-API-Key"; "{api_key}" } };
+      body_template = "{\"from\":{\"address\":\"{from_address}\",\"display_name\":\"{from_name}\"},\"to\":[{\"address\":\"{to}\"}],\"subject\":\"{subject}\",\"html\":\"{html}\",\"plain\":\"{text}\"}";
+      format = variant { Json }; token = null; success_check = null } } };
+})' -e preview
+```
+
+Mailgun (form body plus Basic auth; the key is `api:<your private API key>`; EU accounts use `api.eu.mailgun.net`):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "mailgun"; api_key = "api:key-..."; from = "PloyBall <no-reply@mg.ployball.fun>"; enabled = true; priority = 30 : nat32;
+    kind = variant { Custom = record {
+      url = "https://api.mailgun.net/v3/mg.ployball.fun/messages";
+      headers = vec { record { "Authorization"; "Basic {api_key_base64}" } };
+      body_template = "from={from}&to={to}&subject={subject}&html={html}&text={text}";
+      format = variant { Form }; token = null; success_check = null } } };
+})' -e preview
+```
+
+SendPulse (token step: client id as `api_key`, client secret as `api_secret`; the send answers 200 with `{"result":false}` on failure, hence the success check; the SMTP API wants the html as base64 in some accounts, so test it):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "sendpulse"; api_key = "<client id>"; api_secret = opt "<client secret>"; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 30 : nat32;
+    kind = variant { Custom = record {
+      url = "https://api.sendpulse.com/smtp/emails";
+      headers = vec { record { "Authorization"; "Bearer {token}" } };
+      body_template = "{\"email\":{\"subject\":\"{subject}\",\"html\":\"{html}\",\"text\":\"{text}\",\"from\":{\"name\":\"{from_name}\",\"email\":\"{from_address}\"},\"to\":[{\"email\":\"{to}\"}]}}";
+      format = variant { Json };
+      token = opt record {
+        url = "https://api.sendpulse.com/oauth/access_token"; headers = vec {};
+        body_template = "{\"grant_type\":\"client_credentials\",\"client_id\":\"{api_key}\",\"client_secret\":\"{api_secret}\"}";
+        format = variant { Json }; token_field = null; expires_field = null };
+      success_check = opt record { json_field = "result"; equals = "true" } } } };
+})' -e preview
+```
+
+Postwing (Bearer token, `https://api.postwing.app/api/send`; the field names below are a guess from the common shape, to be confirmed against their docs before use):
+
+```bash
+icp canister call backend admin_set_mail_providers '(vec {
+  record { name = "postwing"; api_key = "<key>"; from = "PloyBall <no-reply@ployball.fun>"; enabled = true; priority = 30 : nat32;
+    kind = variant { Custom = record {
+      url = "https://api.postwing.app/api/send";
+      headers = vec { record { "Authorization"; "Bearer {api_key}" } };
+      body_template = "{\"from\":\"{from}\",\"to\":\"{to}\",\"subject\":\"{subject}\",\"html\":\"{html}\",\"text\":\"{text}\"}";
+      format = variant { Json }; token = null; success_check = null } } };
+})' -e preview
+```
+
+A generic recipe for a provider not listed: (1) find its "send one email" HTTPS endpoint, the auth scheme and the body fields in its API docs. (2) Put the auth in `headers` (`Bearer {api_key}`, `Basic {api_key_base64}`, or a custom header with `{api_key}`). (3) Write the body in `body_template` with the placeholders above; choose `Json` or `Form`. (4) If it needs an OAuth token first (client credentials or refresh token), fill `token` and use `{token}` in the send; Gmail's refresh-token flow is `url = "https://oauth2.googleapis.com/token"`, form body `client_id={api_key}&client_secret={api_secret}&refresh_token=<refresh token>&grant_type=refresh_token`, then send as Bearer to their messages endpoint (which takes a base64url RFC 822 message, so it is not a fit without a code change). (5) If it answers 200 on failure, add a `success_check`. (6) Run `admin_test_mail` and read `admin_mail_status`.
+
+Not covered: providers that need each request signed (Amazon SES with AWS SigV4, for example) or an RFC 822 message body. Those still need code.
+
+DNS for the sending domain (here `ployball.fun`; use the exact records your provider shows when you add the domain):
+
+- **SPF**: one TXT record on the domain with a single `v=spf1 ...` value that includes every sender you use, e.g. `v=spf1 include:amazonses.com include:spf.brevo.com ~all` (Resend sends through Amazon SES; Brevo, Postmark and Cloudflare list their own include in their dashboards). A domain may have only one SPF record, so merge them.
+- **DKIM**: the CNAME/TXT records each provider asks for (selector names differ per provider, so several can coexist).
+- **DMARC**: exactly one TXT record on `_dmarc.ployball.fun`, e.g. `v=DMARC1; p=none; rua=mailto:<your inbox>`. Start with `p=none`, move to `quarantine` once reports look clean.
+- **Purelymail**: leave the MX records (and the Purelymail SPF include, if you receive mail there) as they are. Providers need no MX on the root domain; if a provider insists on a bounce subdomain, it asks for records on that subdomain only.
+
+Rotate a key: create the new key at the provider, then resend the list with the new `api_key` for that provider, or send the provider with an empty `api_key` to keep the current one (matched by `name`). To switch provider, add the new one with a lower `priority` number, or set `enabled = false` on the old one. Delete the old key at the provider afterwards.
+
+Check it works and what is going on (admin only):
+
+```bash
+icp canister call backend admin_test_mail '("you@example.com")' -e preview   # returns a job id
+icp canister call backend admin_mail_status '()' -e preview
+```
+
+`admin_mail_status` lists the providers (without keys), counts of pending, sent and failed jobs, and the last 20 jobs with masked addresses, per-provider tries, the last error and the provider that sent it. The outbox keeps the last 200 finished jobs. Each outcall attaches cycles (refunded when unused), so the canister needs a cycles balance.
 
 ## 9. GitHub workflows and versions
 

@@ -13,9 +13,16 @@
 //!
 //! Because the message names the session principal and `auth_login` must come
 //! from that principal, a captured signature is useless to anyone else.
-//! Smart-wallet signatures (ERC-1271 / ERC-6492) are not accepted yet.
+//!
+//! Also supported: Solana wallets (SIWS, ed25519 over the message text, see
+//! `crate::solana`) and EVM smart wallets (ERC-1271 / ERC-6492, see
+//! `crate::smart_wallet`). The smart-wallet check needs a call to another
+//! canister, so the endpoint does it first (`smart_precheck`, async) and then
+//! hands the result to the synchronous `take_verified`.
 
 use crate::eth;
+use crate::smart_wallet::{self, EvmRpc};
+use crate::solana;
 use crate::state::{Stored, Store};
 use crate::types::*;
 use candid::Principal;
@@ -31,6 +38,34 @@ pub fn evm_identity(address_lower: &str) -> String {
 
 pub fn caip2(chain_id: u64) -> String {
     format!("eip155:{chain_id}")
+}
+
+pub fn is_solana(chain: &str) -> bool {
+    chain.starts_with("solana:")
+}
+
+/// Identity of a Solana wallet.
+pub fn solana_identity(address: &str) -> String {
+    format!("solana:{address}")
+}
+
+/// Identity of an EVM smart wallet: it exists on one chain only.
+pub fn smart_identity(chain: &str, address_lower: &str) -> String {
+    format!("{chain}:{address_lower}")
+}
+
+/// The CAIP-2 chain a challenge was made for.
+pub fn chain_of(p: &PendingAuth) -> String {
+    p.chain.clone().unwrap_or_else(|| caip2(p.chain_id))
+}
+
+/// The identities a signature for `address` on `chain` can prove.
+fn identity_candidates(chain: &str, address: &str) -> Vec<String> {
+    if is_solana(chain) {
+        vec![solana_identity(address)]
+    } else {
+        vec![evm_identity(address), smart_identity(chain, address)]
+    }
 }
 
 pub fn now_secs(now: Timestamp) -> u64 {
@@ -59,9 +94,10 @@ pub fn iso8601(now: Timestamp) -> String {
 #[allow(clippy::too_many_arguments)]
 pub fn build_message(
     domain: &str,
-    address_checksummed: &str,
+    network: &str,
+    address_display: &str,
     statement: &str,
-    chain_id: u64,
+    chain_field: &str,
     nonce: &str,
     issued_at: Timestamp,
     expires_at: Timestamp,
@@ -69,14 +105,14 @@ pub fn build_message(
     session_expires_at: Timestamp,
 ) -> String {
     format!(
-        "{domain} wants you to sign in with your Ethereum account:\n\
-         {address_checksummed}\n\
+        "{domain} wants you to sign in with your {network} account:\n\
+         {address_display}\n\
          \n\
          {statement} Session valid until {session_until}.\n\
          \n\
          URI: https://{domain}\n\
          Version: 1\n\
-         Chain ID: {chain_id}\n\
+         Chain ID: {chain_field}\n\
          Nonce: {nonce}\n\
          Issued At: {issued}\n\
          Expiration Time: {expires}\n\
@@ -89,7 +125,7 @@ pub fn build_message(
     )
 }
 
-fn valid_domain(domain: &str) -> bool {
+pub(crate) fn valid_domain(domain: &str) -> bool {
     !domain.is_empty()
         && domain.len() <= 253
         && domain.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
@@ -127,12 +163,15 @@ pub fn prepare(s: &mut Store, caller: Principal, now: Timestamp, req: PrepareSig
         return Err("sign-in must be called with a session key, not anonymously".into());
     }
     let settings = s.settings();
-    let address = eth::normalize_address(&req.address)?;
-    let chain = settings
-        .chains
-        .iter()
-        .find(|c| c.chain_id == req.chain_id && c.enabled)
-        .ok_or_else(|| format!("chain {} is not supported", req.chain_id))?;
+    let chain_id_text = match (&req.chain, req.chain_id) {
+        (Some(c), _) => c.trim().to_string(),
+        (None, Some(id)) => caip2(id),
+        (None, None) => return Err("chain is required".into()),
+    };
+    let chain = settings.chains.iter().find(|c| c.enabled && c.id() == chain_id_text).ok_or_else(|| format!("chain {chain_id_text} is not supported"))?;
+    let solana = is_solana(&chain_id_text);
+    let address = if solana { solana::normalize_address(&req.address)? } else { eth::normalize_address(&req.address)? };
+    let candidates = identity_candidates(&chain_id_text, &address);
     let domain = req.domain.trim().to_ascii_lowercase();
     if !valid_domain(&domain) {
         return Err("invalid domain".into());
@@ -142,10 +181,13 @@ pub fn prepare(s: &mut Store, caller: Principal, now: Timestamp, req: PrepareSig
     }
 
     let session_ttl = match purpose {
-        AuthPurpose::Login => session_ttl(s, s.identities.get(&evm_identity(&address)).and_then(|uid| s.user(uid)).as_ref()),
-        AuthPurpose::LinkWallet => {
-            let (session, _) = session_user(s, &caller, now).ok_or("sign in before linking another wallet")?;
-            // Linking does not extend the current session.
+        AuthPurpose::Login => session_ttl(s, candidates.iter().find_map(|i| s.identities.get(i)).and_then(|uid| s.user(uid)).as_ref()),
+        AuthPurpose::LinkWallet | AuthPurpose::StepUp => {
+            let (session, user) = session_user(s, &caller, now).ok_or("sign in first")?;
+            if purpose == AuthPurpose::StepUp && !candidates.iter().any(|i| user.identities.contains(i)) {
+                return Err("this wallet is not on your account".into());
+            }
+            // Linking and confirming do not extend the current session.
             (session.expires_at.saturating_sub(now)) / SECOND
         }
     };
@@ -155,16 +197,22 @@ pub fn prepare(s: &mut Store, caller: Principal, now: Timestamp, req: PrepareSig
     let statement = match purpose {
         AuthPurpose::Login => STATEMENT.to_string(),
         AuthPurpose::LinkWallet => format!("Link this wallet to your PloyBall account. Signed in on {}.", chain.name),
+        AuthPurpose::StepUp => "Confirm it's you on PloyBall. This does not send a transaction or cost gas.".to_string(),
     };
-    let message = build_message(&domain, &eth::to_checksum(&address), &statement, req.chain_id, &nonce, now, expires_at, &caller, session_expires_at);
+    let (network, shown, chain_field) = if solana {
+        ("Solana", address.clone(), solana::cluster_name(chain_id_text.trim_start_matches("solana:")).to_string())
+    } else {
+        ("Ethereum", eth::to_checksum(&address), chain.chain_id.to_string())
+    };
+    let message = build_message(&domain, network, &shown, &statement, &chain_field, &nonce, now, expires_at, &caller, session_expires_at);
 
     let user_id = match purpose {
         AuthPurpose::Login => None,
-        AuthPurpose::LinkWallet => session_user(s, &caller, now).map(|(session, _)| session.user_id),
+        AuthPurpose::LinkWallet | AuthPurpose::StepUp => session_user(s, &caller, now).map(|(session, _)| session.user_id),
     };
     let mut open: Vec<PendingAuth> = s.pending_auth.get(&caller).map(|p| p.0).unwrap_or_default();
     open.retain(|p| p.expires_at > now);
-    open.push(PendingAuth { purpose, address, chain_id: req.chain_id, message: message.clone(), expires_at, session_expires_at, user_id });
+    open.push(PendingAuth { purpose, address, chain_id: chain.chain_id, chain: Some(chain_id_text.clone()), message: message.clone(), expires_at, session_expires_at, user_id });
     if open.len() > MAX_OPEN_CHALLENGES {
         open.drain(..open.len() - MAX_OPEN_CHALLENGES);
     }
@@ -176,15 +224,30 @@ pub fn prepare(s: &mut Store, caller: Principal, now: Timestamp, req: PrepareSig
 /// attempt must not replace one another tab is still signing.
 const MAX_OPEN_CHALLENGES: usize = 4;
 
+/// Which identity `signature` proves for challenge `p`, if it does. `smart`
+/// is the message of a challenge whose smart-wallet signature the chain
+/// already accepted (see `smart_precheck`).
+fn proven_identity(p: &PendingAuth, signature: &str, smart: Option<&str>) -> Option<String> {
+    let chain = chain_of(p);
+    if is_solana(&chain) {
+        return solana::verify(&p.address, &p.message, signature).then(|| solana_identity(&p.address));
+    }
+    if eth::recover_personal_sign(&p.message, signature).is_ok_and(|signer| signer == p.address) {
+        return Some(evm_identity(&p.address));
+    }
+    (smart == Some(p.message.as_str())).then(|| smart_identity(&chain, &p.address))
+}
+
 /// Finds the caller's open challenge that `signature` signs, and consumes it.
-fn take_verified(s: &mut Store, caller: &Principal, now: Timestamp, purpose: AuthPurpose, signature: &str) -> Res<PendingAuth> {
+/// Returns it with the identity the signature proves.
+pub fn take_verified(s: &mut Store, caller: &Principal, now: Timestamp, purpose: AuthPurpose, signature: &str, smart: Option<&str>) -> Res<(PendingAuth, String)> {
     let mut open: Vec<PendingAuth> = s.pending_auth.get(caller).map(|p| p.0).unwrap_or_default();
     let had_any = open.iter().any(|p| p.purpose == purpose);
     open.retain(|p| p.expires_at > now);
-    let found = open.iter().position(|p| p.purpose == purpose && eth::recover_personal_sign(&p.message, signature).is_ok_and(|signer| signer == p.address));
+    let found = open.iter().enumerate().find_map(|(i, p)| (p.purpose == purpose).then(|| proven_identity(p, signature, smart)).flatten().map(|id| (i, id)));
     let result = match found {
         // One-time: the nonce cannot be used again.
-        Some(i) => Ok(open.remove(i)),
+        Some((i, identity)) => Ok((open.remove(i), identity)),
         None if open.iter().any(|p| p.purpose == purpose) => Err("signature was made by a different wallet".to_string()),
         None if had_any => Err("sign-in message expired, please try again".to_string()),
         None => Err("no sign-in in progress for this session key".to_string()),
@@ -197,13 +260,54 @@ fn take_verified(s: &mut Store, caller: &Principal, now: Timestamp, purpose: Aut
     result
 }
 
+/// Smart-wallet signatures per minute and session key (each costs an RPC call).
+const SMART_CHECKS_PER_MIN: u32 = 10;
+
+/// For an EVM challenge whose signature is not a plain EOA signature by the
+/// claimed address: asks the chain (ERC-1271 / ERC-6492) whether that wallet
+/// accepts it. Returns the message of the challenge it accepted, to pass to
+/// `take_verified`; `None` when there is nothing to check (the synchronous
+/// check then decides and gives the error).
+pub async fn smart_precheck<R: EvmRpc>(rpc: &R, caller: Principal, now: Timestamp, purpose: AuthPurpose, signature: &str) -> Res<Option<String>> {
+    let candidates: Vec<PendingAuth> = crate::state::with(|s| {
+        let open: Vec<PendingAuth> = s.pending_auth.get(&caller).map(|p| p.0).unwrap_or_default();
+        open.into_iter().filter(|p| p.purpose == purpose && p.expires_at > now && !is_solana(&chain_of(p)) && proven_identity(p, signature, None).is_none()).collect()
+    });
+    let Some(sig) = smart_wallet::decode_signature(signature) else {
+        return Ok(None);
+    };
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    crate::state::with_mut(|s| crate::account::rate_limit(s, caller, "smart_wallet", now, SMART_CHECKS_PER_MIN, 60))?;
+    let mut last_err = None;
+    for p in candidates.iter().rev() {
+        let Some(wallet) = hex::decode(p.address.trim_start_matches("0x")).ok().and_then(|b| <[u8; 20]>::try_from(b).ok()) else {
+            continue;
+        };
+        match smart_wallet::verify(rpc, &chain_of(p), &wallet, &smart_wallet::message_hash(&p.message), &sig).await {
+            Ok(true) => return Ok(Some(p.message.clone())),
+            Ok(false) => {}
+            Err(e) => last_err = Some(e),
+        }
+    }
+    match last_err {
+        Some(e) => Err(format!("could not check this wallet's signature: {e}")),
+        None => Ok(None),
+    }
+}
+
 pub fn login(s: &mut Store, caller: Principal, now: Timestamp, signature: &str) -> Res<SessionInfo> {
-    let pending = take_verified(s, &caller, now, AuthPurpose::Login, signature)?;
-    let identity = evm_identity(&pending.address);
+    login_with(s, caller, now, signature, None)
+}
+
+/// `smart`: see `take_verified`.
+pub fn login_with(s: &mut Store, caller: Principal, now: Timestamp, signature: &str, smart: Option<&str>) -> Res<SessionInfo> {
+    let (pending, identity) = take_verified(s, &caller, now, AuthPurpose::Login, signature, smart)?;
 
     let (user, new_user) = match s.identities.get(&identity).and_then(|id| s.user(id)) {
         Some(u) => (u, false),
-        None => (create_user(s, now, &identity, &identity, caip2(pending.chain_id)), true),
+        None => (create_user(s, now, &identity, &identity, chain_of(&pending)), true),
     };
     Ok(start_session(s, caller, now, user, identity, pending.chain_id, pending.session_expires_at, new_user))
 }
@@ -216,17 +320,22 @@ pub fn create_user(s: &mut Store, now: Timestamp, identity: &str, public_identit
         m.next_user_id += 1;
         id
     });
+    let is_wallet = crate::account::kind_of(identity) == Some(MethodKind::Wallet);
     let user = User {
         id,
         created_at: now,
+        main_wallet: (is_wallet && !home_chain.is_empty()).then(|| identity.to_string()),
         home_chain,
         identities: vec![identity.to_string()],
         team_id: None,
         verifications: vec![],
         session_ttl_secs: None,
         last_login_at: now,
+        user_handle: None,
+        backup_nudge_seen: None,
     };
     s.identities.insert(identity.to_string(), id);
+    s.identity_info.insert(identity.to_string(), Stored(IdentityInfo { added_at: now, last_used_at: now, label: None }));
     s.put_user(user.clone());
     s.emit(now, EventKind::UserCreated { user_id: id, identity: public_identity.to_string(), home_chain: user.home_chain.clone() });
     user
@@ -242,39 +351,45 @@ pub fn session_ttl(s: &Store, user: Option<&User>) -> u64 {
 pub fn start_session(s: &mut Store, caller: Principal, now: Timestamp, mut user: User, identity: String, chain_id: u64, expires_at: Timestamp, new_user: bool) -> SessionInfo {
     user.last_login_at = now;
     s.put_user(user.clone());
-    s.sessions.insert(caller, Stored(Session { user_id: user.id, identity, chain_id, created_at: now, expires_at }));
+    crate::account::touch_identity(s, &user, &identity, now);
+    s.sessions.insert(caller, Stored(Session { user_id: user.id, identity, chain_id, created_at: now, expires_at, device: None, verified_at: Some(now) }));
+    crate::account::cap_sessions(s, user.id, Some(caller));
     let team = user.team_id.and_then(|t| crate::teams::team_view(s, t));
     SessionInfo { user, team, session_expires_at: expires_at, new_user }
 }
 
-pub fn link_wallet(s: &mut Store, caller: Principal, now: Timestamp, signature: &str) -> Res<User> {
+pub fn link_wallet(s: &mut Store, caller: Principal, now: Timestamp, signature: &str) -> Res<AddResult> {
+    link_wallet_with(s, caller, now, signature, None)
+}
+
+/// `smart`: see `take_verified`.
+pub fn link_wallet_with(s: &mut Store, caller: Principal, now: Timestamp, signature: &str, smart: Option<&str>) -> Res<AddResult> {
     let mut user = require_user(s, &caller, now)?;
-    let pending = take_verified(s, &caller, now, AuthPurpose::LinkWallet, signature)?;
+    let (pending, identity) = take_verified(s, &caller, now, AuthPurpose::LinkWallet, signature, smart)?;
     // The session key may have signed in to another account since the link
     // was prepared (another tab): never link the wallet to that one.
     if pending.user_id != Some(user.id) {
         return Err("this link was started from another account, please try again".into());
     }
-    let identity = evm_identity(&pending.address);
     match s.identities.get(&identity) {
-        Some(owner) if owner == user.id => return Ok(user),
-        Some(_) => return Err("this wallet already belongs to another PloyBall account".into()),
+        Some(owner) if owner == user.id => return Ok(AddResult::Added(user)),
+        Some(other) => return crate::account::offer_merge(s, caller, now, &user, other, &identity),
         None => {}
     }
-    s.identities.insert(identity.clone(), user.id);
-    user.identities.push(identity.clone());
-    // An email-only account gets its first wallet's chain as its home chain.
+    crate::account::attach_identity(s, now, &mut user, &identity, None)?;
+    // An account without a wallet yet gets this one as its main wallet.
     if user.home_chain.is_empty() {
-        user.home_chain = caip2(pending.chain_id);
+        user.home_chain = chain_of(&pending);
+        user.main_wallet = Some(identity.clone());
+        s.put_user(user.clone());
     }
-    s.put_user(user.clone());
     s.emit(now, EventKind::WalletLinked { user_id: user.id, identity });
-    Ok(user)
+    Ok(AddResult::Added(user))
 }
 
 pub fn set_home_chain(s: &mut Store, caller: Principal, now: Timestamp, chain_id: u64) -> Res<User> {
     let mut user = require_user(s, &caller, now)?;
-    if !s.settings().chains.iter().any(|c| c.chain_id == chain_id && c.enabled) {
+    if !s.settings().chains.iter().any(|c| c.enabled && c.id() == caip2(chain_id)) {
         return Err(format!("chain {chain_id} is not supported"));
     }
     user.home_chain = caip2(chain_id);
@@ -311,6 +426,9 @@ pub fn cleanup(s: &mut Store, now: Timestamp) {
     for p in stale {
         s.pending_auth.remove(&p);
     }
+    crate::passkey::cleanup(s, now);
+    crate::reset::cleanup(s, now);
+    crate::account::cleanup_rates(s, now);
 }
 
 #[cfg(test)]

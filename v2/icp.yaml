@@ -30,7 +30,7 @@ canisters:
           - npm --prefix frontend run build
 
 environments:
-  # Local network: every chain enabled, any sign-in domain accepted.
+  # Local network: every chain enabled (Solana too), any sign-in domain accepted.
   - name: local
     network: local
     canisters: [backend, frontend]
@@ -46,6 +46,7 @@ environments:
           chains = opt vec {
             record { chain_id = 84532 : nat64; name = "Base Sepolia"; testnet = true; enabled = true };
             record { chain_id = 46630 : nat64; name = "Robinhood Chain Testnet"; testnet = true; enabled = true };
+            record { chain_id = 0 : nat64; name = "Solana Devnet"; testnet = true; enabled = false; caip2 = opt "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" };
           };
           housekeeping_interval_secs = opt (604800 : nat64);
         } })
@@ -63,6 +64,7 @@ environments:
           chains = opt vec {
             record { chain_id = 8453 : nat64; name = "Base"; testnet = false; enabled = true };
             record { chain_id = 4663 : nat64; name = "Robinhood Chain"; testnet = false; enabled = true };
+            record { chain_id = 0 : nat64; name = "Solana"; testnet = false; enabled = false; caip2 = opt "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" };
           };
           housekeeping_interval_secs = opt (86400 : nat64);
         } })
