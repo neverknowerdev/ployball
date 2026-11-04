@@ -16,7 +16,7 @@ import { MIN_PASSWORD_LENGTH } from "@/lib/password";
 import { isPasskeyCancel, passkeyErrorText, passkeysSupported } from "@/lib/passkey";
 import { clearLast, getLastSignIn, getLastWallet, type LastSignIn, type LastWallet } from "@/lib/storage";
 import { detectSolanaWallets, watchSolanaWallets, type SolanaWallet } from "@/lib/solana";
-import { detectedEvm, enabledChipChains, isMobileBrowser, walletConnectEnabled } from "@/lib/walletConnect";
+import { detectChip, detectedEvm, enabledChipChains, isMobileBrowser, walletConnectEnabled } from "@/lib/walletConnect";
 import { walletInfo, type ChainId } from "@/lib/wallets";
 import {
   ConfirmItsYou, FieldsSheet, MergeBlocked, MergeSheet, PasskeyNudge, SignInModal, SignMessage, WalletConnecting, WalletPicker,
@@ -60,7 +60,7 @@ type Flow =
   | { t: "signin"; step: SignInStep; email: string; error?: string; busy?: boolean; resendAt?: number }
   | { t: "nudge" }
   | { t: "error"; title: string; message: string }
-  | { t: "wallet"; purpose: WalletPurpose; chain: ChainId; error?: string; stage?: WalletStage; walletId?: string }
+  | { t: "wallet"; purpose: WalletPurpose; chain: ChainId; error?: string; stage?: WalletStage; walletId?: string; chainPicked?: boolean }
   | { t: "addEmail"; error?: string; busy?: boolean }
   | { t: "merge"; preview: MergePreview; what: OwnedWhat }
   | { t: "blocked"; other: OwnedByOther; what: OwnedWhat }
@@ -118,6 +118,17 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
     return watchSolanaWallets(update);
   }, []);
   const evm = useMemo(() => detectedEvm(connectors), [connectors]);
+
+  // The chain the user's wallet is on, so the picker opens on that chip.
+  const [detected, setDetected] = useState<ChainId | undefined>();
+  useEffect(() => {
+    if (!s.settings) return;
+    let live = true;
+    detectChip(evm, sol.length, enabledChipChains(s.settings.chains)).then((c) => live && setDetected(c));
+    return () => {
+      live = false;
+    };
+  }, [evm, sol.length, s.settings]);
 
   const close = useCallback(() => {
     attempt.current++;
@@ -186,15 +197,17 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
     [s, after, finish, close],
   );
 
+  const firstChain = useCallback((): ChainId => detected ?? (s.settings ? enabledChipChains(s.settings.chains)[0] : undefined) ?? "base", [s.settings, detected]);
+
   const startAdd = useCallback<AuthFlowApi["startAdd"]>(
     (kind, o = {}) => {
       opts.current = o;
       if (kind === "wallet") {
-        setFlow({ t: "wallet", purpose: "add", chain: (s.settings ? enabledChipChains(s.settings.chains)[0] : undefined) ?? "base" });
+        setFlow({ t: "wallet", purpose: "add", chain: firstChain() });
       } else if (kind === "email") setFlow({ t: "addEmail" });
       else addPasskeyNow("add");
     },
-    [s.settings, addPasskeyNow],
+    [firstChain, addPasskeyNow],
   );
 
   const requestStepUp = useCallback(
@@ -227,7 +240,12 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
     setFlow(null);
   }, []);
 
-  const firstChain = useCallback((): ChainId => (s.settings ? enabledChipChains(s.settings.chains)[0] : undefined) ?? "base", [s.settings]);
+
+  // Detection can finish after the picker opened: move to the detected chip
+  // unless the user already picked one.
+  useEffect(() => {
+    if (detected) setFlow((f) => (f?.t === "wallet" && !f.chainPicked && !f.stage && !f.walletId && f.chain !== detected ? { ...f, chain: detected } : f));
+  }, [detected]);
 
   // ---- sign-in screen -----------------------------------------------------
 
@@ -347,9 +365,9 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
         onWallet={() => {
           const lw = last.lw;
           if (lastUsed?.kind === "wallet" && lw) pickWallet(lw.walletId, "signin", lw.chain);
-          else setFlow({ t: "wallet", purpose: "signin", chain: lw?.chain ?? firstChain() });
+          else setFlow({ t: "wallet", purpose: "signin", chain: detected ?? lw?.chain ?? firstChain() });
         }}
-        onOtherWallet={() => setFlow({ t: "wallet", purpose: "signin", chain: last.lw?.chain ?? firstChain() })}
+        onOtherWallet={() => setFlow({ t: "wallet", purpose: "signin", chain: detected ?? last.lw?.chain ?? firstChain() })}
         onForgot={() => patch({ step: "forgot", error: undefined })}
         onSendReset={() => sendReset(email)}
         onBackToSignIn={() => patch({ step: "start", error: undefined })}
@@ -392,7 +410,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
       <WalletPicker
         title={wallet.purpose === "signin" ? "Connect a wallet" : wallet.purpose === "add" ? "Add a wallet" : "Confirm with a wallet"}
         chain={wallet.chain}
-        onChainChange={(chain) => setFlow({ ...wallet, chain, error: undefined })}
+        onChainChange={(chain) => setFlow({ ...wallet, chain, error: undefined, chainPicked: true })}
         onPick={(id) => pickWallet(id, wallet.purpose, wallet.chain)}
         onBack={signInCtx ? () => setFlow({ t: "signin", step: "start", email: "" }) : undefined}
         onClose={close}

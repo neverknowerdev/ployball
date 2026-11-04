@@ -102,6 +102,38 @@ export async function connectWallet(chain: ChainId, walletId: string): Promise<W
   return { kind: 'evm', address, sign: (message) => signMessage(wagmiConfig, { account: address, connector, message }) };
 }
 
+/**
+ * Guesses the chain chip from the browser, without asking for any permission:
+ * the chain of an already connected EVM wallet, else the chain an installed EVM
+ * wallet is on (`eth_chainId` needs no approval), else Solana when only Solana
+ * wallets are installed. Returns undefined when nothing matches an enabled chip.
+ */
+export async function detectChip(
+  evm: readonly { connector: Connector }[],
+  solanaWallets: number,
+  enabled: readonly ChainId[],
+): Promise<ChainId | undefined> {
+  const pick = (id?: number) => {
+    const c = id ? chipFor(`eip155:${id}`) : undefined;
+    return c && enabled.includes(c) ? c : undefined;
+  };
+  const connected = pick(getAccount(wagmiConfig).chainId);
+  if (connected) return connected;
+  for (const d of evm) {
+    try {
+      const provider = (await d.connector.getProvider()) as { request?: (a: { method: string }) => Promise<unknown> } | undefined;
+      if (!provider?.request) continue;
+      const hex = await Promise.race([provider.request({ method: 'eth_chainId' }), new Promise((r) => setTimeout(() => r(undefined), 800))]);
+      const c = typeof hex === 'string' ? pick(parseInt(hex, 16)) : undefined;
+      if (c) return c;
+    } catch {
+      // A wallet that refuses or is locked tells us nothing; try the next one.
+    }
+  }
+  if (evm.length === 0 && solanaWallets > 0 && enabled.includes('solana')) return 'solana';
+  return undefined;
+}
+
 /** Disconnects every EVM wallet (after sign-out, so a remembered wallet doesn't sign in again). */
 export async function disconnectWallets() {
   for (const c of [...wagmiConfig.state.connections.values()].map((x) => x.connector)) {
