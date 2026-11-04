@@ -62,8 +62,19 @@ interface FoulMark {
     players: number[];
 }
 const modeClass = (mode: MoveType | undefined) => (mode ? mode.toLowerCase() : '');
-/** On a penalty kick the keeper's tackle is shown as "Save"; it is still a tackle. */
-const modeLabel = (board: { penalty?: unknown }, mode: MoveType): string => (board.penalty != null && mode === MoveType.Tackle ? 'Save' : mode);
+/** The keeper's own goal line: x = 1 for team 1, x = 15 for team 2. */
+const goalLineX = (side: Side) => (side === Side.Team1 ? 1 : 15);
+/** A keeper's tackle that ends on its own goal line is shown as a "Save"
+ *  (in the engine it is still a tackle). On a penalty every keeper move is a
+ *  save. Other tackles stay "Tackle". */
+const isSave = (board: Board, side: Side, playerId: number, mode: MoveType, cell: Pos) =>
+    mode === MoveType.Tackle && roleOf(board, side, playerId) === 'Keeper' && cell.x === goalLineX(side);
+const modeLabel = (board: Board, side: Side, playerId: number, mode: MoveType, cells: Pos[]): string => {
+    if (mode !== MoveType.Tackle || roleOf(board, side, playerId) !== 'Keeper') return mode;
+    const saves = cells.filter((c) => isSave(board, side, playerId, mode, c)).length;
+    if (board.penalty != null || (saves > 0 && saves === cells.length)) return 'Save';
+    return saves > 0 ? 'Save (goal line) / Tackle' : 'Tackle';
+};
 
 /** A resolved turn replayed in the browser: the stored moves and clash
  * results run through the engine give the frames to animate. */
@@ -705,7 +716,7 @@ export default function GamePage() {
                         <div className="mt-2 text-center text-sm text-gray-700">
                             {selected && currentMode
                                 ? <>
-                                    {roleOf(game.board, mySide!, selected.id)} {selected.id}: <b>{modeLabel(game.board, currentMode)}</b>{modes.length > 1 && <> (tap again for {modes.filter((m) => m !== currentMode).map((m) => modeLabel(game.board, m)).join(' / ')})</>}
+                                    {roleOf(game.board, mySide!, selected.id)} {selected.id}: <b>{modeLabel(game.board, mySide!, selected.id, currentMode, highlighted)}</b>{modes.length > 1 && <> (tap again for {modes.filter((m) => m !== currentMode).map((m) => (m === MoveType.Tackle && roleOf(game.board, mySide!, selected.id) === 'Keeper' ? 'Save / Tackle' : m)).join(' / ')})</>}
                                     {isOffBalance(game.board, mySide!, selected.id) && <span className="ml-2 font-semibold text-violet-700">Off balance: can tackle again next turn</span>}
                                 </>
                                 : <>{planned.length} move{planned.length === 1 ? '' : 's'} planned. Tap a player to plan a move.</>}

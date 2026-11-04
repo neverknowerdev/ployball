@@ -158,7 +158,7 @@ export default function RulesOfGame() {
                         <li><strong>Forward</strong>: shot 5, pass 3, run 2, cannot tackle</li>
                         <li><strong>Midfielder</strong>: shot 4, pass 5, run 2, tackle 1</li>
                         <li><strong>Defender</strong>: shot 2, pass 3, run 2, tackle 1 or 2</li>
-                        <li><strong>Goalkeeper</strong>: cannot shoot, pass 2, run 2, tackle 1 (or 2, straight up or down along its own goal line only)</li>
+                        <li><strong>Goalkeeper</strong>: cannot shoot, pass 2, run 2, tackle 1 (or 2, straight up or down along its own goal line only). A keeper tackle that ends on its own goal line is called a <strong>Save</strong>; any other keeper tackle is a tackle</li>
                     </ul>
 
                     <h4 className="text-lg font-medium mt-3 mb-1">1. RUN</h4>
