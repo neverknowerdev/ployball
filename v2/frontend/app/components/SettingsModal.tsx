@@ -1,14 +1,15 @@
 'use client';
 
-// Settings: the team colour (stored on the team, everyone sees them) and
-// how players are drawn on the pitch (this device only).
+// Settings: the team colour and formation (stored on the team, everyone
+// sees them) and how players are drawn on the pitch (this device only).
 
 import { useEffect, useMemo, useState } from 'react';
 import { Side, type Board } from '@/lib/backend';
-import { DEFAULT_TEAM_COLOR_ID, resolveKits, TEAM_COLORS } from '@/lib/kits';
+import { DEFAULT_FORMATION, DEFAULT_TEAM_COLOR_ID, homeKit, resolveKits, TEAM_COLORS } from '@/lib/kits';
 import { PITCH_THEMES, type PitchTheme } from '@/lib/pitchTheme';
 import { Pitch } from '@/app/game/Pitch';
 import { TeamColorField } from './TeamColorPicker';
+import { FormationPicker } from './FormationPicker';
 
 const p = (x: number, y: number) => ({ x, y });
 
@@ -25,21 +26,26 @@ export interface SettingsModalProps {
     onClose: () => void;
     /** The team's stored colour; undefined if never picked. */
     teamColor?: number;
-    /** Saves a new colour; undefined when there is no team yet. */
-    onSaveColor?: (color: number) => Promise<void>;
+    /** The team's stored formation id; undefined if never picked (2-2-1). */
+    teamFormation?: number;
+    /** Saves what changed; undefined when there is no team yet. */
+    onSaveTeam?: (changes: { color?: number; formation?: number }) => Promise<void>;
     theme: PitchTheme;
     onTheme: (t: PitchTheme) => void;
 }
 
-export function SettingsModal({ isOpen, onClose, teamColor, onSaveColor, theme, onTheme }: SettingsModalProps) {
+export function SettingsModal({ isOpen, onClose, teamColor, teamFormation, onSaveTeam, theme, onTheme }: SettingsModalProps) {
     const stored = teamColor ?? DEFAULT_TEAM_COLOR_ID[Side.Team1];
     const [color, setColor] = useState(stored);
+    const storedFormation = teamFormation ?? DEFAULT_FORMATION;
+    const [formation, setFormation] = useState(storedFormation);
     const [saving, setSaving] = useState(false);
     useEffect(() => {
         if (isOpen) {
             setColor(stored);
+            setFormation(storedFormation);
         }
-    }, [isOpen, stored]);
+    }, [isOpen, stored, storedFormation]);
 
     // Preview: your team at home (light) against a team in the same colour away (dark).
     const kits = useMemo(() => resolveKits(TEAM_COLORS[color].hex, TEAM_COLORS[color].hex), [color]);
@@ -47,10 +53,14 @@ export function SettingsModal({ isOpen, onClose, teamColor, onSaveColor, theme, 
     if (!isOpen) return null;
 
     const save = async () => {
-        if (onSaveColor && (color !== stored || teamColor === undefined)) {
+        const changes = {
+            color: color !== stored || teamColor === undefined ? color : undefined,
+            formation: formation !== storedFormation ? formation : undefined,
+        };
+        if (onSaveTeam && (changes.color !== undefined || changes.formation !== undefined)) {
             setSaving(true);
             try {
-                await onSaveColor(color);
+                await onSaveTeam(changes);
             } finally {
                 setSaving(false);
             }
@@ -72,7 +82,7 @@ export function SettingsModal({ isOpen, onClose, teamColor, onSaveColor, theme, 
                 </div>
 
                 <div className="p-5 space-y-5">
-                    {onSaveColor && (
+                    {onSaveTeam && (
                         <div>
                             <div className="text-sm font-medium text-gray-700 mb-2">Team colour</div>
                             <TeamColorField
@@ -80,6 +90,19 @@ export function SettingsModal({ isOpen, onClose, teamColor, onSaveColor, theme, 
                                 onChange={setColor}
                                 disabled={saving}
                                 hint="Everyone sees it; games already running keep theirs."
+                            />
+                        </div>
+                    )}
+
+                    {onSaveTeam && (
+                        <div>
+                            <div className="text-sm font-medium text-gray-700 mb-2">Formation</div>
+                            <FormationPicker
+                                value={formation}
+                                onChange={setFormation}
+                                disabled={saving}
+                                color={homeKit(TEAM_COLORS[color].hex).shirt}
+                                hint="It applies from your next game."
                             />
                         </div>
                     )}

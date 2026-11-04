@@ -17,6 +17,8 @@ fn game_team(s: &Store, team_id: TeamId) -> GameTeam {
 
 pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, mode: GameMode) -> GameId {
     let settings = s.settings();
+    let formation_of = |t| s.team(t).and_then(|t| t.formation).unwrap_or(0);
+    let (formation1, formation2) = (formation_of(team1), formation_of(team2));
     let id = s.update_meta(|m| {
         let id = m.next_game_id;
         m.next_game_id += 1;
@@ -33,7 +35,7 @@ pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, m
         score2: 0,
         turns_played: 0,
         max_turns: settings.max_turns,
-        board: new_game_board_for(0, 0),
+        board: new_game_board_for(formation1, formation2),
         pending1: None,
         pending2: None,
         created_at: now,
@@ -43,8 +45,8 @@ pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, m
         version: 1,
         history_hash: vec![0; 32],
         rules_version: Some(RULES_VERSION),
-        formation1: Some(0),
-        formation2: Some(0),
+        formation1: Some(formation1),
+        formation2: Some(formation2),
         penalty_turns: Some(0),
     };
     for t in [team1, team2] {

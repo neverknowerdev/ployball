@@ -58,13 +58,15 @@ export default function App() {
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [pitchTheme, setPitchTheme] = usePitchTheme();
-  const saveTeamColor = useCallback(async (color: number) => {
+  const saveTeam = useCallback(async ({ color, formation }: { color?: number; formation?: number }) => {
     try {
-      ok(await api().set_team_color(color));
-      await refresh();
-      toast.success("Team colour saved", { position: "top-center", autoClose: 2000 });
+      if (color !== undefined) ok(await api().set_team_color(color));
+      if (formation !== undefined) ok(await api().set_team_formation(formation));
+      toast.success("Team settings saved", { position: "top-center", autoClose: 2000 });
     } catch (error) {
-      toast.error("Could not save the colour: " + errorText(error), { position: "top-center", autoClose: 5000 });
+      toast.error("Could not save team settings: " + errorText(error), { position: "top-center", autoClose: 5000 });
+    } finally {
+      await refresh();
     }
   }, [refresh]);
   const [isCreatingTeam, setIsCreatingTeam] = useState(false);
@@ -161,7 +163,7 @@ export default function App() {
     playNav.go(HUB);
   }, [teamInfo, playNav]);
 
-  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string, colorId: number) => {
+  const handleCreateTeam = useCallback(async (teamName: string, countryIndex: string, colorId: number, formation: number) => {
     if (!address && !session) {
       showSignIn();
       return;
@@ -177,7 +179,7 @@ export default function App() {
       // Signed in with email already, or one wallet signature starts the
       // session; the canister records the chain a wallet signed in from.
       await ensureSignedIn();
-      ok(await api().create_team(teamName, countryIndexNum, colorId));
+      ok(await api().create_team(teamName, countryIndexNum, colorId, formation));
       await refresh();
 
       toast.success(`Team "${teamName}" created successfully!`, {
@@ -259,7 +261,7 @@ export default function App() {
       <div className="absolute top-4 right-4 z-20">
         <div className="flex items-center space-x-2">
           {session && (
-            <HeaderAccountMenu label={teamInfo?.name ?? "Player"} detail={email ?? (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : undefined)} onAccount={() => router.push("/account/")} onSignOut={() => signOut()} />
+            <HeaderAccountMenu label={teamInfo?.name ?? "Player"} detail={email ?? (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : undefined)} onAccount={() => router.push("/account/")} onTeamSettings={teamInfo ? () => setIsSettingsOpen(true) : undefined} onSignOut={() => signOut()} />
           )}
           {!session && !isConnected && (
             <button
@@ -465,7 +467,8 @@ export default function App() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         teamColor={teamInfo?.color}
-        onSaveColor={session && teamInfo ? saveTeamColor : undefined}
+        teamFormation={teamInfo?.formation}
+        onSaveTeam={session && teamInfo ? saveTeam : undefined}
         theme={pitchTheme}
         onTheme={setPitchTheme}
       />

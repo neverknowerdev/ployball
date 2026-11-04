@@ -647,6 +647,8 @@ type SyncState = variant {
 type TeamView = record {
   id : nat64;
   goals_for : nat64;
+  // Formation id, `None` means 0 (2-2-1).
+  formation : opt nat8;
   country : nat16;
   // Results of the last finished games, newest first (at most 5).
   form : vec Outcome;
@@ -772,7 +774,7 @@ service : (opt InitArgs) -> {
   // Opens a lobby. The code comes from `raw_rand`, so it can't be guessed
   // from other codes or from timing.
   create_lobby : (LobbyOpts) -> (Result_12);
-  create_team : (text, nat16, opt nat8) -> (Result_13);
+  create_team : (text, nat16, opt nat8, opt nat8) -> (Result_13);
   dismiss_backup_nudge : () -> (Result_1);
   // Whether an email already has an account, for the sign-in "Continue" step.
   // An update call so it can be rate-limited (20 per minute per caller).
@@ -833,6 +835,10 @@ service : (opt InitArgs) -> {
   // home side wears a light shade of it and the away side a dark shade.
   // Games already running keep their colours.
   set_team_color : (nat8) -> (Result_13);
+  // Change the caller's team formation (0 = 2-2-1, 1 = 3-1-1, 2 = 1-3-1,
+  // 3 = 2-1-2). It applies from the next game; games already running keep
+  // the formations they started with.
+  set_team_formation : (nat8) -> (Result_13);
   sign_out : () -> ();
   sign_out_device : (text) -> (Result_1);
   // Signs out every other device; returns how many. Needs a recent proof.

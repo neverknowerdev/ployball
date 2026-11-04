@@ -1,0 +1,58 @@
+'use client';
+
+import { FORMATIONS, Role } from '@/lib/kits';
+
+const COLUMN_X: Record<Role, number> = { [Role.Goalkeeper]: 7, [Role.Defender]: 25, [Role.Midfielder]: 43, [Role.Forward]: 61 };
+const W = 68;
+const H = 46;
+
+/** A tiny half pitch (own goal on the left) with one dot per player, by role. */
+export function FormationDiagram({ roles, color = '#ffffff', className }: { roles: Role[]; color?: string; className?: string }) {
+    const columns = new Map<Role, number>();
+    roles.forEach((r) => columns.set(r, (columns.get(r) ?? 0) + 1));
+    const seen = new Map<Role, number>();
+    return (
+        <svg viewBox={`0 0 ${W} ${H}`} className={className} aria-hidden="true">
+            <rect x="0.5" y="0.5" width={W - 1} height={H - 1} rx="3" fill="#2f7d3b" stroke="#ffffff66" />
+            <line x1={W - 0.5} y1="0" x2={W - 0.5} y2={H} stroke="#ffffffaa" />
+            <rect x="0.5" y={H / 2 - 9} width="8" height="18" fill="none" stroke="#ffffff66" />
+            {roles.map((role, i) => {
+                const n = columns.get(role) ?? 1;
+                const k = seen.get(role) ?? 0;
+                seen.set(role, k + 1);
+                const y = (H * (k + 1)) / (n + 1);
+                return (
+                    <g key={i}>
+                        <circle cx={COLUMN_X[role]} cy={y} r="4.2" fill={color} stroke="#0f172a" strokeWidth="1" />
+                    </g>
+                );
+            })}
+        </svg>
+    );
+}
+
+/** The four formations as cards with a diagram; `value` is a formation id. */
+export function FormationPicker({ value, onChange, disabled, color, hint }: { value: number; onChange: (id: number) => void; disabled?: boolean; color?: string; hint?: string }) {
+    return (
+        <div className="space-y-2" data-testid="formations">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Formation">
+                {FORMATIONS.map((f) => (
+                    <button
+                        key={f.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={value === f.id}
+                        disabled={disabled}
+                        onClick={() => onChange(f.id)}
+                        className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border-2 text-gray-800 disabled:opacity-50 ${value === f.id ? 'border-green-700 bg-green-50' : 'border-gray-200 hover:border-gray-400 bg-white'}`}
+                    >
+                        <FormationDiagram roles={f.roles} color={color} className="w-full h-auto" />
+                        <span className="text-sm font-bold leading-none">{f.name}</span>
+                        <span className="text-[11px] text-gray-500 leading-none">{f.label}</span>
+                    </button>
+                ))}
+            </div>
+            <p className="text-xs text-gray-500">How your team lines up at kick-off: defenders, midfielders and forwards, with the keeper always in goal. {hint ?? 'You can change it later in Settings.'}</p>
+        </div>
+    );
+}

@@ -33,15 +33,30 @@ export const ROLE_NAMES: Record<Role, string> = {
     [Role.Forward]: 'Forward',
 };
 
-/** Player ids by role in formation 0: 0 keeper, 1-2 defenders, 3-4 midfielders, 5 forward. */
-const FORMATION_ROLES: Record<number, Role[]> = {
-    0: [Role.Goalkeeper, Role.Defender, Role.Defender, Role.Midfielder, Role.Midfielder, Role.Forward],
-};
+const { Goalkeeper: GK, Defender: DF, Midfielder: MF, Forward: FW } = Role;
+
+/**
+ * The formations a team can line up in, by id (the canister stores the id).
+ * Roles by player id match the engine's `formation_roles`: player 0 is always
+ * the keeper and player 5 always a forward.
+ */
+export const FORMATIONS: { id: number; name: string; label: string; roles: Role[] }[] = [
+    { id: 0, name: '2-2-1', label: 'Balanced', roles: [GK, DF, DF, MF, MF, FW] },
+    { id: 1, name: '3-1-1', label: 'Wall', roles: [GK, DF, DF, DF, MF, FW] },
+    { id: 2, name: '1-3-1', label: 'Diamond', roles: [GK, DF, MF, MF, MF, FW] },
+    { id: 3, name: '2-1-2', label: 'Twin strikers', roles: [GK, DF, DF, MF, FW, FW] },
+];
+
+export const DEFAULT_FORMATION = 0;
+
+/** The formation with this id; unknown ids use formation 0, as the engine does. */
+export function formationOf(id: number | undefined): (typeof FORMATIONS)[number] {
+    return FORMATIONS[id ?? 0] ?? FORMATIONS[0];
+}
 
 /** The role of a player id in a formation (unknown formations use formation 0, as the engine does). */
 export function roleOf(playerId: number, formation = 0): Role {
-    const roles = FORMATION_ROLES[formation] ?? FORMATION_ROLES[0];
-    return roles[playerId] ?? Role.Midfielder;
+    return formationOf(formation).roles[playerId] ?? Role.Midfielder;
 }
 
 /**

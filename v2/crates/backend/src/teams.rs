@@ -5,7 +5,7 @@ use crate::state::Store;
 use crate::types::*;
 use candid::Principal;
 use ployball_engine::rating::Rating;
-use ployball_engine::Side;
+use ployball_engine::{Side, FORMATIONS};
 
 pub const NAME_MIN: usize = 3;
 pub const NAME_MAX: usize = 24;
@@ -15,6 +15,13 @@ pub const TEAM_COLORS: u8 = 12;
 fn check_color(color: Option<u8>) -> Res<()> {
     match color {
         Some(c) if c >= TEAM_COLORS => Err(format!("team colour must be below {TEAM_COLORS}")),
+        _ => Ok(()),
+    }
+}
+
+fn check_formation(formation: Option<u8>) -> Res<()> {
+    match formation {
+        Some(f) if f >= FORMATIONS => Err(format!("formation must be below {FORMATIONS}")),
         _ => Ok(()),
     }
 }
@@ -31,8 +38,9 @@ pub fn clean_name(name: &str) -> Res<String> {
     Ok(collapsed)
 }
 
-pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: String, country: u16, color: Option<u8>) -> Res<TeamView> {
+pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: String, country: u16, color: Option<u8>, formation: Option<u8>) -> Res<TeamView> {
     check_color(color)?;
+    check_formation(formation)?;
     let mut user = require_user(s, &caller, now)?;
     if user.team_id.is_some() {
         return Err("you already have a team".into());
@@ -65,6 +73,7 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
         glicko: None,
         rated_at: None,
         color,
+        formation,
     };
     s.put_team(team);
     s.team_names.insert(key, id);
@@ -80,6 +89,16 @@ pub fn set_color(s: &mut Store, caller: Principal, now: Timestamp, color: u8) ->
     let id = user.team_id.ok_or("you have no team")?;
     let mut team = s.team(id).ok_or("team not found")?;
     team.color = Some(color);
+    s.put_team(team);
+    Ok(team_view(s, id).expect("team exists"))
+}
+
+pub fn set_formation(s: &mut Store, caller: Principal, now: Timestamp, formation: u8) -> Res<TeamView> {
+    check_formation(Some(formation))?;
+    let user = require_user(s, &caller, now)?;
+    let id = user.team_id.ok_or("you have no team")?;
+    let mut team = s.team(id).ok_or("team not found")?;
+    team.formation = Some(formation);
     s.put_team(team);
     Ok(team_view(s, id).expect("team exists"))
 }
@@ -127,6 +146,7 @@ pub fn view_of(s: &Store, t: &Team) -> TeamView {
         created_at: t.created_at,
         form: form(s, t.id),
         color: t.color,
+        formation: t.formation,
     }
 }
 

@@ -63,6 +63,7 @@ function ColorPicker({ label, value, onChange, exclude }: { label: string; value
 export default function PitchPreview() {
     const [c1, setC1] = useState(DEFAULT_TEAM_COLOR_ID[Side.Team1]);
     const [c2, setC2] = useState(DEFAULT_TEAM_COLOR_ID[Side.Team2]);
+    const [f1, setF1] = useState(0);
     const [createOpen, setCreateOpen] = useState(false);
     const [mine, setMine] = useState<'team1' | 'team2' | 'none'>('team1');
     const mySide = mine === 'team1' ? Side.Team1 : mine === 'team2' ? Side.Team2 : undefined;
@@ -136,7 +137,8 @@ export default function PitchPreview() {
                         isOpen={settingsOpen}
                         onClose={() => setSettingsOpen(false)}
                         teamColor={c1}
-                        onSaveColor={async (color) => setC1(color)}
+                        teamFormation={f1}
+                        onSaveTeam={async ({ color, formation }) => { if (color !== undefined) setC1(color); if (formation !== undefined) setF1(formation); }}
                         theme={theme}
                         onTheme={setTheme}
                     />

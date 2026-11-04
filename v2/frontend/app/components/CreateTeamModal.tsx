@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import countriesData from "../../public/countryList.json";
 import { TeamColorField } from "./TeamColorPicker";
-import { randomTeamColor } from "@/lib/kits";
+import { DEFAULT_FORMATION, homeKit, randomTeamColor, TEAM_COLORS } from "@/lib/kits";
+import { FormationPicker } from "./FormationPicker";
 
 interface Country {
     index: number;
@@ -14,7 +15,7 @@ interface Country {
 interface CreateTeamModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSubmit: (teamName: string, countryIndex: string, colorId: number) => void;
+    onSubmit: (teamName: string, countryIndex: string, colorId: number, formation: number) => void;
     isLoading?: boolean;
     defaultTeamName?: string;
 }
@@ -27,8 +28,12 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
     const [selectedCountry, setSelectedCountry] = useState("");
     // A random colour as the default; the player can change it.
     const [colorId, setColorId] = useState(0);
+    const [formation, setFormation] = useState(DEFAULT_FORMATION);
     useEffect(() => {
-        if (isOpen) setColorId(randomTeamColor());
+        if (isOpen) {
+            setColorId(randomTeamColor());
+            setFormation(DEFAULT_FORMATION);
+        }
     }, [isOpen]);
     const [errors, setErrors] = useState<{ teamName?: string; country?: string }>({});
 
@@ -64,7 +69,7 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
         e.preventDefault();
 
         if (validateForm()) {
-            onSubmit(teamName.trim(), selectedCountry.toString(), colorId);
+            onSubmit(teamName.trim(), selectedCountry.toString(), colorId, formation);
         }
     };
 
@@ -151,6 +156,12 @@ export function CreateTeamModal({ isOpen, onClose, onSubmit, isLoading = false, 
                     <div>
                     <span className="block text-sm font-medium text-gray-700 mb-2">Team Colour</span>
                     <TeamColorField value={colorId} onChange={setColorId} disabled={isLoading} />
+                    </div>
+
+                    {/* Formation */}
+                    <div>
+                        <span className="block text-sm font-medium text-gray-700 mb-2">Formation</span>
+                        <FormationPicker value={formation} onChange={setFormation} disabled={isLoading} color={homeKit(TEAM_COLORS[colorId].hex).shirt} />
                     </div>
 
                     {/* Action Buttons */}

@@ -604,6 +604,9 @@ pub struct Team {
     /// Kit colour: index into the frontend's fixed palette (`0..TEAM_COLORS`).
     /// `None` means the team never chose one; the frontend shows a default.
     pub color: Option<u8>,
+    /// Formation id (`0..FORMATIONS`: 2-2-1, 3-1-1, 1-3-1, 2-1-2) the team
+    /// lines up in at kick-off; `None` means 0 (2-2-1).
+    pub formation: Option<u8>,
 }
 
 impl Team {
@@ -642,6 +645,8 @@ pub struct TeamView {
     pub form: Vec<Outcome>,
     /// Kit colour palette index, `None` if never chosen.
     pub color: Option<u8>,
+    /// Formation id, `None` means 0 (2-2-1).
+    pub formation: Option<u8>,
 }
 
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

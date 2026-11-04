@@ -657,10 +657,10 @@ fn a_merge_releases_the_folded_teams_lobbies() {
     // A has history and hosts a lobby; B's empty team sits in it and hosts its own.
     let wa = Wallet::new(7);
     wa.sign_in(8453, T0);
-    state::with_mut(|s| teams::create_team(s, wa.session, T0, "Red Lions".into(), 1, None)).unwrap();
+    state::with_mut(|s| teams::create_team(s, wa.session, T0, "Red Lions".into(), 1, None, None)).unwrap();
     give_history(&user_of(wa.session, T0));
     email_user(1, "b@example.com", T0 + SECOND);
-    let tb = state::with_mut(|s| teams::create_team(s, session(1), T0, "Empty FC".into(), 2, None)).unwrap();
+    let tb = state::with_mut(|s| teams::create_team(s, session(1), T0, "Empty FC".into(), 2, None, None)).unwrap();
     let a_lobby = state::with_mut(|s| lobbies::create(s, wa.session, T0, public(), &rnd(1))).unwrap();
     state::with_mut(|s| lobbies::join(s, session(1), T0, &a_lobby.code)).unwrap();
     // B's own lobby: B also sits in A's, which is allowed (host one, sit in one).
@@ -679,7 +679,7 @@ fn a_merge_releases_the_folded_teams_lobbies() {
     // The free seat can be taken again.
     let c = Wallet::new(11);
     c.sign_in(8453, T0);
-    state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 3, None)).unwrap();
+    state::with_mut(|s| teams::create_team(s, c.session, T0, "Green Owls".into(), 3, None, None)).unwrap();
     state::with_mut(|s| lobbies::join(s, c.session, T0 + 3 * SECOND, &a_lobby.code)).unwrap();
 }
 
@@ -688,10 +688,10 @@ fn an_empty_account_is_folded_into_the_one_with_history() {
     // Account A: wallet + team with games. Account B: email, empty, with a team name to free.
     let wa = Wallet::new(7);
     wa.sign_in(8453, T0);
-    let ta = state::with_mut(|s| teams::create_team(s, wa.session, T0, "Red Lions".into(), 1, None)).unwrap();
+    let ta = state::with_mut(|s| teams::create_team(s, wa.session, T0, "Red Lions".into(), 1, None, None)).unwrap();
     give_history(&user_of(wa.session, T0));
     let b = email_user(1, "b@example.com", T0 + SECOND);
-    state::with_mut(|s| teams::create_team(s, session(1), T0, "Empty FC".into(), 2, None)).unwrap();
+    state::with_mut(|s| teams::create_team(s, session(1), T0, "Empty FC".into(), 2, None, None)).unwrap();
     state::with_mut(|s| email::login(s, session(2), T0, creds("b@example.com", "pw"))).unwrap();
     assert!(state::with(|s| s.team_names.contains_key(&"empty fc".to_string())));
 
@@ -727,10 +727,10 @@ fn an_empty_account_is_folded_into_the_one_with_history() {
 fn merge_is_blocked_when_both_accounts_have_history_and_expires_after_five_minutes() {
     let wa = Wallet::new(7);
     wa.sign_in(8453, T0);
-    state::with_mut(|s| teams::create_team(s, wa.session, T0, "Red Lions".into(), 1, None)).unwrap();
+    state::with_mut(|s| teams::create_team(s, wa.session, T0, "Red Lions".into(), 1, None, None)).unwrap();
     give_history(&user_of(wa.session, T0));
     email_user(1, "b@example.com", T0);
-    state::with_mut(|s| teams::create_team(s, session(1), T0, "Blue Hawks".into(), 2, None)).unwrap();
+    state::with_mut(|s| teams::create_team(s, session(1), T0, "Blue Hawks".into(), 2, None, None)).unwrap();
     give_history(&user_of(session(1), T0));
 
     let wallet_b = Wallet { session: session(1), ..Wallet::new(7) };
