@@ -58,7 +58,7 @@ impl Wallet {
 
 fn keeper_stays(side: Side) -> Vec<Move> {
     let x = if side == Side::Team1 { 1 } else { 15 };
-    vec![Move { player_id: 0, move_type: MoveType::Tackle, from: Pos::new(x, 5), to: Pos::new(x, 5) }]
+    vec![Move { player_id: 0, move_type: MoveType::Hold, from: Pos::new(x, 5), to: Pos::new(x, 5) }]
 }
 
 fn setup_two_teams() -> (Wallet, Wallet, TeamId, TeamId) {

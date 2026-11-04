@@ -27,8 +27,14 @@ type AddResult = variant {
 type Board = record {
   team1 : vec Pos;
   team2 : vec Pos;
+  // Formation ids, which give each player's role; `None` means 0.
+  formation1 : opt nat8;
+  formation2 : opt nat8;
   ball : Pos;
   ball_owner : opt Side;
+  // Players who may not tackle this turn: bit `id` for team 1, bit
+  // `8 + id` for team 2. `None` when nobody is off balance.
+  off_balance : opt nat16;
 };
 // How a request body template is rendered.
 type BodyFormat = variant {
@@ -57,8 +63,10 @@ type ChainSyncOverview = record {
   failed : nat64;
   synced : nat64;
 };
-// A contested ball: both teams have a player on the ball's cell. The result
-// is recorded so a turn can be replayed under any later rules.
+// A contest for the ball and its result, recorded so a turn can be replayed
+// under any later rules. Either a duel (players of both teams on the ball's
+// cell) or an interception (one defender in the path of a pass or shot;
+// the other side's player is `NO_PLAYER`).
 type Clash = record {
   team2_player : nat8;
   // Index of the resolution step (loop iteration) the clash happened in.
@@ -422,7 +430,14 @@ type Move = record {
   move_type : MoveType;
   from : Pos;
 };
-type MoveType = variant { Run; Pass; Shot; Tackle };
+type MoveType = variant {
+  Run;
+  // Stay on the current cell. Defends like a tackle (a forward's like a run).
+  Hold;
+  Pass;
+  Shot;
+  Tackle;
+};
 type Outcome = variant { Win; Draw; Loss };
 // The method being added already belongs to another account.
 type OwnedByOther = record {
