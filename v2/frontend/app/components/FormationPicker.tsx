@@ -65,7 +65,10 @@ export function FormationPicker({ value, onChange, disabled, color, hint }: { va
                     </span>
                 ))}
             </p>
-            <p className="text-xs text-gray-500">How your team lines up at kick-off. {hint ?? 'You can change it later in Settings.'}</p>
+            <p className="text-xs text-gray-500">
+                How your team lines up at kick-off. Each role has different abilities: forwards shoot furthest, midfielders pass furthest, defenders tackle best.{' '}
+                <a href="/rules-of-game/#formations" target="_blank" rel="noopener noreferrer" className="font-medium text-green-700 underline">Learn more</a>. {hint ?? 'You can change it later in Settings.'}
+            </p>
         </div>
     );
 }

@@ -113,7 +113,7 @@ export default function RulesOfGame() {
                         <li><strong>Field Coordinates</strong>: x=1-15, y=0-10</li>
                     </ul>
 
-                    <h3 className="text-xl font-medium mt-4 mb-2">Team Formation</h3>
+                    <h3 className="text-xl font-medium mt-4 mb-2 scroll-mt-4" id="formations">Team Formation</h3>
                     <p className="text-base text-gray-700">Each team has 6 players. A player&apos;s role comes from the team&apos;s formation (defenders-midfielders-forwards) and decides how far each of its moves reaches. Player 0 is always the goalkeeper, and player 5 is always a forward who takes the kick-off.</p>
                     <ul className="list-disc pl-5 text-base text-gray-700">
                         <li><strong>2-2-1 Balanced</strong> (default): 2 defenders, 2 midfielders, 1 forward</li>
@@ -121,7 +121,15 @@ export default function RulesOfGame() {
                         <li><strong>1-3-1 Diamond</strong>: 1 defender, 3 midfielders, 1 forward</li>
                         <li><strong>2-1-2 Twin strikers</strong>: 2 defenders, 1 midfielder, 2 forwards</li>
                     </ul>
-                    <p className="text-base text-gray-700 mt-2">Choosing a formation in team settings is coming later. For now every game uses 2-2-1, and the starting positions below are for 2-2-1.</p>
+                    <p className="text-base text-gray-700 mt-2">Each role has its own strengths, so the formation changes how your team plays:</p>
+                    <ul className="list-disc pl-5 text-base text-gray-700">
+                        <li><strong>Goalkeeper (G)</strong>: guards the goal and makes saves along its goal line. Cannot shoot.</li>
+                        <li><strong>Defender (D)</strong>: the best tackler (1 or 2 cells), with a short shot.</li>
+                        <li><strong>Midfielder (M)</strong>: the longest pass (5 cells) and a good shot (4).</li>
+                        <li><strong>Forward (F)</strong>: the longest shot (5 cells), but cannot tackle.</li>
+                    </ul>
+                    <p className="text-base text-gray-700 mt-2">More defenders make you harder to score against; more forwards give you more players who can score from far. The full distances are under <a href="#game-mechanics" className="text-blue-600 underline">Move Types</a>.</p>
+                    <p className="text-base text-gray-700 mt-2">You pick a formation when you create your team and can change it any time in Team settings. It applies from your next game. The starting positions below are for 2-2-1; other formations place their players to match.</p>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Starting Positions</h3>
                     <p className="text-base text-gray-700"><strong>Team 1 (Left side):</strong></p>
