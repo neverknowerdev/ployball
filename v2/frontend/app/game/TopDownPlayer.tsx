@@ -175,13 +175,15 @@ export interface TopDownPlayerProps {
     facing: 'left' | 'right';
     uid: string;
     showRole?: boolean;
+    /** Shirt number: the badge then reads "6 MF". */
+    number?: number;
     /** Where the role tag sits: in front of the player (default) or behind, e.g. on the outer side in a shared cell. */
     rolePlacement?: 'front' | 'back';
     className?: string;
     style?: CSSProperties;
 }
 
-export const TopDownPlayer = memo(function TopDownPlayer({ role, kit, facing, uid, showRole, rolePlacement = 'front', className, style }: TopDownPlayerProps) {
+export const TopDownPlayer = memo(function TopDownPlayer({ role, kit, facing, uid, showRole, rolePlacement = 'front', number, className, style }: TopDownPlayerProps) {
     const Body = BODY[role];
     const tagRight = (facing === 'right') === (rolePlacement === 'front');
     return (
@@ -193,9 +195,9 @@ export const TopDownPlayer = memo(function TopDownPlayer({ role, kit, facing, ui
             </g>
             {showRole && (
                 <g>
-                    <rect x={tagRight ? 33.5 : 0.5} y={38} width={14} height={9} rx={2.5} fill={OUTLINE} opacity={0.85} />
-                    <text x={tagRight ? 40.5 : 7.5} y={45} textAnchor="middle" fontSize={7} fontWeight={800} fill="#fff" fontFamily="system-ui, sans-serif">
-                        {role}
+                    <rect x={tagRight ? (number !== undefined ? 26 : 33.5) : 0.5} y={38} width={number !== undefined ? 21.5 : 14} height={9} rx={2.5} fill={OUTLINE} opacity={0.85} />
+                    <text x={tagRight ? (number !== undefined ? 36.75 : 40.5) : (number !== undefined ? 11.25 : 7.5)} y={45} textAnchor="middle" fontSize={7} fontWeight={800} fill="#fff" fontFamily="system-ui, sans-serif">
+                        {number !== undefined ? `${number} ${role}` : role}
                     </text>
                 </g>
             )}

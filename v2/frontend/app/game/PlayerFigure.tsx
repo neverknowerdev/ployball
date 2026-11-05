@@ -191,6 +191,8 @@ export interface PlayerFigureProps {
     showRole?: boolean;
     /** Where the role tag sits: in front of the player (default) or behind, e.g. on the outer side in a shared cell. */
     rolePlacement?: 'front' | 'back';
+    /** Shirt number, drawn on the shirt. */
+    number?: number;
     /** Colour of the base disc; defaults to the shirt colour. */
     baseColor?: string;
     className?: string;
@@ -198,7 +200,7 @@ export interface PlayerFigureProps {
 }
 
 /** A footballer standing on a disc in the team colour. */
-export const PlayerFigure = memo(function PlayerFigure({ role, kit, facing, uid, showRole, rolePlacement = 'front', baseColor, className, style }: PlayerFigureProps) {
+export const PlayerFigure = memo(function PlayerFigure({ role, kit, facing, uid, showRole, rolePlacement = 'front', number, baseColor, className, style }: PlayerFigureProps) {
     const Body = BODY[role];
     const tagRight = (facing === 'right') === (rolePlacement === 'front');
     return (
@@ -209,6 +211,11 @@ export const PlayerFigure = memo(function PlayerFigure({ role, kit, facing, uid,
             <g transform={facing === 'left' ? 'translate(64 0) scale(-1 1)' : undefined}>
                 <Body kit={kit} uid={uid} />
             </g>
+            {number !== undefined && (
+                <text x={32} y={role === Role.Forward ? 33 : 32.5} textAnchor="middle" fontSize={number > 9 ? 8 : 9.5} fontWeight={900} fill="#fff" stroke={OUTLINE} strokeWidth={1.6} paintOrder="stroke" strokeLinejoin="round" fontFamily="system-ui, sans-serif">
+                    {number}
+                </text>
+            )}
             {showRole && (
                 <g>
                     <rect x={tagRight ? 41.5 : 8.5} y={51} width={14} height={9} rx={2.5} fill={OUTLINE} opacity={0.85} />
