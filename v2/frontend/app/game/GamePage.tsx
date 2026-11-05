@@ -358,6 +358,8 @@ export default function GamePage() {
 
     const handleReady = async () => {
         if (!game || !canPlan) return;
+        // a penalty takes exactly one move from each side; normal turns may send none
+        if (penaltyTurn && planned.length !== 1) { toast.info(penaltyNote ?? 'Plan your penalty move first.'); return; }
         setSubmission(GameSubmissionState.COMMITTING);
         try {
             await ensureSignedIn();
@@ -444,8 +446,9 @@ export default function GamePage() {
     const oppStatus = !active ? '' : committedOf(oppSide) ? 'ready' : 'thinking';
 
     const nPlanned = planned.length;
-    const readyLabel = waiting ? 'Waiting for opponent…' : committing ? 'Sending…' : `Ready · ${nPlanned} planned · others stay`;
-    const canReady = canPlan && !!session;
+    const penaltyReady = !penaltyTurn || planned.length === 1;
+    const readyLabel = waiting ? 'Waiting for opponent…' : committing ? 'Sending…' : penaltyTurn ? (penaltyReady ? 'Ready' : 'Plan your penalty move') : `Ready · ${nPlanned} planned · others stay`;
+    const canReady = canPlan && !!session && penaltyReady;
     const clockVisible = !!active;
     const turnText = !game ? '' : !active ? statusText(game.status).toLowerCase().replace(/_/g, ' ') : penaltyTurn ? 'Penalty' : `Turn ${normalTurns + 1} / ${game.max_turns}`;
 
