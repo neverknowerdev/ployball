@@ -132,9 +132,10 @@ export function interceptorOf(c: Contest): Side {
     return (Object.keys(c.parties) as Side[]).find((s) => c.parties[s].act !== 'pass' && c.parties[s].act !== 'shot')!;
 }
 
-/** One line for a contest, e.g. "Ball intercepted by their #7 · roll 41 (needed under 70)". */
+/** One line for a contest, e.g. "Ball intercepted by their #7 · roll 41 (needed under 70 for their #7)". */
 export function contestText(c: Contest, mine: Side, numbers: Numbers): string {
-    const roll = c.known ? ` · roll ${c.roll} (needed under ${c.chance})` : '';
+    const roller = c.challenger !== undefined ? ` for ${who(mine, numbers, c.challenger, c.parties[c.challenger]?.id)}` : '';
+    const roll = c.known ? ` · roll ${c.roll} (needed under ${c.chance}${roller})` : '';
     if (c.kind === 'save') {
         const w = c.winner;
         return `Penalty saved by ${who(mine, numbers, w, winnerParty(c).id)}`;

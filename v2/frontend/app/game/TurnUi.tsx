@@ -39,7 +39,7 @@ function PartyBlock({ c, side, mine, numbers, done }: { c: Contest; side: Side; 
             }}
         >
             <span style={{ font: '700 11px/1.1 var(--mf)', color: mine ? '#ddd6fe' : '#fecdd3', whiteSpace: 'nowrap' }}>
-                {num !== undefined ? `#${num} ` : ''}{c.kind === 'save' ? 'SAVE' : ACT_SHORT[p.act]}
+                {mine ? 'Your ' : 'Their '}{num !== undefined ? `#${num} ` : ''}{c.kind === 'save' ? 'SAVE' : ACT_SHORT[p.act]}
             </span>
             <span style={{ font: '800 16px/1 var(--mf)', color: '#fff' }}>{p.pct !== undefined ? `${Math.round(p.pct)}%` : '–'}</span>
         </div>
