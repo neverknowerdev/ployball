@@ -37,7 +37,7 @@ import { ReplayBar, TurnOverlay, TurnToast } from './TurnUi';
 import { useTurnPlayback } from './useTurnPlayback';
 import { usePlanning } from './usePlanning';
 import { pickTip } from './tips';
-import { ErrorModal, LoadingModal, ResultModal, WaitingModal } from './GameModals';
+import { ErrorModal, LoadingModal, ResultModal } from './GameModals';
 
 // Game submission state enum
 enum GameSubmissionState {
@@ -541,12 +541,21 @@ export default function GamePage() {
         : mode === 'resolving' ? 'Resolving the turn. Tap Skip to jump to the result.' : null;
     const actionTipEl = <TipLine text={actionTip} id={planning.note ? 'note' : tip?.id} onHide={() => tip && hideTip(tip.id)} />;
     const fieldTipLine = waiting ? (
-        <TipLine
-            text={secondsLeft > 0 ? `Moves locked in. Waiting for ${oppTeam?.name ?? 'the opponent'}…` : `${oppTeam?.name ?? 'The opponent'} is out of time.`}
-            id="waiting"
-            onHide={() => {}}
-            extra={secondsLeft === 0 ? <button type="button" data-testid="claim-win" onClick={handleClaimTimeout} disabled={claiming} style={{ height: 28, padding: '0 8px', border: 0, background: 'transparent', color: '#fca5a5', font: '700 12px var(--mf)' }}>{claiming ? 'Claiming…' : 'Claim win'}</button> : undefined}
-        />
+        <div data-testid="waiting-card" className="mp-pill" style={{ height: 'auto', minHeight: 40, padding: '6px 6px 6px 12px', gap: 10, background: secondsLeft > 0 ? undefined : 'rgba(127,29,29,0.92)', borderColor: secondsLeft > 0 ? undefined : '#b91c1c' }}>
+            <span aria-hidden="true" style={{ width: 8, height: 8, flex: 'none', borderRadius: 4, background: secondsLeft > 0 ? '#22c55e' : '#f87171', animation: secondsLeft > 0 ? 'mp-badgepulse 1.2s ease-in-out infinite' : undefined }} />
+            <span style={{ flex: 1, minWidth: 0, font: '500 12px/1.3 var(--mf)', color: '#e4e4ea' }}>
+                {secondsLeft > 0 ? (
+                    <><b style={{ color: '#fff' }}>Moves locked in.</b> Waiting for {oppTeam?.name ?? 'the opponent'}…</>
+                ) : (
+                    <><b style={{ color: '#fff' }}>{oppTeam?.name ?? 'The opponent'} is out of time.</b> Claim the win or keep waiting.</>
+                )}
+            </span>
+            {secondsLeft > 0 ? (
+                <span style={{ flex: 'none', font: '700 13px var(--mf)', color: secondsLeft <= 10 ? '#fca5a5' : '#fff', fontVariantNumeric: 'tabular-nums', paddingRight: 6 }}>{secondsLeft}s</span>
+            ) : (
+                <button type="button" data-testid="claim-win" onClick={handleClaimTimeout} disabled={claiming} style={{ flex: 'none', height: 30, padding: '0 12px', borderRadius: 8, border: 0, background: '#fff', color: '#7f1d1d', font: '700 12px var(--mf)' }}>{claiming ? 'Claiming…' : 'Claim win'}</button>
+            )}
+        </div>
     ) : fieldTip ? (
         <TipLine text={fieldTip} id={tip?.id} onHide={() => tip && hideTip(tip.id)} />
     ) : null;
@@ -779,11 +788,11 @@ export default function GamePage() {
                     game={game}
                     mySide={mySide}
                     gameIdText={gameIdText}
+                    kitColors={{ [Side.Team1]: kits[Side.Team1].shirt, [Side.Team2]: kits[Side.Team2].shirt } as Record<Side, string>}
                     onClose={() => setResultOpen(false)}
                     onViewFinal={() => { setResultOpen(false); exitReplay(); }}
                 />
             )}
-            {committing && active && <WaitingModal state="committing" secondsLeft={secondsLeft} claiming={claiming} onClaim={handleClaimTimeout} />}
         </div>
     );
 }

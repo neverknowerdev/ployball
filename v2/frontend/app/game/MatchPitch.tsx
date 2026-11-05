@@ -109,9 +109,8 @@ function squareStyle(index: number, count: number): CSSProperties {
     return { left: `${-6 + index * step}%`, top: `${30 + index * step * 0.8}%`, width: '56%' };
 }
 
-function podiumColor(side: Side, kit: TeamKit): string {
-    return side === Side.Team1 ? '#f8fafc' : kit.trim;
-}
+/** Podium under a figure: white for the viewer's team, near-black for the opponent, so sides read at a glance. */
+const PODIUM = { mine: { fill: '#f8fafc', stroke: undefined }, theirs: { fill: '#17171b', stroke: 'rgba(255,255,255,0.45)' } } as const;
 
 // ---------------------------------------------------------------- the field
 
@@ -556,7 +555,7 @@ export function MatchPitch(props: MatchPitchProps) {
             const off = offBalance?.(o.side, o.id) ?? false;
             const isPlanned = mineHere && plannedBy.has(o.id);
             const [left, width] = slot(i, occ.length);
-            const baseColor = podiumColor(o.side, kits[o.side]);
+            const podium = mineHere ? PODIUM.mine : PODIUM.theirs;
             const tf = [occ.length > 1 ? 'scale(0.9)' : '', off ? 'rotate(-8deg)' : ''].filter(Boolean).join(' ');
             sprites.push(
                 <div
@@ -574,7 +573,7 @@ export function MatchPitch(props: MatchPitchProps) {
                     }}
                 >
                     {theme === PitchTheme.Figures ? (
-                        <PlayerFigure uid={uid} role={role} kit={kits[o.side]} facing={facing} className="player-figure" showRole number={num} rolePlacement={occ.length > 1 ? 'back' : 'front'} baseColor={baseColor} style={{ left: `${left}%`, width: `${width}%` }} />
+                        <PlayerFigure uid={uid} role={role} kit={kits[o.side]} facing={facing} className="player-figure" showRole number={num} rolePlacement={occ.length > 1 ? 'back' : 'front'} baseColor={podium.fill} baseStroke={podium.stroke} style={{ left: `${left}%`, width: `${width}%` }} />
                     ) : theme === PitchTheme.TopDown ? (
                         <TopDownPlayer uid={uid} role={role} kit={kits[o.side]} facing={facing} className="player-square" showRole number={num} rolePlacement={occ.length > 1 ? 'back' : 'front'} style={squareStyle(i, occ.length)} />
                     ) : (
