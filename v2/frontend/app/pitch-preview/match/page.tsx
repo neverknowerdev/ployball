@@ -20,7 +20,7 @@ import { ballHolder, isOffBalance, loadEngine, newGameBoard, planMove, previewBo
 import { resolveKits, Role, TEAM_COLORS } from '@/lib/kits';
 import { usePitchTheme } from '@/lib/pitchTheme';
 import { ACT_MOVE, rolesOf, shirtNumbers, toKitRole, TrailStyle, type View } from '@/lib/match';
-import { useTrailStyle } from '@/lib/matchPrefs';
+import { usePodiums, useTrailStyle } from '@/lib/matchPrefs';
 import { useMedia } from '@/lib/useMedia';
 import { MatchPitch } from '@/app/game/MatchPitch';
 import { ActionStrip, DetailSheet, OffBalanceLine, PlayerCards, StyleMenu, TipLine } from '@/app/game/PlanningUi';
@@ -155,6 +155,7 @@ function Inner() {
     const kits = useMemo(() => resolveKits(TEAM_COLORS[4].hex, TEAM_COLORS[1].hex), []);
     const [theme, setTheme] = usePitchTheme();
     const [trail, setTrail] = useTrailStyle();
+    const [podiums, setPodiums] = usePodiums();
     const [planned, setPlanned] = useState<Move[]>([]);
     const [styleOpen, setStyleOpen] = useState(false);
     const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
@@ -210,7 +211,7 @@ function Inner() {
     const pitch = (
         <div style={{ position: 'relative' }}>
         <MatchPitch
-            board={preview} origin={base} kits={kits} theme={theme} view={view} numbers={numbers} planned={planned} trail={trail}
+            board={preview} origin={base} kits={kits} theme={theme} view={view} numbers={numbers} planned={planned} trail={trail} podiums={podiums}
             selected={sel ? { side, id: sel.id } : null} selectedAct={sel?.act} targets={planning.targets} targetAct={sel?.act}
             interactive inspectable offBalance={(s, id) => isOffBalance(preview, s, id)} popup={planning.popup} flashUndo={planning.flashUndo}
             onPlayerTap={planning.tapPlayer} onOpponentTap={planning.tapOpponent} onTargetTap={planning.tapTarget} onBackgroundTap={planning.tapBackground}
@@ -236,7 +237,7 @@ function Inner() {
             <div style={{ position: 'relative', height: 46, display: 'flex', gap: 6, alignItems: 'center' }}>
                 <button type="button" className="mp-btn" style={{ width: 44, height: 44 }} onClick={() => setStyleOpen((o) => !o)} data-testid="style-button">⚙</button>
                 <button type="button" data-testid="ready" style={{ flex: 1, height: 44, borderRadius: 12, border: 0, background: '#fff', color: '#111', font: '700 15px var(--mf)' }}>Ready · {planned.length} planned · others stay</button>
-                {styleOpen && <StyleMenu theme={theme} onTheme={setTheme} trail={trail as TrailStyle} onTrail={setTrail} soundOff={false} onSound={() => {}} style={{ left: 0, bottom: 50 }} />}
+                {styleOpen && <StyleMenu theme={theme} onTheme={setTheme} trail={trail as TrailStyle} onTrail={setTrail} podiums={podiums} onPodiums={setPodiums} soundOff={false} onSound={() => {}} style={{ left: 0, bottom: 50 }} />}
             </div>
         </>
     );

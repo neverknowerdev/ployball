@@ -42,6 +42,8 @@ export interface PitchCtx {
 }
 
 export interface MatchPitchProps {
+    /** Podiums under figures (Players style); default on. */
+    podiums?: boolean;
     /** The board that is drawn: the plan preview, an animation frame or a replay state. */
     board: Board;
     /** The board the planned moves start from (trails, ball ghost, nets). Defaults to `board`. */
@@ -573,7 +575,7 @@ export function MatchPitch(props: MatchPitchProps) {
                     }}
                 >
                     {theme === PitchTheme.Figures ? (
-                        <PlayerFigure uid={uid} role={role} kit={kits[o.side]} facing={facing} className="player-figure" showRole number={num} rolePlacement={occ.length > 1 ? 'back' : 'front'} baseColor={podium.fill} baseStroke={podium.stroke} style={{ left: `${left}%`, width: `${width}%` }} />
+                        <PlayerFigure uid={uid} role={role} kit={kits[o.side]} facing={facing} className="player-figure" showRole number={num} rolePlacement={occ.length > 1 ? 'back' : 'front'} baseColor={podium.fill} baseStroke={podium.stroke} noBase={props.podiums === false} style={{ left: `${left}%`, width: `${width}%` }} />
                     ) : theme === PitchTheme.TopDown ? (
                         <TopDownPlayer uid={uid} role={role} kit={kits[o.side]} facing={facing} className="player-square" showRole number={num} rolePlacement={occ.length > 1 ? 'back' : 'front'} style={squareStyle(i, occ.length)} />
                     ) : (

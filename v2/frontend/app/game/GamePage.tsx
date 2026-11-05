@@ -27,7 +27,7 @@ import { useAuthFlow } from '@/app/components/AuthFlow';
 import { DEFAULT_TEAM_COLOR, resolveKits, Role, teamColorHex } from '@/lib/kits';
 import { usePitchTheme } from '@/lib/pitchTheme';
 import { ACT_COLOR, ACT_NAME, ACT_ORDER, rolesOf, shirtNumbers, toKitRole, type Act, type View } from '@/lib/match';
-import { dismissStripTipForever, takeStripTip, useTrailStyle } from '@/lib/matchPrefs';
+import { dismissStripTipForever, takeStripTip, usePodiums, useTrailStyle } from '@/lib/matchPrefs';
 import { useMedia } from '@/lib/useMedia';
 import { MatchPitch } from './MatchPitch';
 import { GameHeader, type HeaderTeam } from './GameHeader';
@@ -278,6 +278,7 @@ export default function GamePage() {
     }, [game, pbView, mySide, planned]);
     const view: View = useMemo(() => ({ vertical: !desktop, mine: side }), [desktop, side]);
     const [trailStyle, setTrailStyle] = useTrailStyle();
+    const [podiums, setPodiums] = usePodiums();
 
     // Shirt numbers come from the roles of the formations.
     const numbers = useMemo(() => {
@@ -469,6 +470,7 @@ export default function GamePage() {
             planned={pbView ? pbView.mine : showPlan ? planned : []}
             opponentMoves={pbView?.theirs}
             trail={trailStyle}
+            podiums={podiums}
             selected={planning.selected && mySide ? { side: mySide, id: planning.selected.id } : null}
             selectedAct={planning.selected?.act}
             targets={planning.targets}
@@ -609,6 +611,8 @@ export default function GamePage() {
                     onTheme={setPitchTheme}
                     trail={trailStyle}
                     onTrail={setTrailStyle}
+                    podiums={podiums}
+                    onPodiums={setPodiums}
                     soundOff={soundOff}
                     onSound={toggleSound}
                     style={desktop ? { left: 0, bottom: 54 } : { left: 0, bottom: 50 }}

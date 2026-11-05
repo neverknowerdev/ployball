@@ -6,6 +6,7 @@ import { DEFAULT_TRAIL_STYLE, TrailStyle } from '@/lib/match';
 
 const TRAIL_KEY = 'ployball.trailStyle';
 const STRIP_TIP_KEY = 'ployball.stripTip';
+const PODIUMS_KEY = 'ployball.podiums';
 
 const isTrail = (v: unknown): v is TrailStyle => Object.values(TrailStyle).includes(v as TrailStyle);
 
@@ -29,6 +30,27 @@ export function useTrailStyle(): [TrailStyle, (t: TrailStyle) => void] {
         }
     }, []);
     return [style, choose];
+}
+
+/** Whether figures stand on podiums (white = yours, dark = theirs); on by default. */
+export function usePodiums(): [boolean, (on: boolean) => void] {
+    const [on, setOn] = useState(true);
+    useEffect(() => {
+        try {
+            if (localStorage.getItem(PODIUMS_KEY) === 'off') setOn(false);
+        } catch {
+            // keep the default
+        }
+    }, []);
+    const choose = useCallback((v: boolean) => {
+        setOn(v);
+        try {
+            localStorage.setItem(PODIUMS_KEY, v ? 'on' : 'off');
+        } catch {
+            // lasts until reload
+        }
+    }, []);
+    return [on, choose];
 }
 
 interface StripTipState {

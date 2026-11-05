@@ -302,6 +302,8 @@ export interface StyleMenuProps {
     onTrail: (t: TrailStyle) => void;
     soundOff: boolean;
     onSound: () => void;
+    podiums?: boolean;
+    onPodiums?: (on: boolean) => void;
     style?: CSSProperties;
 }
 
@@ -313,7 +315,7 @@ function Choice({ on, children, onClick, testId }: { on: boolean; children: Reac
     );
 }
 
-export function StyleMenu({ theme, onTheme, trail, onTrail, soundOff, onSound, style }: StyleMenuProps) {
+export function StyleMenu({ theme, onTheme, trail, onTrail, soundOff, onSound, podiums, onPodiums, style }: StyleMenuProps) {
     const label: CSSProperties = { font: '600 11px var(--mf)', color: '#c8c8d1', letterSpacing: '0.05em' };
     return (
         <div data-testid="style-menu" role="dialog" aria-label="Style" style={{ position: 'absolute', zIndex: 20, width: 330, maxWidth: 'calc(100vw - 12px)', boxSizing: 'border-box', padding: 10, borderRadius: 14, background: '#1e1e1e', border: '1px solid #4a4a52', boxShadow: '0 8px 24px rgba(0,0,0,.6)', ...style }}>
@@ -321,6 +323,15 @@ export function StyleMenu({ theme, onTheme, trail, onTrail, soundOff, onSound, s
             <div style={{ display: 'flex', gap: 6 }}>
                 {PITCH_THEMES.map((t) => <Choice key={t.id} testId={`style-theme-${t.id}`} on={theme === t.id} onClick={() => onTheme(t.id)}>{t.label}</Choice>)}
             </div>
+            {theme === PitchTheme.Figures && onPodiums && (
+                <>
+                    <div style={{ ...label, margin: '12px 0 8px' }}>PODIUMS</div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                        <Choice testId="style-podiums-on" on={podiums !== false} onClick={() => onPodiums(true)}>On</Choice>
+                        <Choice testId="style-podiums-off" on={podiums === false} onClick={() => onPodiums(false)}>Off</Choice>
+                    </div>
+                </>
+            )}
             <div style={{ ...label, margin: '12px 0 8px' }}>TRAIL</div>
             <div style={{ display: 'flex', gap: 6 }}>
                 {TRAIL_STYLES.map((t) => <Choice key={t.id} testId={`style-trail-${t.id}`} on={trail === t.id} onClick={() => onTrail(t.id)}>{t.label}</Choice>)}
