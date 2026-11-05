@@ -5,7 +5,7 @@
 //! `Pos` records, and `Side` / `MoveType` / `FrameKind` as strings such as
 //! `"Team1"` or `"Run"`. A missing `ball_owner` is `undefined`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ployball_engine::{self as engine, Board, Clash, ClashSource, Move, MoveType, Pos, ResolveOptions, Side};
 use wasm_bindgen::prelude::*;
 
@@ -39,9 +39,50 @@ pub fn new_game_board_for(formation1: u8, formation2: u8) -> Result<JsValue, JsE
     to_js(&engine::new_game_board_for(formation1, formation2))
 }
 
+/// A number, or a Candid `opt nat8` (`[]` / `[n]`), or missing.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OptU8 {
+    Num(u8),
+    Opt(Vec<u8>),
+}
+
+impl OptU8 {
+    fn get(o: Option<OptU8>) -> u8 {
+        match o {
+            Some(OptU8::Num(n)) => n,
+            Some(OptU8::Opt(v)) => v.first().copied().unwrap_or(0),
+            None => 0,
+        }
+    }
+}
+
+/// A recorded clash as the canister returns it (`roll` and `chance` are
+/// Candid options there) or as `replayTurn` returns it (plain numbers).
+#[derive(Deserialize)]
+struct RecordedClash {
+    step: u8,
+    team1_player: u8,
+    team2_player: u8,
+    winner: Side,
+    #[serde(default)]
+    roll: Option<OptU8>,
+    #[serde(default)]
+    chance: Option<OptU8>,
+}
+
+impl From<RecordedClash> for Clash {
+    fn from(c: RecordedClash) -> Clash {
+        Clash { step: c.step, team1_player: c.team1_player, team2_player: c.team2_player, winner: c.winner, roll: OptU8::get(c.roll), chance: OptU8::get(c.chance) }
+    }
+}
+
 /// Replays a resolved turn from the board it started on and the recorded
 /// clash results (no validation). Returns `{ frames, board, goal, clashes, foul, foul_players, was_penalty }`;
 /// `formation1`/`formation2` (default 0) decide the kick-off after a goal.
+/// Each returned clash has `roll` and `chance` as plain numbers (`chance` 0
+/// means the turn was stored without a roll); the challenger wins when
+/// `roll < chance`, otherwise the other side does.
 #[wasm_bindgen(js_name = replayTurn)]
 pub fn replay_turn(
     board: JsValue,
@@ -64,7 +105,7 @@ pub fn replay_turn(
     let board: Board = from_js(board, "board")?;
     let m1: Vec<Move> = from_js(team1_moves, "team 1 moves")?;
     let m2: Vec<Move> = from_js(team2_moves, "team 2 moves")?;
-    let recorded: Vec<Clash> = from_js(clashes, "clashes")?;
+    let recorded: Vec<Clash> = from_js::<Vec<RecordedClash>>(clashes, "clashes")?.into_iter().map(Into::into).collect();
     let out = engine::resolve_turn(
         &board,
         &m1,

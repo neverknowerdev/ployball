@@ -53,11 +53,29 @@ export interface Frame {
   board: Board;
 }
 
+/**
+ * A clash as `replayTurn` returns it: `roll` and `chance` are plain numbers
+ * (the canister's `Clash` has them as Candid options, `[] | [number]`).
+ * `chance` is the percentage the challenger needed and `roll` (0 to 99) the
+ * value compared: the challenger wins when `roll < chance`, otherwise the
+ * other side does. `chance === 0` means the turn was stored without a roll.
+ * A penalty save is `chance: 100, roll: 0`. In an interception the missing
+ * side's player id is 15.
+ */
+export interface ReplayClash {
+  step: number;
+  team1_player: number;
+  team2_player: number;
+  winner: Side;
+  roll: number;
+  chance: number;
+}
+
 export interface ReplayedTurn {
   frames: Frame[];
   board: Board;
   goal?: Side;
-  clashes: Clash[];
+  clashes: ReplayClash[];
   /** The side that lined up 3+ players this turn; the other side gets a penalty. */
   foul?: Side;
   /** Player ids of the fouling side that form the line. */
@@ -68,9 +86,10 @@ export interface ReplayedTurn {
 
 /**
  * Replays a resolved turn from the board it started on, using the recorded
- * clash results, and returns the animation frames and the board after it.
+ * clash results (the canister's `Clash[]` or a previous replay's), and returns
+ * the animation frames and the board after it.
  */
-export function replayTurn(board: Board, team1Moves: Move[], team2Moves: Move[], clashes: Clash[], formation1 = 0, formation2 = 0): ReplayedTurn {
+export function replayTurn(board: Board, team1Moves: Move[], team2Moves: Move[], clashes: (Clash | ReplayClash)[], formation1 = 0, formation2 = 0): ReplayedTurn {
   return wasm.replayTurn(board, team1Moves, team2Moves, clashes, formation1, formation2);
 }
 

@@ -443,7 +443,7 @@ fn replay_turn(board: &mut Board, t: &StoredTurn, formation1: u8, formation2: u8
     };
     let foul = outcome.foul;
     *board = outcome.board;
-    Some(TurnView { turn: t.turn, team1_moves, team2_moves, seed: t.seed.clone(), clashes, goal: t.goal, resolved_at: t.resolved_at, foul, kind, reset })
+    Some(TurnView { turn: t.turn, team1_moves, team2_moves, seed: t.seed.clone(), clashes: clashes.into_iter().map(Into::into).collect(), goal: t.goal, resolved_at: t.resolved_at, foul, kind, reset })
 }
 
 fn turn_kind(outcome: &TurnOutcome) -> TurnKind {

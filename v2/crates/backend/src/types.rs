@@ -3,7 +3,7 @@
 use candid::{CandidType, Principal};
 use serde::{Deserialize, Serialize};
 use ployball_engine::rating::Rating;
-use ployball_engine::{Board, Clash, Frame, Move, Side};
+use ployball_engine::{Board, Clash as EngineClash, Frame, Move, Side};
 
 pub type UserId = u64;
 pub type TeamId = u64;
@@ -957,6 +957,32 @@ pub struct StoredTurn {
     /// a turn fits one stable-map slot. `None` on turns stored before this
     /// field existed; replay then works out the type and reset.
     pub kind: Option<u8>,
+}
+
+/// A clash as returned by `get_turns`: the engine's `Clash` with the roll
+/// and the chance as options, empty for turns stored before rolls were kept.
+/// The challenger wins when `roll < chance`, otherwise the other side does.
+/// A penalty save has chance 100, roll 0.
+#[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Clash {
+    /// Index of the resolution step the clash happened in.
+    pub step: u8,
+    pub team1_player: u8,
+    /// In an interception the missing side's player is `NO_PLAYER` (15).
+    pub team2_player: u8,
+    pub winner: Side,
+    /// The roll, 0..=99.
+    pub roll: Option<u8>,
+    /// The chance in % the challenger needed.
+    pub chance: Option<u8>,
+}
+
+impl From<EngineClash> for Clash {
+    fn from(c: EngineClash) -> Self {
+        // Engine clashes have chance 0 when nothing was recorded.
+        let known = c.chance > 0;
+        Clash { step: c.step, team1_player: c.team1_player, team2_player: c.team2_player, winner: c.winner, roll: known.then_some(c.roll), chance: known.then_some(c.chance) }
+    }
 }
 
 /// A resolved turn as returned by `get_turns`: moves with their `from` cells
