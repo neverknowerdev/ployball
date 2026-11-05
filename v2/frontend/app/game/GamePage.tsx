@@ -447,7 +447,7 @@ export default function GamePage() {
 
     const nPlanned = planned.length;
     const penaltyReady = !penaltyTurn || planned.length === 1;
-    const readyLabel = waiting ? 'Waiting for opponent…' : committing ? 'Sending…' : penaltyTurn ? (penaltyReady ? 'Ready' : 'Plan your penalty move') : `Ready · ${nPlanned} planned · others stay`;
+    const readyLabel = waiting ? `Waiting for ${oppTeam?.name ?? 'opponent'} · ${secondsLeft}s` : committing ? 'Sending…' : penaltyTurn ? (penaltyReady ? 'Ready' : 'Plan your penalty move') : `Ready · ${nPlanned} planned · others stay`;
     const canReady = canPlan && !!session && penaltyReady;
     const clockVisible = !!active;
     const turnText = !game ? '' : !active ? statusText(game.status).toLowerCase().replace(/_/g, ' ') : penaltyTurn ? 'Penalty' : `Turn ${normalTurns + 1} / ${game.max_turns}`;
@@ -542,23 +542,7 @@ export default function GamePage() {
         ? (!planning.note && tip && !ACTION_TIPS.includes(tip.id) ? tip.text : null)
         : mode === 'resolving' ? 'Resolving the turn. Tap Skip to jump to the result.' : null;
     const actionTipEl = <TipLine text={actionTip} id={planning.note ? 'note' : tip?.id} onHide={() => tip && hideTip(tip.id)} />;
-    const fieldTipLine = waiting ? (
-        <div data-testid="waiting-card" className="mp-pill" style={{ height: 'auto', minHeight: 40, padding: '6px 6px 6px 12px', gap: 10, background: secondsLeft > 0 ? undefined : 'rgba(127,29,29,0.92)', borderColor: secondsLeft > 0 ? undefined : '#b91c1c' }}>
-            <span aria-hidden="true" style={{ width: 8, height: 8, flex: 'none', borderRadius: 4, background: secondsLeft > 0 ? '#22c55e' : '#f87171', animation: secondsLeft > 0 ? 'mp-badgepulse 1.2s ease-in-out infinite' : undefined }} />
-            <span style={{ flex: 1, minWidth: 0, font: '500 12px/1.3 var(--mf)', color: '#e4e4ea' }}>
-                {secondsLeft > 0 ? (
-                    <><b style={{ color: '#fff' }}>Moves locked in.</b> Waiting for {oppTeam?.name ?? 'the opponent'}…</>
-                ) : (
-                    <><b style={{ color: '#fff' }}>{oppTeam?.name ?? 'The opponent'} is out of time.</b> Claim the win or keep waiting.</>
-                )}
-            </span>
-            {secondsLeft > 0 ? (
-                <span style={{ flex: 'none', font: '700 13px var(--mf)', color: secondsLeft <= 10 ? '#fca5a5' : '#fff', fontVariantNumeric: 'tabular-nums', paddingRight: 6 }}>{secondsLeft}s</span>
-            ) : (
-                <button type="button" data-testid="claim-win" onClick={handleClaimTimeout} disabled={claiming} style={{ flex: 'none', height: 30, padding: '0 12px', borderRadius: 8, border: 0, background: '#fff', color: '#7f1d1d', font: '700 12px var(--mf)' }}>{claiming ? 'Claiming…' : 'Claim win'}</button>
-            )}
-        </div>
-    ) : fieldTip ? (
+    const fieldTipLine = fieldTip ? (
         <TipLine text={fieldTip} id={tip?.id} onHide={() => tip && hideTip(tip.id)} />
     ) : null;
     const fieldTipEl = fieldTipLine && !toastEl ? (
@@ -591,7 +575,10 @@ export default function GamePage() {
         ? primary('Skip', 'skip', () => pb.skip())
         : mode === 'replay'
             ? primary('Exit replay', 'replay-exit', exitReplay)
-            : primary(!session ? 'Sign in to play' : readyLabel, 'ready', session ? handleReady : () => openSignIn(), !session || canReady);
+            : waiting && secondsLeft === 0
+                // the opponent missed the deadline: the button claims the win (or keep waiting)
+                ? primary(claiming ? 'Claiming…' : 'Claim win', 'claim-win', handleClaimTimeout, !claiming)
+                : primary(!session ? 'Sign in to play' : readyLabel, 'ready', session ? handleReady : () => openSignIn(), !session || canReady);
     const bottomRow = (
         <div style={{ position: 'relative', height: desktop ? 52 : 46, flex: 'none', boxSizing: 'border-box', padding: '1px 0', display: 'flex', gap: 6, alignItems: 'center' }}>
             <button type="button" data-testid="style-button" aria-label="Style" aria-expanded={styleOpen} onClick={() => setStyleOpen((o) => !o)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44 }}>
