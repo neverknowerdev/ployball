@@ -16,11 +16,12 @@ import './match.css';
 import {
     api, errorText, nsToMs, ok,
     GameStatus, Side,
-    type Board, type Clash, type GameView, type Move, type TurnView,
+    type Board, type GameView, type Move, type TurnView,
 } from '@/lib/backend';
-import { ballHolder, FrameKind, isOffBalance, loadEngine, newGameBoardFor, previewBoard, replayTurn, roleOf, type Frame } from '@/lib/engine';
+import { ballHolder, isOffBalance, loadEngine, newGameBoardFor, previewBoard, replayTurn, roleOf } from '@/lib/engine';
 import { useSession } from '@/app/session';
 import { isMuted, playSound, setMuted } from '@/lib/sounds';
+import { eventsOf, type PlayedTurn } from '@/lib/turns';
 import GameTipsModal from './GameTipsModal';
 import { useAuthFlow } from '@/app/components/AuthFlow';
 import { DEFAULT_TEAM_COLOR, resolveKits, Role, teamColorHex } from '@/lib/kits';
@@ -31,6 +32,9 @@ import { useMedia } from '@/lib/useMedia';
 import { MatchPitch } from './MatchPitch';
 import { GameHeader, type HeaderTeam } from './GameHeader';
 import { ActionStrip, DetailSheet, OffBalanceLine, PlayerCards, StyleMenu, TipLine } from './PlanningUi';
+import { HistoryList, HistorySheet } from './HistoryUi';
+import { ReplayBar, TurnOverlay, TurnToast } from './TurnUi';
+import { useTurnPlayback } from './useTurnPlayback';
 import { usePlanning } from './usePlanning';
 import { pickTip } from './tips';
 import { ErrorModal, LoadingModal, ResultModal, WaitingModal } from './GameModals';
@@ -43,43 +47,6 @@ enum GameSubmissionState {
 }
 
 const POLL_MS = 1500;
-const FRAME_MS = 400;
-
-/** One step of the game's history, as v1's history list. */
-interface HistoryState {
-    board: Board;
-    kind: FrameKind;
-    turn: number;
-}
-
-/** The line-up foul shown while its frames play. */
-interface FoulMark {
-    side: Side;
-    players: number[];
-}
-/** A resolved turn replayed in the browser: the stored moves and clash
- * results run through the engine give the frames to animate. */
-interface PlayedTurn {
-    turn: number;
-    frames: Frame[];
-    clashes: Clash[];
-    /** The side that lined up 3+ players this turn, with the players in the line. */
-    foul?: Side;
-    foulPlayers: number[];
-}
-
-/** History entries for a turn: a goal shows the goal and the kick-off after it. */
-function historyOf(turn: PlayedTurn): HistoryState[] {
-    const goalAt = turn.frames.findIndex((f) => f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2);
-    const last = turn.frames[turn.frames.length - 1];
-    if (goalAt >= 0) {
-        return [
-            { board: turn.frames[goalAt].board, kind: turn.frames[goalAt].kind, turn: turn.turn },
-            { board: last.board, kind: FrameKind.StartPositions, turn: turn.turn },
-        ];
-    }
-    return [{ board: last.board, kind: FrameKind.Move, turn: turn.turn }];
-}
 
 export default function GamePage() {
     const params = useSearchParams();
@@ -91,71 +58,48 @@ export default function GamePage() {
     const isConnected = walletConnected || Boolean(session);
     const { openSignIn } = useAuthFlow();
     const [game, setGame] = useState<GameView | null>(null);
-    const [history, setHistory] = useState<HistoryState[]>([]);
-    const [animBoard, setAnimBoard] = useState<Board | null>(null);
+    const [turns, setTurns] = useState<PlayedTurn[]>([]);
+    // Playing the turn that just resolved (live) or a past turn (replay).
+    const [live, setLive] = useState<PlayedTurn | null>(null);
+    const [replaying, setReplaying] = useState<PlayedTurn | null>(null);
+    // The turn whose result toast is up, and the History turn that is open.
+    const [toastTurn, setToastTurn] = useState<number | null>(null);
+    const [expandedTurn, setExpandedTurn] = useState<number | null>(null);
+    const [unseen, setUnseen] = useState(0);
     const [planned, setPlanned] = useState<Move[]>([]);
     const [showTips, setShowTips] = useState(false);
-    const [resolving, setResolving] = useState(false);
     const [styleOpen, setStyleOpen] = useState(false);
     const [historyOpen, setHistoryOpen] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [submission, setSubmission] = useState<GameSubmissionState>(GameSubmissionState.IDLE);
-    const [currentHistoryIndex, setCurrentHistoryIndex] = useState<number>(0);
     const [now, setNow] = useState(Date.now());
     const [resultOpen, setResultOpen] = useState(false);
-    const [lastClashes, setLastClashes] = useState<Clash[]>([]);
-    const [foulMark, setFoulMark] = useState<FoulMark | null>(null);
     const [soundOff, setSoundOff] = useState(false);
 
     const version = useRef<bigint>(-1n);
     const turnsSeen = useRef<number>(-1);
-    const animating = useRef(false);
     const wasActive = useRef<boolean | null>(null);
     const pollGeneration = useRef(0);
     const pollRunning = useRef<Promise<void> | null>(null);
     const pollAgain = useRef(false);
 
-    const animQueue = useRef<PlayedTurn[]>([]);
     // The board after the last replayed turn: the next turn replays from it.
     const replayBoard = useRef<Board | null>(null);
 
-    // Plays resolved turns one after another. Turns that arrive while one is
-    // playing are queued behind it, so two playbacks never write to the board
-    // at once. A game or session change clears the queue and cuts the current
-    // turn short.
-    const animate = useCallback(async (turns: PlayedTurn[]) => {
-        animQueue.current.push(...turns);
-        if (animating.current) return;
-        animating.current = true;
-        setResolving(true);
-        try {
-            for (let t = animQueue.current.shift(); t; t = animQueue.current.shift()) {
-                const generation = pollGeneration.current;
-                for (const f of t.frames) {
-                    if (generation !== pollGeneration.current) break;
-                    setAnimBoard(f.board);
-                    if (f.kind === FrameKind.Foul && t.foul) {
-                        setFoulMark({ side: t.foul, players: t.foulPlayers });
-                        await new Promise((r) => setTimeout(r, 1600));
-                    } else if (f.kind === FrameKind.PenaltyPositions) {
-                        await new Promise((r) => setTimeout(r, 1200));
-                    } else if (f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2) {
-                        toast.success(`🎉 Goal!`);
-                        playSound('goal');
-                        await new Promise((r) => setTimeout(r, 1200));
-                    } else {
-                        await new Promise((r) => setTimeout(r, FRAME_MS));
-                    }
-                }
-            }
-        } finally {
-            setAnimBoard(null);
-            setFoulMark(null);
-            animating.current = false;
-            setResolving(false);
-        }
+    // Turns that resolve while we watch are played one after another (usually
+    // one); a game or session change clears the queue.
+    const liveQueue = useRef<PlayedTurn[]>([]);
+    const liveNow = useRef<PlayedTurn | null>(null);
+    const startNextLive = useCallback(() => {
+        const t = liveQueue.current.shift() ?? null;
+        liveNow.current = t;
+        setLive(t);
     }, []);
+    const enqueueLive = useCallback((ts: PlayedTurn[]) => {
+        liveQueue.current.push(...ts);
+        if (!liveNow.current) startNextLive();
+    }, [startNextLive]);
 
     // Polls the canister; replaces v1's Ably game channel.
     const fetchOnce = useCallback(async () => {
@@ -188,31 +132,27 @@ export default function GamePage() {
             if (generation !== pollGeneration.current) return;
             // Replay in order: each turn starts from the board the previous one ended on.
             let board = fullLoad ? newGameBoardFor(g.formation1, g.formation2) : replayBoard.current!;
-            const turns: PlayedTurn[] = fetched.map((t) => {
+            const played: PlayedTurn[] = fetched.map((t) => {
+                const start = board;
                 const r = replayTurn(board, t.team1_moves, t.team2_moves, t.clashes, g.formation1, g.formation2);
                 board = r.board;
-                return { turn: t.turn, frames: r.frames, clashes: t.clashes, foul: r.foul ?? undefined, foulPlayers: r.foul_players };
+                return {
+                    turn: t.turn, start, frames: r.frames, clashes: r.clashes, goal: r.goal ?? undefined,
+                    moves: { [Side.Team1]: t.team1_moves, [Side.Team2]: t.team2_moves } as Record<Side, Move[]>,
+                    foul: r.foul ?? undefined, foulPlayers: r.foul_players, wasPenalty: r.was_penalty,
+                };
             });
             replayBoard.current = board;
             version.current = g.version;
             turnsSeen.current = g.turns_played;
 
             if (fullLoad) {
-                const start: HistoryState = { board: newGameBoardFor(g.formation1, g.formation2), kind: FrameKind.StartPositions, turn: 0 };
-                const all = [start, ...turns.flatMap(historyOf)];
-                setHistory(all);
-                setCurrentHistoryIndex(all.length - 1);
-                setLastClashes(turns.length ? turns[turns.length - 1].clashes : []);
+                setTurns(played);
             } else if (g.turns_played > previous) {
-                setHistory((h) => {
-                    const all = [...h, ...turns.flatMap(historyOf)];
-                    setCurrentHistoryIndex(all.length - 1);
-                    return all;
-                });
-                setLastClashes(turns.length ? turns[turns.length - 1].clashes : []);
+                setTurns((h) => [...h, ...played]);
                 setPlanned([]);
-                        setSubmission(GameSubmissionState.IDLE);
-                animate(turns);
+                setSubmission(GameSubmissionState.IDLE);
+                enqueueLive(played);
             }
 
             const mine = g.my_side === Side.Team1 ? g.committed1 : g.my_side === Side.Team2 ? g.committed2 : false;
@@ -241,7 +181,7 @@ export default function GamePage() {
         } finally {
             setIsLoading(false);
         }
-    }, [gameId, animate]);
+    }, [gameId, enqueueLive]);
 
     // One poll at a time: the interval and the move handlers all call this,
     // and a call made while one runs queues a single re-run after it.
@@ -266,7 +206,13 @@ export default function GamePage() {
 
     useEffect(() => {
         pollGeneration.current += 1;
-        animQueue.current = [];
+        liveQueue.current = [];
+        liveNow.current = null;
+        setLive(null);
+        setReplaying(null);
+        setTurns([]);
+        setToastTurn(null);
+        setExpandedTurn(null);
         version.current = -1n;
         turnsSeen.current = -1;
         replayBoard.current = null;
@@ -305,25 +251,31 @@ export default function GamePage() {
     };
 
     const active = game?.status === GameStatus.Active;
-    const latest = currentHistoryIndex >= history.length - 1;
-    const canPlan = !!game && active && !!mySide && submission === GameSubmissionState.IDLE && latest && !resolving;
-
-
-    // ---- what the pitch shows
-    // The pitch can be driven by three things (the resolution layer will add its
-    // own): `planning` shows the live board with our plan applied, `resolving`
-    // plays the frames of a turn that just resolved, `replay` shows a past state.
-    const mode: 'planning' | 'resolving' | 'replay' = resolving ? 'resolving' : !latest ? 'replay' : 'planning';
-    const board: Board | null = useMemo(() => {
-        if (!game) return null;
-        if (animBoard) return animBoard;
-        if (!latest && history[currentHistoryIndex]) return history[currentHistoryIndex].board;
-        return mySide && planned.length && game.status === GameStatus.Active ? previewBoard(game.board, mySide, planned) : game.board;
-    }, [game, animBoard, latest, history, currentHistoryIndex, mySide, planned]);
+    const mode: 'planning' | 'resolving' | 'replay' = live ? 'resolving' : replaying ? 'replay' : 'planning';
+    const canPlan = !!game && active && !!mySide && submission === GameSubmissionState.IDLE && mode === 'planning';
 
     const desktop = useMedia('(min-width: 1100px)');
     const side = mySide ?? Side.Team1;
     const oppSide = side === Side.Team1 ? Side.Team2 : Side.Team1;
+
+    // ---- what the pitch shows
+    // `planning` draws the live board with our plan applied; `resolving` plays the
+    // turn that just resolved and `replay` a past one, both beat by beat.
+    const onPlaybackEnd = useCallback((t: PlayedTurn) => {
+        if (liveNow.current !== t) return; // the end of a replay
+        if (liveQueue.current.length) { startNextLive(); return; }
+        liveNow.current = null;
+        setLive(null);
+        setToastTurn(t.turn);
+        setUnseen(1);
+    }, [startNextLive]);
+    const pb = useTurnPlayback(live ?? replaying, side, onPlaybackEnd);
+    const pbView = pb.view;
+    const board: Board | null = useMemo(() => {
+        if (!game) return null;
+        if (pbView) return pbView.board;
+        return mySide && planned.length && game.status === GameStatus.Active ? previewBoard(game.board, mySide, planned) : game.board;
+    }, [game, pbView, mySide, planned]);
     const view: View = useMemo(() => ({ vertical: !desktop, mine: side }), [desktop, side]);
     const [trailStyle, setTrailStyle] = useTrailStyle();
 
@@ -377,6 +329,10 @@ export default function GamePage() {
         planning.pickAct(act);
     };
 
+    useEffect(() => {
+        if (mode === 'resolving' && pbView?.goal !== undefined) playSound('goal');
+    }, [mode, pb.idx, pbView?.goal]);
+
     const handleReadyRef = useRef<() => Promise<void>>(async () => {});
 
     // Penalty kicks don't count toward the turn limit.
@@ -393,7 +349,7 @@ export default function GamePage() {
     const holder = game ? ballHolder(game.board) : undefined;
     const offBalance = useCallback((s: Side, id: number) => (board ? isOffBalance(board, s, id) : false), [board]);
     const selectedOff = !!(planning.selected && game && mySide && isOffBalance(game.board, mySide, planning.selected.id));
-    const showPlan = !!game && !animBoard && latest && active;
+    const showPlan = !!game && !pbView && active;
 
     const tip = game && mySide && canPlan && numbers
         ? pickTip({ board: game.board, side: mySide, numbers, planned, selected: planning.selected, usable: planning.usable, undoneByTap: planning.undoneByTap, dismissed: hiddenTips })
@@ -448,22 +404,20 @@ export default function GamePage() {
         }
     };
 
-    // History navigation (the History panel replaces this with the turn list later)
-    const goToHistoryIndex = (index: number) => {
-        if (index < 0 || index >= history.length) return;
-        setCurrentHistoryIndex(index);
+    // ---- history and replay
+    const startReplay = (t: PlayedTurn) => {
+        if (live) return;
         planning.clear();
+        planning.setDetail(null);
+        setToastTurn(null);
+        setHistoryOpen(false);
+        setReplaying(t);
     };
-    const goToLatestState = () => goToHistoryIndex(history.length - 1);
-
-    const getHistoryDescription = (index: number) => {
-        const state = history[index];
-        if (!state || !game) return '';
-        if (index === 0) return 'Initial Positions';
-        if (state.kind === FrameKind.GoalTeam1) return `Goal! ${game.team1.name}`;
-        if (state.kind === FrameKind.GoalTeam2) return `Goal! ${game.team2.name}`;
-        if (state.kind === FrameKind.StartPositions) return `Kick-off after move ${state.turn}`;
-        return `Move ${state.turn}`;
+    const exitReplay = () => setReplaying(null);
+    const openHistory = (turn: number | null) => {
+        setExpandedTurn(turn);
+        setHistoryOpen(true);
+        setUnseen(0);
     };
 
     const statusText = (s: GameStatus) =>
@@ -479,7 +433,9 @@ export default function GamePage() {
     const myTeam = game ? (side === Side.Team1 ? game.team1 : game.team2) : undefined;
     const oppTeam = game ? (side === Side.Team1 ? game.team2 : game.team1) : undefined;
     const committedOf = (s: Side) => (game ? (s === Side.Team1 ? game.committed1 : game.committed2) : false);
-    const scoreOf = (s: Side) => (game ? (s === Side.Team1 ? game.score1 : game.score2) : 0);
+    // The score already counts the goal of the turn being played: show it when the goal beat is reached.
+    const goalPending = live && live.goal !== undefined && pb.goalAt >= 0 && pb.idx < pb.goalAt ? live.goal : undefined;
+    const scoreOf = (s: Side) => (game ? (s === Side.Team1 ? game.score1 : game.score2) - (goalPending === s ? 1 : 0) : 0);
     const headerTeam = (s: Side, status: string): HeaderTeam => ({
         side: s, team: s === side ? myTeam! : oppTeam!, kit: kits[s], score: scoreOf(s), ready: active && committedOf(s), mine: s === side,
         status,
@@ -494,15 +450,22 @@ export default function GamePage() {
     const turnText = !game ? '' : !active ? statusText(game.status).toLowerCase().replace(/_/g, ' ') : penaltyTurn ? 'Penalty' : `Turn ${normalTurns + 1} / ${game.max_turns}`;
 
     // ---- pieces shared by both layouts
+    const foulMark = pbView?.foul;
+    const playedNow = live ?? replaying;
+    const goalText = playedNow && numbers && playedNow.goal !== undefined ? (eventsOf(playedNow, side, numbers).find((e) => e.kind === 'goal')?.text.replace(/^GOAL! /, '') ?? '') : '';
+    const lastTurn = turns.length ? turns[turns.length - 1] : undefined;
+    const toastEvents = toastTurn !== null && numbers ? eventsOf(turns.find((t) => t.turn === toastTurn) ?? lastTurn!, side, numbers) : [];
+    const closeToast = useCallback(() => setToastTurn(null), []);
     const pitch = game && board && numbers ? (
         <MatchPitch
             board={board}
-            origin={showPlan ? game.board : board}
+            origin={showPlan ? game.board : undefined}
             kits={kits}
             theme={pitchTheme}
             view={view}
             numbers={numbers}
-            planned={showPlan ? planned : []}
+            planned={pbView ? pbView.mine : showPlan ? planned : []}
+            opponentMoves={pbView?.theirs}
             trail={trailStyle}
             selected={planning.selected && mySide ? { side: mySide, id: planning.selected.id } : null}
             selectedAct={planning.selected?.act}
@@ -514,7 +477,7 @@ export default function GamePage() {
             fouled={(s, id) => foulMark?.side === s && foulMark.players.includes(id)}
             popup={planning.popup}
             flashUndo={planning.flashUndo}
-            animate={mode === 'resolving'}
+            animate={!!pbView?.animate}
             onPlayerTap={planning.tapPlayer}
             onOpponentTap={planning.tapOpponent}
             onTargetTap={planning.tapTarget}
@@ -524,9 +487,19 @@ export default function GamePage() {
             }}
             onUndo={planning.undo}
             onPopupTap={(id) => planning.setDetail({ opponent: true, id })}
+            overlay={pbView && numbers ? (ctx) => <TurnOverlay ctx={ctx} view={pbView} mine={side} numbers={numbers} goalText={goalText} /> : undefined}
             idPrefix="match"
         />
     ) : null;
+    const toastEl = toastTurn !== null && toastEvents.length > 0 && mode === 'planning' ? (
+        <TurnToast
+            events={toastEvents}
+            onClose={closeToast}
+            onReplay={() => { const t = turns.find((x) => x.turn === toastTurn); if (t) startReplay(t); }}
+            onDetails={() => { const n = toastTurn; setToastTurn(null); openHistory(n); }}
+        />
+    ) : null;
+    const pitchBox = pitch ? <div style={{ position: 'relative' }}>{pitch}{toastEl}</div> : null;
 
     const cards = game && numbers && mySide ? (
         <PlayerCards
@@ -543,7 +516,9 @@ export default function GamePage() {
         />
     ) : null;
 
-    const strip = (
+    const strip = mode === 'replay' ? (
+        <ReplayBar pb={pb} height={desktop ? 44 : 36} />
+    ) : (
         <ActionStrip
             availability={canPlan ? planning.availability : null}
             current={planning.selected?.act}
@@ -563,7 +538,7 @@ export default function GamePage() {
             extra={secondsLeft === 0 ? <button type="button" data-testid="claim-win" onClick={handleClaimTimeout} disabled={claiming} style={{ height: 28, padding: '0 8px', border: 0, background: 'transparent', color: '#fca5a5', font: '700 12px var(--mf)' }}>{claiming ? 'Claiming…' : 'Claim win'}</button> : undefined}
         />
     ) : (
-        <TipLine text={canPlan ? tipText : mode === 'replay' ? 'Viewing an earlier position' : null} id={tip?.id} onHide={() => tip && hideTip(tip.id)} />
+        <TipLine text={canPlan ? tipText : mode === 'replay' ? `Replay of turn ${replaying?.turn}. Your plan is kept.` : mode === 'resolving' ? 'Resolving the turn. Tap Skip to jump to the result.' : null} id={tip?.id} onHide={() => tip && hideTip(tip.id)} />
     );
 
     const stripToastEl = stripToast ? (
@@ -574,23 +549,29 @@ export default function GamePage() {
         </div>
     ) : null;
 
-    const readyBtn = (
+    const primary = (label: string, testId: string, onClick: () => void, enabled = true, white = true) => (
         <button
             type="button"
-            data-testid="ready"
-            onClick={session ? handleReady : () => openSignIn()}
-            disabled={!!session && !canReady}
-            style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 12, border: 0, background: canReady || !session ? '#fff' : '#3a3a3a', color: canReady || !session ? '#111' : '#9a9aa3', font: '700 15px var(--mf)', padding: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            data-testid={testId}
+            onClick={onClick}
+            disabled={!enabled}
+            style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 12, border: 0, background: enabled && white ? '#fff' : '#3a3a3a', color: enabled && white ? '#111' : '#9a9aa3', font: '700 15px var(--mf)', padding: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
-            {!session ? 'Sign in to play' : readyLabel}
+            {label}
         </button>
     );
+    const readyBtn = mode === 'resolving'
+        ? primary('Skip', 'skip', () => pb.skip())
+        : mode === 'replay'
+            ? primary('Exit replay', 'replay-exit', exitReplay)
+            : primary(!session ? 'Sign in to play' : readyLabel, 'ready', session ? handleReady : () => openSignIn(), !session || canReady);
     const bottomRow = (
         <div style={{ position: 'relative', height: desktop ? 52 : 46, flex: 'none', boxSizing: 'border-box', padding: '1px 0', display: 'flex', gap: 6, alignItems: 'center' }}>
             <button type="button" data-testid="style-button" aria-label="Style" aria-expanded={styleOpen} onClick={() => setStyleOpen((o) => !o)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44 }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
             </button>
-            <button type="button" data-testid="history-button" aria-label="History of turns" aria-expanded={historyOpen} onClick={() => setHistoryOpen((o) => !o)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44, display: desktop ? 'none' : 'flex' }}>
+            <button type="button" data-testid="history-button" aria-label="History of turns" aria-expanded={historyOpen} disabled={mode === 'resolving'} onClick={() => (historyOpen ? setHistoryOpen(false) : openHistory(null))} className="mp-btn" style={{ position: 'relative', flex: 'none', width: 44, height: 44, display: desktop ? 'none' : 'flex', opacity: mode === 'resolving' ? 0.5 : 1 }}>
+                {unseen > 0 && mode === 'planning' && <span data-testid="history-badge" aria-hidden="true" style={{ position: 'absolute', top: -4, right: -4, minWidth: 14, height: 14, borderRadius: 7, background: '#0052ff', border: '2px solid #111', animation: 'mp-badgepulse 1.2s ease-in-out 4' }} />}
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
             </button>
             <button type="button" data-testid="help-button" aria-label="How to play" onClick={() => setShowTips(true)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44 }}>
@@ -611,19 +592,17 @@ export default function GamePage() {
         </div>
     );
 
-    const historyPanel = history.length > 1 ? (
-        <div data-testid="history-panel" style={{ background: '#171717', border: '1px solid #2e2e2e', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ font: '700 14px var(--mf)' }}>History</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button type="button" aria-label="Previous state" onClick={() => goToHistoryIndex(currentHistoryIndex - 1)} disabled={currentHistoryIndex === 0} className="mp-btn" style={{ width: 44, height: 44, opacity: currentHistoryIndex === 0 ? 0.4 : 1 }}>←</button>
-                <div style={{ flex: 1, textAlign: 'center', font: '500 12px/1.3 var(--mf)', color: '#c8c8d1' }}>
-                    <div>{currentHistoryIndex + 1} of {history.length}</div>
-                    <div style={{ color: '#fff', font: '600 13px var(--mf)' }}>{getHistoryDescription(currentHistoryIndex)}</div>
-                </div>
-                <button type="button" aria-label="Next state" onClick={() => goToHistoryIndex(currentHistoryIndex + 1)} disabled={latest} className="mp-btn" style={{ width: 44, height: 44, opacity: latest ? 0.4 : 1 }}>→</button>
-            </div>
-            <button type="button" onClick={goToLatestState} disabled={latest} style={{ height: 36, borderRadius: 10, border: '1px solid #3a3a3a', background: '#1e1e1e', color: '#fff', font: '600 13px var(--mf)', opacity: latest ? 0.4 : 1 }}>Back to live</button>
-        </div>
+    const historyList = numbers ? (
+        <HistoryList
+            turns={turns}
+            mine={side}
+            numbers={numbers}
+            expanded={expandedTurn}
+            onToggle={(n) => setExpandedTurn((e) => (e === n ? null : n))}
+            onReplay={startReplay}
+            replaying={replaying?.turn ?? null}
+            disabled={mode === 'resolving'}
+        />
     ) : null;
 
     const banners = (
@@ -638,9 +617,9 @@ export default function GamePage() {
                     {penaltyNote ?? `Penalty kick for ${penaltyShooter === Side.Team1 ? game.team1.name : game.team2.name}.`}
                 </div>
             )}
-            {mode === 'replay' && (
+            {mode === 'replay' && replaying && (
                 <div data-testid="replay-banner" style={{ margin: '4px 12px', borderRadius: 8, padding: '6px 10px', textAlign: 'center', background: 'rgba(250,204,21,0.15)', color: '#fde68a', font: '600 12px var(--mf)' }}>
-                    {getHistoryDescription(currentHistoryIndex)} · <button type="button" onClick={goToLatestState} style={{ border: 0, background: 'transparent', color: '#93b4ff', font: '700 12px var(--mf)', textDecoration: 'underline' }}>back to live</button>
+                    Replay · Turn {replaying.turn}{pbView ? ` · ${pbView.stepLabel}` : ''}
                 </div>
             )}
             {active && mySide && secondsLeft === 0 && submission === GameSubmissionState.IDLE && (mySide === Side.Team1 ? !game?.committed1 && game?.committed2 : !game?.committed2 && game?.committed1) && (
@@ -717,7 +696,7 @@ export default function GamePage() {
                                                 ))}
                                             </div>
                                         </div>
-                                        {pitch}
+                                        {pitchBox}
                                         {cards && (
                                             <>
                                                 <div style={{ height: 24, flex: 'none', display: 'flex', alignItems: 'center', font: '600 11px/1 var(--mf)', color: '#c8c8d1', letterSpacing: '0.04em' }}>PLAYERS · {nPlanned} PLANNED</div>
@@ -731,10 +710,13 @@ export default function GamePage() {
                                         <div style={{ display: 'flex', justifyContent: 'space-between', font: '600 13px var(--mf)' }}><span>Game #{gameIdText}</span><span style={{ color: '#c8c8d1' }}>{turnText}</span></div>
                                         <div style={{ font: '500 12px/1.4 var(--mf)', color: '#c8c8d1' }}>
                                             {game.team1.name}: {game.committed1 ? 'ready' : 'thinking'} · {game.team2.name}: {game.committed2 ? 'ready' : 'thinking'}
-                                            {lastClashes.length > 0 && <><br />Last turn: {lastClashes.length} contest{lastClashes.length === 1 ? '' : 's'}</>}
+                                            {lastTurn && lastTurn.clashes.length > 0 && <><br />Last turn: {lastTurn.clashes.length} contest{lastTurn.clashes.length === 1 ? '' : 's'}</>}
                                         </div>
                                     </div>
-                                    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', margin: '12px 16px 0' }}>{historyPanel}</div>
+                                    <div data-testid="history-panel" style={{ flex: 1, minHeight: 0, margin: '12px 16px 0', display: 'flex', flexDirection: 'column' }}>
+                                        <div style={{ flex: 'none', font: '700 14px var(--mf)', padding: '0 2px 8px' }}>History</div>
+                                        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>{historyList}</div>
+                                    </div>
                                     <div style={{ flex: 'none', padding: '8px 16px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
                                         {stripToastEl}
                                         <div style={{ height: 48, boxSizing: 'border-box', padding: '1px 0' }}>{strip}</div>
@@ -750,7 +732,7 @@ export default function GamePage() {
                         <div style={{ maxWidth: 480, margin: '0 auto', display: 'flex', flexDirection: 'column' }}>
                             {headerEl}
                             {banners}
-                            <div style={{ padding: '6px 6px 0' }}>{pitch}</div>
+                            <div style={{ padding: '6px 6px 0' }}>{pitchBox}</div>
                             {cards && (
                                 <>
                                     <div style={{ height: 16, flex: 'none', boxSizing: 'border-box', padding: '0 12px', margin: '6px 0 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', font: '600 11px/1 var(--mf)', color: '#c8c8d1', letterSpacing: '0.04em' }}>
@@ -765,24 +747,24 @@ export default function GamePage() {
                                 <div style={{ height: 40, boxSizing: 'border-box', padding: '1px 0' }}>{strip}</div>
                                 <OffBalanceLine show={selectedOff && canPlan} onOpen={() => planning.selected && planning.setDetail({ opponent: false, id: planning.selected.id })} />
                                 {bottomRow}
-                                {historyOpen && <div style={{ margin: '8px 0' }}>{historyPanel}</div>}
                                 <div style={{ textAlign: 'center' }}>{giveUp}</div>
                             </div>
                         </div>
                     )}
                     {sheet}
+                    {!desktop && historyOpen && <HistorySheet onClose={() => setHistoryOpen(false)}>{historyList}</HistorySheet>}
                 </>
             )}
 
             <ToastContainer position="top-right" autoClose={5000} hideProgressBar={false} newestOnTop={false} closeOnClick rtl={false} pauseOnFocusLoss draggable pauseOnHover theme="dark" />
 
-            {resultOpen && game && (
+            {resultOpen && !live && game && (
                 <ResultModal
                     game={game}
                     mySide={mySide}
                     gameIdText={gameIdText}
                     onClose={() => setResultOpen(false)}
-                    onViewFinal={() => { setResultOpen(false); goToLatestState(); }}
+                    onViewFinal={() => { setResultOpen(false); exitReplay(); }}
                 />
             )}
             {committing && active && <WaitingModal state="committing" secondsLeft={secondsLeft} claiming={claiming} onClaim={handleClaimTimeout} />}
