@@ -533,6 +533,7 @@ export default function GamePage() {
         />
     );
 
+    const tipNow = canPlan ? tipText : mode === 'resolving' ? 'Resolving the turn. Tap Skip to jump to the result.' : null;
     const tipEl = waiting ? (
         <TipLine
             text={secondsLeft > 0 ? `Moves locked in. Waiting for ${oppTeam?.name ?? 'the opponent'}…` : `${oppTeam?.name ?? 'The opponent'} is out of time.`}
@@ -541,8 +542,13 @@ export default function GamePage() {
             extra={secondsLeft === 0 ? <button type="button" data-testid="claim-win" onClick={handleClaimTimeout} disabled={claiming} style={{ height: 28, padding: '0 8px', border: 0, background: 'transparent', color: '#fca5a5', font: '700 12px var(--mf)' }}>{claiming ? 'Claiming…' : 'Claim win'}</button> : undefined}
         />
     ) : (
-        <TipLine text={canPlan ? tipText : mode === 'replay' ? `Replay of turn ${replaying?.turn}. Your plan is kept.` : mode === 'resolving' ? 'Resolving the turn. Tap Skip to jump to the result.' : null} id={tip?.id} onHide={() => tip && hideTip(tip.id)} />
+        <TipLine text={tipNow} id={tip?.id} onHide={() => tip && hideTip(tip.id)} />
     );
+    // The tip and the action strip share one row: the strip while a player is
+    // selected (or the replay bar in replay), otherwise the tip if there is one.
+    // A short note (e.g. why an action is off) shows over the strip for its few seconds.
+    const showStrip = mode === 'replay' || (canPlan && !!planning.selected && !planning.note) || (!waiting && !tipNow);
+    const actionRow = showStrip ? strip : <div style={{ height: '100%', display: 'flex', alignItems: 'center' }}>{tipEl}</div>;
 
     const stripToastEl = stripToast ? (
         <div className="mp-pill" role="status" data-testid="strip-toast" style={{ margin: '0 0 4px' }}>
@@ -722,9 +728,8 @@ export default function GamePage() {
                                     </div>
                                     <div style={{ flex: 'none', padding: '8px 16px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
                                         {stripToastEl}
-                                        <div style={{ height: 48, boxSizing: 'border-box', padding: '1px 0' }}>{strip}</div>
+                                        <div style={{ height: 48, boxSizing: 'border-box', padding: '1px 0' }}>{actionRow}</div>
                                         <OffBalanceLine show={selectedOff && canPlan} onOpen={() => planning.selected && planning.setDetail({ opponent: false, id: planning.selected.id })} />
-                                        {tipEl}
                                         {bottomRow}
                                         <div style={{ textAlign: 'center' }}>{giveUp}</div>
                                     </div>
@@ -746,8 +751,7 @@ export default function GamePage() {
                             )}
                             <div style={{ padding: '0 12px' }}>
                                 {stripToastEl}
-                                {tipEl}
-                                <div style={{ height: 40, boxSizing: 'border-box', padding: '1px 0' }}>{strip}</div>
+                                <div style={{ height: 40, boxSizing: 'border-box', padding: '1px 0', margin: '6px 0 0' }}>{actionRow}</div>
                                 <OffBalanceLine show={selectedOff && canPlan} onOpen={() => planning.selected && planning.setDetail({ opponent: false, id: planning.selected.id })} />
                                 {bottomRow}
                                 <div style={{ textAlign: 'center' }}>{giveUp}</div>

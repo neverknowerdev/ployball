@@ -208,7 +208,7 @@ export function OffBalanceLine({ show, onOpen }: { show: boolean; onOpen: () => 
 
 export function TipLine({ text, id, onHide, extra }: { text: string | null; id?: string; onHide: () => void; extra?: ReactNode }) {
     return (
-        <div style={{ height: 30, flex: 'none', boxSizing: 'border-box', display: 'flex', alignItems: 'center' }}>
+        <div style={{ width: '100%', height: 30, flex: 'none', boxSizing: 'border-box', display: 'flex', alignItems: 'center' }}>
             {text && (
                 <div className="mp-pill" data-testid="tip-line" data-tip={id} style={{ flex: 1, height: 28 }}>
                     <span style={{ flex: 1, minWidth: 0, font: '500 12px/1.25 var(--mf)', color: '#e4e4ea' }}>{text}</span>

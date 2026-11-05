@@ -217,11 +217,15 @@ function Inner() {
     );
     const controls = (
         <>
-            <div style={{ position: 'relative' }}>
-                <TipLine text={planning.note || tip?.text || null} id={tip?.id} onHide={() => tip && setHidden(new Set(hidden).add(tip.id))} />
-            </div>
-            <div style={{ height: desktop ? 48 : 40, padding: '1px 0', boxSizing: 'border-box' }}>
-                <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={desktop ? 44 : 36} onPick={planning.pickAct} />
+            {/* tip and action strip share one row, as on the match page */}
+            <div style={{ height: desktop ? 48 : 40, padding: '1px 0', boxSizing: 'border-box', margin: '6px 0 0' }}>
+                {(sel && !planning.note) || !(planning.note || tip?.text) ? (
+                    <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={desktop ? 44 : 36} onPick={planning.pickAct} />
+                ) : (
+                    <div style={{ height: '100%', display: 'flex', alignItems: 'center' }}>
+                        <TipLine text={planning.note || tip?.text || null} id={tip?.id} onHide={() => tip && setHidden(new Set(hidden).add(tip.id))} />
+                    </div>
+                )}
             </div>
             <OffBalanceLine show={selOff} onOpen={() => sel && planning.setDetail({ opponent: false, id: sel.id })} />
             <div style={{ position: 'relative', height: 46, display: 'flex', gap: 6, alignItems: 'center' }}>
