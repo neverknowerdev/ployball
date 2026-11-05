@@ -32,7 +32,7 @@ test('plan by tap, cycle, revert; Ready with 0 moves; resolution returns to plan
     await a.locator('[data-testid^="target-"]').first().click();
     await expect(a.getByTestId(`player-me-${other}`)).toHaveAttribute('data-planned', 'run');
     await a.getByTestId('ready').click();
-    await expect(a.getByTestId('ready')).toContainText('Waiting for opponent');
+    await expect(a.getByTestId('ready')).toHaveText(/Waiting for .+ · \d+s/);
     await expect(b.getByTestId('ready')).toContainText('0 planned');
     await b.getByTestId('ready').click();
 
