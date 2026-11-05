@@ -643,7 +643,7 @@ export default function GamePage() {
             hasBall={holder?.side === detailSide && holder.id === detail.id}
             off={isOffBalance(game.board, detailSide, detail.id)}
             onClose={() => planning.setDetail(null)}
-            onSelect={!detail.opponent && canPlan ? () => { planning.setDetail(null); planning.select(detail.id); } : undefined}
+            onSelect={!detail.opponent && canPlan ? () => { planning.setDetail(null); planning.pick(detail.id); } : undefined}
         />
     ) : null;
 

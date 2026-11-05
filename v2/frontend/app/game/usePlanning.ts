@@ -55,6 +55,8 @@ export interface UsePlanning {
     pickAct: (act: Act) => void;
     cycle: () => void;
     select: (id: number) => void;
+    /** Select from outside the pitch (keys, details sheet); reverts a planned player first. */
+    pick: (id: number) => void;
     undo: (id: number) => void;
     setDetail: (d: { opponent: boolean; id: number } | null) => void;
     clear: () => void;
@@ -168,6 +170,13 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
         setUndone(true);
     }, [board, side, planned, setPlanned]);
 
+    /** Select a player from outside the pitch (keys, details sheet): a planned one is reverted first, with moves that depended on it. */
+    const pick = useCallback((id: number) => {
+        if (!enabled || selected?.id === id) return;
+        if (planned.some((m) => m.player_id === id)) revert(id);
+        select(id);
+    }, [enabled, selected, planned, revert, select]);
+
     const tapPlayer = useCallback((id: number) => {
         if (!enabled) return;
         if (selected?.id === id) { cycle(); return; }
@@ -220,12 +229,7 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             const k = e.key.toLowerCase();
             if (k >= '1' && k <= '6') {
-                // same as tapping the player: a planned one is reverted first (with its dependants)
-                const id = Number(k) - 1;
-                if (selected?.id !== id) {
-                    if (planned.some((m) => m.player_id === id)) revert(id);
-                    select(id);
-                }
+                pick(Number(k) - 1);
                 e.preventDefault();
             } else if (k === ' ') {
                 if (selected) { cycle(); e.preventDefault(); }
@@ -243,7 +247,7 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [keys, enabled, selected, popup, detail, planned, revert, select, cycle, pickAct, clear, onReady]);
+    }, [keys, enabled, selected, popup, detail, pick, cycle, pickAct, clear, onReady]);
 
     // A move may have been planned for a player that later is no longer valid (a poll replaced the board).
     useEffect(() => {
@@ -253,5 +257,5 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
         }
     }, [usable, selected]);
 
-    return { selected, popup, detail, flashUndo, note, availability, targets, usable, tapPlayer, tapOpponent, tapTarget, tapBackground, pickAct, cycle, select, undo, setDetail, clear, undoneByTap };
+    return { selected, popup, detail, flashUndo, note, availability, targets, usable, tapPlayer, tapOpponent, tapTarget, tapBackground, pickAct, cycle, select, pick, undo, setDetail, clear, undoneByTap };
 }
