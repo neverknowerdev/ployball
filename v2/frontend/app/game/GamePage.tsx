@@ -577,7 +577,7 @@ export default function GamePage() {
             <button type="button" data-testid="help-button" aria-label="How to play" onClick={() => setShowTips(true)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44 }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17v.1" /></svg>
             </button>
-            {active && mySide ? readyBtn : !session ? readyBtn : <div style={{ flex: 1, font: '500 13px var(--mf)', color: '#c8c8d1', textAlign: 'center' }}>{active ? 'You are watching this game.' : ''}</div>}
+            {mode !== 'planning' || (active && mySide) || !session ? readyBtn : <div style={{ flex: 1, font: '500 13px var(--mf)', color: '#c8c8d1', textAlign: 'center' }}>{active ? 'You are watching this game.' : ''}</div>}
             {styleOpen && (
                 <StyleMenu
                     theme={pitchTheme}

@@ -220,7 +220,12 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             const k = e.key.toLowerCase();
             if (k >= '1' && k <= '6') {
-                select(Number(k) - 1);
+                // same as tapping the player: a planned one is reverted first (with its dependants)
+                const id = Number(k) - 1;
+                if (selected?.id !== id) {
+                    if (planned.some((m) => m.player_id === id)) revert(id);
+                    select(id);
+                }
                 e.preventDefault();
             } else if (k === ' ') {
                 if (selected) { cycle(); e.preventDefault(); }
@@ -238,7 +243,7 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [keys, enabled, selected, popup, detail, planned, select, cycle, pickAct, clear, onReady]);
+    }, [keys, enabled, selected, popup, detail, planned, revert, select, cycle, pickAct, clear, onReady]);
 
     // A move may have been planned for a player that later is no longer valid (a poll replaced the board).
     useEffect(() => {

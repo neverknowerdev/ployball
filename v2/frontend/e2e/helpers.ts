@@ -75,9 +75,10 @@ export async function startMatch(browser: Browser, base = 'Match') {
 
 /** The slot of our player who has the ball (the only one that can pass), by selecting each card. */
 export async function findHolder(page: Page): Promise<number> {
+    // read the ball icon on the cards; clicking a card would select that player
+    await expect(page.locator('[data-testid^="card-"][data-ball="true"]')).toHaveCount(1, { timeout: 10_000 }).catch(() => {});
     for (let id = 0; id < 6; id++) {
-        await page.getByTestId(`card-${id}`).click();
-        if ((await page.getByTestId('strip-pass').getAttribute('aria-disabled')) === 'false') return id;
+        if ((await page.getByTestId(`card-${id}`).getAttribute('data-ball')) === 'true') return id;
     }
     throw new Error('nobody on our team has the ball');
 }
