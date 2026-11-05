@@ -15,7 +15,7 @@ import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import '@/app/game/game.css';
 import '@/app/game/match.css';
-import { MoveType, Side, type Board, type Move } from '@/lib/backend';
+import { GameStatus, MoveType, Side, type Board, type GameView, type Move } from '@/lib/backend';
 import { ballHolder, isOffBalance, loadEngine, newGameBoard, planMove, previewBoard, replayTurn, roleOf, type ReplayClash } from '@/lib/engine';
 import { resolveKits, Role, TEAM_COLORS } from '@/lib/kits';
 import { usePitchTheme } from '@/lib/pitchTheme';
@@ -30,6 +30,7 @@ import { eventsOf, type PlayedTurn } from '@/lib/turns';
 import { useTurnPlayback } from '@/app/game/useTurnPlayback';
 import { ReplayBar, TurnOverlay, TurnToast } from '@/app/game/TurnUi';
 import { HistoryList, HistorySheet } from '@/app/game/HistoryUi';
+import { ResultModal } from '@/app/game/GameModals';
 
 const p = (x: number, y: number) => ({ x, y });
 
@@ -262,11 +263,27 @@ function Inner() {
     );
 }
 
+/** `?result=won|timeout` shows the end-of-game modal over the board. */
+function ResultPreview() {
+    const q = useSearchParams();
+    const r = q.get('result');
+    if (!r) return null;
+    const team = (name: string, before: number, after: number) => ({ name, rating_before: BigInt(before), rating_after: BigInt(after), glicko2: true });
+    const game = {
+        status: r === 'timeout' ? GameStatus.FinishedByTimeout : GameStatus.Finished,
+        winner: Side.Team1, score1: r === 'timeout' ? 3 : 2, score2: r === 'timeout' ? 0 : 1, finished_at: BigInt(Date.UTC(2026, 10, 5, 22, 41)) * 1_000_000n,
+        team1: team('Stg Foxes', 1500, 1562), team2: team('Stg Hares', 1500, 1438),
+    } as unknown as GameView;
+    const kits = resolveKits(TEAM_COLORS[4].hex, TEAM_COLORS[1].hex);
+    return <ResultModal game={game} mySide={Side.Team1} gameIdText="1042" kitColors={{ [Side.Team1]: kits[Side.Team1].shirt, [Side.Team2]: kits[Side.Team2].shirt } as Record<Side, string>} onClose={() => {}} onViewFinal={() => {}} />;
+}
+
 export default function MatchPreview() {
     return (
         <div className="match-page">
             <Suspense>
                 <Inner />
+                <ResultPreview />
             </Suspense>
             <ToastContainer theme="dark" />
         </div>
