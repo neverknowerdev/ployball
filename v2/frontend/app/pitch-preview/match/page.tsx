@@ -203,7 +203,12 @@ function Inner() {
     const detail = planning.detail;
     const ds = detail ? (detail.opponent ? opp : side) : undefined;
 
+    // action tips above the buttons; the rest at the bottom of the pitch (as on the match page)
+    const actionTip = planning.note || (tip && ['cycle', 'only'].includes(tip.id) ? tip.text : null);
+    const fieldTip = !planning.note && tip && !['cycle', 'only'].includes(tip.id) ? tip.text : null;
+    const hideTip = () => tip && setHidden(new Set(hidden).add(tip.id));
     const pitch = (
+        <div style={{ position: 'relative' }}>
         <MatchPitch
             board={preview} origin={base} kits={kits} theme={theme} view={view} numbers={numbers} planned={planned} trail={trail}
             selected={sel ? { side, id: sel.id } : null} selectedAct={sel?.act} targets={planning.targets} targetAct={sel?.act}
@@ -211,21 +216,21 @@ function Inner() {
             onPlayerTap={planning.tapPlayer} onOpponentTap={planning.tapOpponent} onTargetTap={planning.tapTarget} onBackgroundTap={planning.tapBackground}
             onUndo={planning.undo} onPopupTap={(id) => planning.setDetail({ opponent: true, id })} idPrefix="pv"
         />
+        {fieldTip && (
+            <div data-testid="field-tip" style={{ position: 'absolute', zIndex: 12, left: 8, right: 8, bottom: 6, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+                <div style={{ width: 'min(560px, 100%)', pointerEvents: 'auto', borderRadius: 10, background: 'rgba(17,17,17,0.82)', backdropFilter: 'blur(4px)' }}><TipLine text={fieldTip} id={tip?.id} onHide={hideTip} /></div>
+            </div>
+        )}
+        </div>
     );
     const cards = (
         <PlayerCards board={base} side={side} numbers={numbers[side]} planned={planned} selected={sel} usable={planning.usable} holderId={holder?.side === side ? holder.id : undefined} desktop={desktop} onSelect={planning.tapPlayer} onInfo={(id) => planning.setDetail({ opponent: false, id })} />
     );
     const controls = (
         <>
-            {/* tip and action strip share one row, as on the match page */}
-            <div style={{ height: desktop ? 48 : 40, padding: '1px 0', boxSizing: 'border-box', margin: '6px 0 0' }}>
-                {(sel && !planning.note) || !(planning.note || tip?.text) ? (
-                    <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={desktop ? 44 : 36} onPick={planning.pickAct} />
-                ) : (
-                    <div style={{ height: '100%', display: 'flex', alignItems: 'center' }}>
-                        <TipLine text={planning.note || tip?.text || null} id={tip?.id} onHide={() => tip && setHidden(new Set(hidden).add(tip.id))} />
-                    </div>
-                )}
+            <TipLine text={actionTip} id={planning.note ? 'note' : tip?.id} onHide={hideTip} />
+            <div style={{ height: desktop ? 48 : 40, padding: '1px 0', boxSizing: 'border-box' }}>
+                <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={desktop ? 44 : 36} onPick={planning.pickAct} />
             </div>
             <OffBalanceLine show={selOff} onOpen={() => sel && planning.setDetail({ opponent: false, id: sel.id })} />
             <div style={{ position: 'relative', height: 46, display: 'flex', gap: 6, alignItems: 'center' }}>

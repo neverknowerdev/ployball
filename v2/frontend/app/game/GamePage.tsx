@@ -354,7 +354,6 @@ export default function GamePage() {
     const tip = game && mySide && canPlan && numbers
         ? pickTip({ board: game.board, side: mySide, numbers, planned, selected: planning.selected, usable: planning.usable, undoneByTap: planning.undoneByTap, dismissed: hiddenTips })
         : null;
-    const tipText = planning.note || tip?.text || null;
 
     const handleReady = async () => {
         if (!game || !canPlan) return;
@@ -502,7 +501,6 @@ export default function GamePage() {
             onDetails={() => { const n = toastTurn; setToastTurn(null); openHistory(n); }}
         />
     ) : null;
-    const pitchBox = pitch ? <div style={{ position: 'relative' }}>{pitch}{toastEl}</div> : null;
 
     const cards = game && numbers && mySide ? (
         <PlayerCards
@@ -533,22 +531,31 @@ export default function GamePage() {
         />
     );
 
-    const tipNow = canPlan ? tipText : mode === 'resolving' ? 'Resolving the turn. Tap Skip to jump to the result.' : null;
-    const tipEl = waiting ? (
+    // Tips go where they are about: action tips (tap again to switch, why an
+    // action is off) in a fixed slot above the action buttons; the rest
+    // (where to start, undo, waiting, resolving) at the bottom of the pitch.
+    const ACTION_TIPS = ['cycle', 'only'];
+    const actionTip = canPlan ? (planning.note || (tip && ACTION_TIPS.includes(tip.id) ? tip.text : null)) : null;
+    const fieldTip = canPlan
+        ? (!planning.note && tip && !ACTION_TIPS.includes(tip.id) ? tip.text : null)
+        : mode === 'resolving' ? 'Resolving the turn. Tap Skip to jump to the result.' : null;
+    const actionTipEl = <TipLine text={actionTip} id={planning.note ? 'note' : tip?.id} onHide={() => tip && hideTip(tip.id)} />;
+    const fieldTipLine = waiting ? (
         <TipLine
             text={secondsLeft > 0 ? `Moves locked in. Waiting for ${oppTeam?.name ?? 'the opponent'}…` : `${oppTeam?.name ?? 'The opponent'} is out of time.`}
             id="waiting"
             onHide={() => {}}
             extra={secondsLeft === 0 ? <button type="button" data-testid="claim-win" onClick={handleClaimTimeout} disabled={claiming} style={{ height: 28, padding: '0 8px', border: 0, background: 'transparent', color: '#fca5a5', font: '700 12px var(--mf)' }}>{claiming ? 'Claiming…' : 'Claim win'}</button> : undefined}
         />
-    ) : (
-        <TipLine text={tipNow} id={tip?.id} onHide={() => tip && hideTip(tip.id)} />
-    );
-    // The tip and the action strip share one row: the strip while a player is
-    // selected (or the replay bar in replay), otherwise the tip if there is one.
-    // A short note (e.g. why an action is off) shows over the strip for its few seconds.
-    const showStrip = mode === 'replay' || (canPlan && !!planning.selected && !planning.note) || (!waiting && !tipNow);
-    const actionRow = showStrip ? strip : <div style={{ height: '100%', display: 'flex', alignItems: 'center' }}>{tipEl}</div>;
+    ) : fieldTip ? (
+        <TipLine text={fieldTip} id={tip?.id} onHide={() => tip && hideTip(tip.id)} />
+    ) : null;
+    const fieldTipEl = fieldTipLine && !toastEl ? (
+        <div data-testid="field-tip" style={{ position: 'absolute', zIndex: 12, left: 8, right: 8, bottom: 6, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+            <div style={{ width: 'min(560px, 100%)', pointerEvents: 'auto', borderRadius: 10, background: 'rgba(17,17,17,0.82)', backdropFilter: 'blur(4px)' }}>{fieldTipLine}</div>
+        </div>
+    ) : null;
+    const pitchBox = pitch ? <div style={{ position: 'relative' }}>{pitch}{toastEl}{fieldTipEl}</div> : null;
 
     const stripToastEl = stripToast ? (
         <div className="mp-pill" role="status" data-testid="strip-toast" style={{ margin: '0 0 4px' }}>
@@ -728,7 +735,8 @@ export default function GamePage() {
                                     </div>
                                     <div style={{ flex: 'none', padding: '8px 16px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
                                         {stripToastEl}
-                                        <div style={{ height: 48, boxSizing: 'border-box', padding: '1px 0' }}>{actionRow}</div>
+                                        {actionTipEl}
+                                        <div style={{ height: 48, boxSizing: 'border-box', padding: '1px 0' }}>{strip}</div>
                                         <OffBalanceLine show={selectedOff && canPlan} onOpen={() => planning.selected && planning.setDetail({ opponent: false, id: planning.selected.id })} />
                                         {bottomRow}
                                         <div style={{ textAlign: 'center' }}>{giveUp}</div>
@@ -751,7 +759,8 @@ export default function GamePage() {
                             )}
                             <div style={{ padding: '0 12px' }}>
                                 {stripToastEl}
-                                <div style={{ height: 40, boxSizing: 'border-box', padding: '1px 0', margin: '6px 0 0' }}>{actionRow}</div>
+                                {actionTipEl}
+                                <div style={{ height: 40, boxSizing: 'border-box', padding: '1px 0' }}>{strip}</div>
                                 <OffBalanceLine show={selectedOff && canPlan} onOpen={() => planning.selected && planning.setDetail({ opponent: false, id: planning.selected.id })} />
                                 {bottomRow}
                                 <div style={{ textAlign: 'center' }}>{giveUp}</div>
