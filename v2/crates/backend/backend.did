@@ -437,6 +437,26 @@ type MethodView = record {
   this_session : bool;
   identity : text;
 };
+// The monthly leaderboard page: teams with enough rated games this month,
+// by rating gained.
+type MonthlyBoard = record {
+  // `yyyymm` of the month shown.
+  month : nat32;
+  // Teams on the whole board (not just this page).
+  total : nat64;
+  entries : vec MonthlyEntry;
+  // Rated games a team needs this month to be listed.
+  min_games : nat32;
+};
+// A row of the monthly leaderboard.
+type MonthlyEntry = record { gain : int64; team : TeamView; games : nat32 };
+// A team's place on the monthly leaderboard.
+type MonthlyStanding = record {
+  gain : int64;
+  // `None` until the team has `min_games` rated games this month.
+  rank : opt nat64;
+  games : nat32;
+};
 type Move = record {
   to : Pos;
   player_id : nat8;
@@ -799,6 +819,7 @@ service : (opt InitArgs) -> {
   health : () -> (Health) query;
   join_lobby : (text) -> (Result_12);
   join_queue : () -> (Result_15);
+  // Ranked teams only: settled rating and a rated game in the last 30 days.
   leaderboard : (nat64, nat64) -> (vec TeamView) query;
   leave_lobby : (text) -> (Result_1);
   leave_queue : () -> (Result_1);
@@ -810,6 +831,8 @@ service : (opt InitArgs) -> {
   // Asks the other player to start, or confirms their request (the game starts).
   lobby_start : (text) -> (Result_12);
   merge_preview : () -> (Result_18) query;
+  // This month's board: teams with 5+ rated games, by rating gained.
+  monthly_leaderboard : (nat64, nat64) -> (MonthlyBoard) query;
   my_account : () -> (Result_19) query;
   passkey_add : (PasskeyRegistration, text) -> (Result_6);
   passkey_begin : (PasskeyPurpose) -> (Result_20);
@@ -821,6 +844,8 @@ service : (opt InitArgs) -> {
   passkey_sign_up : (PasskeyRegistration, opt text) -> (Result_5);
   // Joins the best open public lobby and asks to start, or opens the caller's own.
   quick_match : () -> (Result_21);
+  // How many teams are on the leaderboard.
+  ranked_teams : () -> (nat64) query;
   recent_games : (nat32) -> (vec GameSummary) query;
   relist_lobby : (text) -> (Result_12);
   // Removes any sign-in method. Needs a recent "Confirm it's you".
@@ -860,9 +885,12 @@ service : (opt InitArgs) -> {
   // before the player signs a message. `Err` if the address is malformed.
   team_by_wallet : (text) -> (Result_22) query;
   team_games : (nat64, nat32) -> (vec GameSummary) query;
+  // A team's games, rating gained and place this month.
+  team_month : (nat64) -> (opt MonthlyStanding) query;
   // Live check for the team name fields: free, taken, already yours, or
   // against the rules. Rate limits don't apply; it is a query.
   team_name_status : (text) -> (TeamNameStatus) query;
+  // Place on the leaderboard; `None` for an unknown or unranked team.
   team_rank : (nat64) -> (opt nat64) query;
   whoami : () -> (opt SessionInfo) query;
 }

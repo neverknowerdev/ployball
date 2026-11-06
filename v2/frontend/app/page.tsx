@@ -437,10 +437,7 @@ export default function App() {
         <GlobalStats className="mb-2" />
 
         {/* Leaderboard preview */}
-        <Leaderboard
-          limit={50}
-          userTeam={teamInfo}
-        />
+        <Leaderboard userTeam={teamInfo} />
       </div>
 
       {/* Team settings (also opened from the account menu) */}

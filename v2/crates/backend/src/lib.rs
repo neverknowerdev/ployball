@@ -657,9 +657,28 @@ fn team_by_wallet(address: String) -> Res<Option<TeamView>> {
     state::with(|s| teams::by_wallet(s, &address))
 }
 
+/// Ranked teams only: settled rating and a rated game in the last 30 days.
 #[query]
 fn leaderboard(offset: u64, limit: u64) -> Vec<TeamView> {
-    state::with(|s| teams::leaderboard(s, offset, limit))
+    state::with(|s| teams::leaderboard(s, time(), offset, limit))
+}
+
+/// This month's board: teams with 5+ rated games, by rating gained.
+#[query]
+fn monthly_leaderboard(offset: u64, limit: u64) -> MonthlyBoard {
+    state::with(|s| teams::monthly_leaderboard(s, time(), offset, limit))
+}
+
+/// A team's games, rating gained and place this month.
+#[query]
+fn team_month(team_id: TeamId) -> Option<MonthlyStanding> {
+    state::with(|s| teams::monthly_standing(s, time(), team_id))
+}
+
+/// How many teams are on the leaderboard.
+#[query]
+fn ranked_teams() -> u64 {
+    state::with(|s| teams::ranked_count(s, time()))
 }
 
 /// Live check for the team name fields: free, taken, already yours, or
@@ -770,9 +789,10 @@ fn head_to_head(team_a: TeamId, team_b: TeamId) -> HeadToHead {
     state::with(|s| lobbies::head_to_head(s, team_a, team_b))
 }
 
+/// Place on the leaderboard; `None` for an unknown or unranked team.
 #[query]
 fn team_rank(team_id: TeamId) -> Option<u64> {
-    state::with(|s| teams::rank(s, team_id))
+    state::with(|s| teams::rank(s, time(), team_id))
 }
 
 // ---------------------------------------------------------------- games
