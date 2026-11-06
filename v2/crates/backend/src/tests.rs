@@ -1801,6 +1801,8 @@ fn a_rating_unsettled_by_a_long_break_doesnt_count_this_month() {
     // Settled (RD 80) but 90 days idle: RD has grown past 110 again.
     set_glicko(ta, 1500, 80.0, T0);
     let now = T0 + 90 * day;
+    a.sign_in(8453, now);
+    b.sign_in(4663, now);
     play_a_turn_then_b_surrenders(&a, &b, tb, now);
     let m = teams::month_stats(&state::with(|s| s.team(ta)).unwrap(), now);
     assert_eq!((m.games, m.gain), (1, 0));
