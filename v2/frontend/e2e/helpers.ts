@@ -69,6 +69,12 @@ export async function startMatch(browser: Browser, base = 'Match') {
     const b = await newPlayer(browser);
     await signUpWithTeam(a, uniqueName(`${base} Foxes`));
     await signUpWithTeam(b, uniqueName(`${base} Hares`));
+    await joinMatch(a, b);
+    return { a, b };
+}
+
+/** `a` hosts a public lobby, `b` joins and both start the game. Both pages end on the match page. */
+export async function joinMatch(a: Page, b: Page) {
     const code = await createPublicLobby(a);
     await b.goto(`/lobby/?code=${code}`);
     await b.getByTestId('join-lobby').click();
@@ -79,7 +85,6 @@ export async function startMatch(browser: Browser, base = 'Match') {
     await expect(b).toHaveURL(/\/game\//, { timeout: 15_000 });
     await expect(a.getByTestId('pitch')).toBeVisible({ timeout: 30_000 });
     await expect(b.getByTestId('pitch')).toBeVisible({ timeout: 30_000 });
-    return { a, b };
 }
 
 /** The slot of our player who has the ball (the only one that can pass), by selecting each card. */

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fillSignUp, newPlayer, uniqueName } from './helpers';
+import { fillSignUp, joinMatch, newPlayer, signUpWithTeam, uniqueName } from './helpers';
 
 // Sign up and create team are one action in two steps: the sign-in dialog
 // continues to "Your team" instead of closing.
@@ -86,4 +86,30 @@ test('after a practice match, Save your team signs up, creates the team from the
     await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
     // The practice team is used up once the real team exists.
     expect(await page.evaluate(() => localStorage.getItem('ployball.practiceTeam'))).toBeNull();
+});
+
+test('the Learn how to play card hides by itself once the team has played 5 games', async ({ browser }) => {
+    test.setTimeout(600_000);
+    const a = await newPlayer(browser);
+    const b = await newPlayer(browser);
+    await signUpWithTeam(a, uniqueName('Five FC'));
+    await signUpWithTeam(b, uniqueName('Five Rivals'));
+    a.on('dialog', (d) => d.accept());
+    for (let game = 1; game <= 5; game++) {
+        await joinMatch(a, b);
+        // Still a team's first games: the match page offers the lessons.
+        await expect(a.getByTestId('status-line')).toContainText('Learn how to play');
+        // The quickest finished game: give up.
+        await a.getByTestId('give-up').click();
+        await expect(a.getByTestId('give-up')).toHaveCount(0, { timeout: 30_000 });
+        await a.goto('/');
+        await expect(a.getByText(`${game} matches played`)).toBeVisible({ timeout: 30_000 });
+        // Shown up to 4 finished games, gone from the 5th on; nothing was closed.
+        if (game < 5) await expect(a.getByTestId('learn-card')).toBeVisible();
+        else await expect(a.getByTestId('learn-card')).toHaveCount(0);
+    }
+    expect(await a.evaluate(() => localStorage.getItem('ployball.hideLearnCard'))).toBeNull();
+    // The menu item stays.
+    await a.getByRole('button', { name: /^Account:/ }).click();
+    await expect(a.getByTestId('menu-learn')).toBeVisible();
 });
