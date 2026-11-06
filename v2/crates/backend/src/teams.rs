@@ -198,42 +198,61 @@ pub fn team_view(s: &Store, id: TeamId) -> Option<TeamView> {
 pub const RANKED_ACTIVE_DAYS: u64 = 30;
 
 pub fn is_ranked(t: &Team, now: Timestamp) -> bool {
-    let active = t.rated_at.is_some_and(|at| now.saturating_sub(at) <= RANKED_ACTIVE_DAYS * 86_400 * 1_000_000_000);
-    // RD as of now: it grows while a team is idle.
-    active && t.glicko.is_some() && !t.rating_at(now).is_provisional()
+    is_settled(t, now) && is_active(t, now)
 }
 
-type BoardKey = (std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, u64, u64, TeamId);
+/// Rating settled as of now: RD grows while a team is idle.
+pub fn is_settled(t: &Team, now: Timestamp) -> bool {
+    t.glicko.is_some() && !t.rating_at(now).is_provisional()
+}
 
-/// Leaderboard order: rating, then the record (more wins, more draws, fewer
-/// losses), then the surer rating (lower RD as of now), then the older team.
+/// A rated game in the last `RANKED_ACTIVE_DAYS`.
+pub fn is_active(t: &Team, now: Timestamp) -> bool {
+    t.rated_at.is_some_and(|at| now.saturating_sub(at) <= RANKED_ACTIVE_DAYS * 86_400 * 1_000_000_000)
+}
+
+/// Settled and active only: the strict board.
+pub const RANKED: BoardFilter = BoardFilter { settled_only: true, active_only: true };
+
+fn passes(t: &Team, now: Timestamp, f: BoardFilter) -> bool {
+    (!f.settled_only || is_settled(t, now)) && (!f.active_only || is_active(t, now))
+}
+
+type BoardKey = (bool, std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, u64, u64, TeamId);
+
+/// Board order: teams that have played come first, then rating, then the
+/// record (more wins, more draws, fewer losses), then the surer rating
+/// (lower RD as of now), then the older team.
 fn board_key(t: &Team, now: Timestamp) -> BoardKey {
     use std::cmp::Reverse;
-    (Reverse(t.rating), Reverse(t.wins), Reverse(t.draws), t.losses, t.rating_at(now).deviation_display(), t.id)
+    (t.games == 0, Reverse(t.rating), Reverse(t.wins), Reverse(t.draws), t.losses, t.rating_at(now).deviation_display(), t.id)
 }
 
-/// Ranked teams in leaderboard order. A full scan is fine for a PoC; a
-/// sorted index can replace it when the pool grows.
-pub fn leaderboard(s: &Store, now: Timestamp, offset: u64, limit: u64) -> Vec<TeamView> {
-    let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).filter(|t| is_ranked(t, now)).collect();
+/// The all-time board: teams that pass `filter`, in board order, each
+/// marked settled/active. A full scan is fine for a PoC; a sorted index can
+/// replace it when the pool grows.
+pub fn leaderboard(s: &Store, now: Timestamp, filter: BoardFilter, offset: u64, limit: u64) -> TeamBoard {
+    let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).filter(|t| passes(t, now, filter)).collect();
     teams.sort_by_key(|t| board_key(t, now));
-    teams.iter().skip(offset as usize).take(limit.min(100) as usize).map(|t| view_of(s, t)).collect()
+    let entries = teams
+        .iter()
+        .enumerate()
+        .skip(offset as usize)
+        .take(limit.min(100) as usize)
+        .map(|(i, t)| BoardEntry { team: view_of(s, t), rank: i as u64 + 1, settled: is_settled(t, now), active: is_active(t, now) })
+        .collect();
+    TeamBoard { total: teams.len() as u64, entries }
 }
 
-/// Number of ranked teams (the leaderboard's length).
-pub fn ranked_count(s: &Store, now: Timestamp) -> u64 {
-    s.teams.values().filter(|t| is_ranked(&t.0, now)).count() as u64
-}
-
-/// 1-based place on the leaderboard (same order as `leaderboard`); `None`
-/// for an unknown or unranked team.
-pub fn rank(s: &Store, now: Timestamp, team_id: TeamId) -> Option<u64> {
+/// 1-based place on the board with `filter` (same order as `leaderboard`);
+/// `None` for an unknown team or one the filter leaves out.
+pub fn rank(s: &Store, now: Timestamp, filter: BoardFilter, team_id: TeamId) -> Option<u64> {
     let me = s.team(team_id)?;
-    if !is_ranked(&me, now) {
+    if !passes(&me, now, filter) {
         return None;
     }
     let key = board_key(&me, now);
-    let ahead = s.teams.values().filter(|t| is_ranked(&t.0, now) && board_key(&t.0, now) < key).count() as u64;
+    let ahead = s.teams.values().filter(|t| passes(&t.0, now, filter) && board_key(&t.0, now) < key).count() as u64;
     Some(ahead + 1)
 }
 

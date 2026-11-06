@@ -39,6 +39,23 @@ type Board = record {
   // `8 + id` for team 2. `None` when nobody is off balance.
   off_balance : opt nat16;
 };
+// A row of the all-time board.
+type BoardEntry = record {
+  // A rated game in the last 30 days.
+  active : bool;
+  // Rating settled as of now (RD ≤ 110 after idle growth).
+  settled : bool;
+  // 1-based place in the filtered list.
+  rank : nat64;
+  team : TeamView;
+};
+// Which teams the all-time board lists. The default lists every team.
+type BoardFilter = record {
+  // Only teams whose rating has settled (RD ≤ 110 as of now).
+  settled_only : bool;
+  // Only teams with a rated game in the last 30 days.
+  active_only : bool;
+};
 // How a request body template is rendered.
 type BodyFormat = variant {
   // Values are percent-encoded. Default Content-Type
@@ -671,6 +688,11 @@ type SyncState = variant {
   InFlight : record { batch : nat64 };
   Pending;
 };
+type TeamBoard = record {
+  // Teams that pass the filter.
+  total : nat64;
+  entries : vec BoardEntry;
+};
 // Answer of `team_name_status`.
 type TeamNameStatus = variant {
   // Breaks the name rules; the text says how.
@@ -829,8 +851,9 @@ service : (opt InitArgs) -> {
   health : () -> (Health) query;
   join_lobby : (text) -> (Result_12);
   join_queue : () -> (Result_15);
-  // Ranked teams only: settled rating and a rated game in the last 30 days.
-  leaderboard : (nat64, nat64) -> (vec TeamView) query;
+  // The all-time board: every team by default; `filter` can keep only
+  // settled and/or recently active teams. Each row says which it is.
+  leaderboard : (nat64, nat64, opt BoardFilter) -> (TeamBoard) query;
   leave_lobby : (text) -> (Result_1);
   leave_queue : () -> (Result_1);
   list_devices : () -> (Result_16) query;
@@ -854,8 +877,6 @@ service : (opt InitArgs) -> {
   passkey_sign_up : (PasskeyRegistration, opt text) -> (Result_5);
   // Joins the best open public lobby and asks to start, or opens the caller's own.
   quick_match : () -> (Result_21);
-  // How many teams are on the leaderboard.
-  ranked_teams : () -> (nat64) query;
   recent_games : (nat32) -> (vec GameSummary) query;
   relist_lobby : (text) -> (Result_12);
   // Removes any sign-in method. Needs a recent "Confirm it's you".
@@ -900,7 +921,8 @@ service : (opt InitArgs) -> {
   // Live check for the team name fields: free, taken, already yours, or
   // against the rules. Rate limits don't apply; it is a query.
   team_name_status : (text) -> (TeamNameStatus) query;
-  // Place on the leaderboard; `None` for an unknown or unranked team.
-  team_rank : (nat64) -> (opt nat64) query;
+  // Place on the all-time board with `filter` (every team by default);
+  // `None` for an unknown team or one the filter leaves out.
+  team_rank : (nat64, opt BoardFilter) -> (opt nat64) query;
   whoami : () -> (opt SessionInfo) query;
 }

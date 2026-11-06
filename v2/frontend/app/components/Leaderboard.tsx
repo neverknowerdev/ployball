@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { api, errorText, formatRating, formatRatingRange, Side, type TeamView, type MonthlyStanding } from '@/lib/backend';
+import { api, errorText, formatRating, formatRatingRange, formatRatingValue, Side, type TeamView, type MonthlyStanding, type BoardFilter } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
 import { kitFromColor, teamColorHex, DEFAULT_TEAM_COLOR } from '@/lib/kits';
 import { KitShirt } from '../game/KitBadge';
@@ -17,6 +17,23 @@ interface Row {
     wdl?: [number, number, number];
     sub?: string;
     valueClass?: string;
+    /** All-time board: rating still settling, or no rated game in 30 days. */
+    settling?: boolean;
+    inactive?: boolean;
+}
+
+/** Small grey/amber tags after a team's record on the all-time board. */
+function Tag({ kind }: { kind: 'settling' | 'inactive' | 'new' }) {
+    const t = {
+        settling: ['bg-amber-50 text-amber-800 ring-amber-200', 'settling', 'Rating still settling: it can move a lot in the next games'],
+        inactive: ['bg-gray-100 text-gray-600 ring-gray-200', 'inactive', `No rated game in the last ${RANKED_ACTIVE_DAYS} days`],
+        new: ['bg-gray-100 text-gray-600 ring-gray-200', 'no games yet', 'Has not played a rated game yet'],
+    }[kind];
+    return (
+        <span className={`ml-1 first:ml-0 inline-flex items-center rounded px-1 text-[10px] font-medium leading-4 ring-1 ring-inset ${t[0]}`} title={t[2]}>
+            {t[1]}
+        </span>
+    );
 }
 
 /** "12W 2D 1L" in green, grey and red. */
@@ -104,12 +121,16 @@ function LeaderboardInfo({ minGames, onClose }: { minGames: number; onClose: () 
                         </ul>
                     </InfoSection>
                     <InfoSection title="All time">
-                        <p>Ranks teams by rating. To be on it, a team needs:</p>
+                        <p>Every team, by rating. Teams that haven&apos;t played yet come last. Two tags help you read it:</p>
                         <ul className="list-disc space-y-1 pl-5">
-                            <li>a settled rating (no ?), and</li>
-                            <li>a rated game in the last {RANKED_ACTIVE_DAYS} days.</li>
+                            <li>
+                                <Tag kind="settling" /> the rating is still settling (shown with a ?), so it can still move a lot.
+                            </li>
+                            <li>
+                                <Tag kind="inactive" /> no rated game in the last {RANKED_ACTIVE_DAYS} days. These rows are greyed out.
+                            </li>
                         </ul>
-                        <p>Take a longer break and the team leaves the board until its next rated game. Its rating is kept.</p>
+                        <p>Use the filters to hide either kind.</p>
                     </InfoSection>
                     <InfoSection title="Which games are rated">
                         <ul className="list-disc space-y-1 pl-5">
@@ -136,6 +157,9 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
     const [mine, setMine] = useState<{ rank?: bigint; month?: MonthlyStanding } | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [info, setInfo] = useState(false);
+    // All-time filters; both off lists every team.
+    const [settledOnly, setSettledOnly] = useState(false);
+    const [activeOnly, setActiveOnly] = useState(false);
     const closeInfo = useCallback(() => setInfo(false), []);
 
     const userTeamId = userTeam?.id;
@@ -164,14 +188,20 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                 setMinGames(board.min_games);
                 setMine(standing ? { rank: standing.rank ?? undefined, month: standing } : null);
             } else {
-                const [teams, count, rank] = await Promise.all([
-                    b.leaderboard(0n, limit),
-                    b.ranked_teams(),
-                    userTeamId !== undefined ? b.team_rank(userTeamId) : Promise.resolve(undefined),
+                const filter: BoardFilter = { settled_only: settledOnly, active_only: activeOnly };
+                const [board, rank] = await Promise.all([
+                    b.leaderboard(0n, limit, filter),
+                    userTeamId !== undefined ? b.team_rank(userTeamId, filter) : Promise.resolve(undefined),
                 ]);
                 if (stale()) return;
-                setRows(teams.map((t) => ({ team: t, value: formatRating(t), wdl: [Number(t.wins), Number(t.draws), Number(t.losses)] })));
-                setTotal(Number(count));
+                setRows(board.entries.map((e) => ({
+                    team: e.team,
+                    value: `${formatRatingValue(e.team.rating)}${e.settled ? '' : '?'}`,
+                    wdl: e.team.games > 0n ? [Number(e.team.wins), Number(e.team.draws), Number(e.team.losses)] : undefined,
+                    settling: !e.settled,
+                    inactive: !e.active,
+                })));
+                setTotal(Number(board.total));
                 setMine({ rank: rank ?? undefined });
             }
             setError(null);
@@ -179,7 +209,7 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
             if (stale()) return;
             setError(`Failed to fetch leaderboard: ${errorText(err)}`);
         }
-    }, [tab, userTeamId]);
+    }, [tab, userTeamId, settledOnly, activeOnly]);
 
     useEffect(() => {
         generation.current += 1;
@@ -187,6 +217,12 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
         const t = setInterval(fetchBoard, 30_000);
         return () => clearInterval(t);
     }, [fetchBoard]);
+
+    const toggle = (set: (f: (v: boolean) => boolean) => void) => {
+        set((v) => !v);
+        setRows(null);
+        setMine(null);
+    };
 
     const pick = (t: Tab) => {
         if (t === tab) return;
@@ -219,16 +255,18 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
             } else {
                 note = `${games} of ${minGames} games this month`;
             }
-        } else if (mine.rank !== undefined) {
-            pos = String(mine.rank);
-            value = formatRating(userTeam);
-            wdl = [Number(userTeam.wins), Number(userTeam.draws), Number(userTeam.losses)];
-            note = '';
         } else {
             value = formatRating(userTeam);
-            note = userTeam.provisional ? 'Unranked: rating still settling' : 'Unranked: play a rated game to get back on';
+            wdl = userTeam.games > 0n ? [Number(userTeam.wins), Number(userTeam.draws), Number(userTeam.losses)] : undefined;
+            if (mine.rank !== undefined) {
+                pos = String(mine.rank);
+                note = '';
+            } else {
+                // Only a filter can leave a team out of the all-time board.
+                note = settledOnly && userTeam.provisional ? 'Hidden: rating still settling' : 'Hidden by the filter';
+            }
         }
-        ownRow = line({ team: userTeam, value, valueClass, wdl, sub: note }, pos, true);
+        ownRow = line({ team: userTeam, value, valueClass, wdl, sub: note || undefined }, pos, true);
     }
 
     function line(row: Row, pos: string, own: boolean) {
@@ -238,7 +276,7 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
         return (
             <li
                 key={`${own ? 'me' : 'r'}-${String(team.id)}`}
-                className={`flex items-center gap-2 rounded-md px-1.5 py-1.5 ${own ? 'bg-green-50 ring-1 ring-green-200' : ''}`}
+                className={`flex items-center gap-2 rounded-md px-1.5 py-1.5 ${own ? 'bg-green-50 ring-1 ring-green-200' : ''} ${row.inactive && !own ? 'opacity-60' : ''}`}
                 data-testid={own ? 'leaderboard-own-row' : 'leaderboard-row'}
             >
                 <span className={`w-6 shrink-0 text-right text-sm font-bold tabular-nums ${medal || 'text-gray-500'}`}>{pos}</span>
@@ -249,11 +287,14 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                         <span className="shrink-0 cursor-help text-sm" title={countryName(team.country)}>{countryFlag(team.country)}</span>
                         <ChainBadge chain={team.home_chain} className="shrink-0" />
                     </span>
-                    {(row.wdl || row.sub) && (
+                    {(row.wdl || row.sub || row.settling || row.inactive) && (
                         <span className="block text-[11px] leading-tight text-gray-500">
                             {row.wdl && <Record wdl={row.wdl} />}
                             {row.wdl && row.sub ? ' · ' : ''}
                             {row.sub}
+                            {!row.wdl && !own && <Tag kind="new" />}
+                            {row.wdl && row.settling && <Tag kind="settling" />}
+                            {row.wdl && row.inactive && <Tag kind="inactive" />}
                         </span>
                     )}
                 </span>
@@ -305,6 +346,25 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                         {tabBtn('all', 'All time')}
                     </div>
                 </div>
+                {tab === 'all' && (
+                    <div className="mb-1 flex items-center gap-1.5" role="group" aria-label="Filter teams">
+                        {([
+                            ['Settled only', settledOnly, setSettledOnly],
+                            [`Active in ${RANKED_ACTIVE_DAYS} days`, activeOnly, setActiveOnly],
+                        ] as const).map(([label, on, set]) => (
+                            <button
+                                key={label}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => toggle(set)}
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset transition-colors ${on ? 'bg-gray-900 text-white ring-gray-900' : 'bg-white text-gray-600 ring-gray-300 hover:text-gray-900'}`}
+                            >
+                                {on ? '✓ ' : ''}
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                )}
                 {error ? (
                     <p className="py-3 text-center text-sm text-red-500">{error}</p>
                 ) : !rows ? (
@@ -316,7 +376,9 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                             <li className="py-3 text-center text-sm text-gray-500">
                                 {tab === 'month'
                                     ? `No team has ${minGames} rated games this month yet.`
-                                    : 'No ranked teams yet. Play a few rated games to get a place.'}
+                                    : settledOnly || activeOnly
+                                      ? 'No team matches these filters yet.'
+                                      : 'No teams yet.'}
                             </li>
                         )}
                         {ownRow && (
@@ -331,7 +393,13 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                     <span>
                         {tab === 'month'
                             ? `Rating gained this month · ${minGames}+ rated games`
-                            : 'Settled ratings · played in the last 30 days'}
+                            : settledOnly && activeOnly
+                              ? `Settled ratings · played in the last ${RANKED_ACTIVE_DAYS} days`
+                              : settledOnly
+                                ? 'Settled ratings only'
+                                : activeOnly
+                                  ? `Played in the last ${RANKED_ACTIVE_DAYS} days`
+                                  : 'Every team by rating'}
                     </span>
                     {rows && total > SHOWN && (
                         <button className="shrink-0 font-semibold text-gray-700 hover:text-gray-900" onClick={() => setExpanded(!expanded)}>

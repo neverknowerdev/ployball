@@ -1604,13 +1604,13 @@ fn team_rank_follows_the_leaderboard_order() {
     set_glicko(ta, 1500, 80.0, T0);
     set_glicko(tb, 1700, 80.0, T0);
     set_glicko(tc, 1600, 80.0, T0);
-    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0, 0, 10)).iter().map(|t| t.id).collect();
+    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0, teams::RANKED, 0, 10)).entries.iter().map(|e| e.team.id).collect();
     assert_eq!(board, vec![tb, tc, ta]);
     for (i, t) in board.iter().enumerate() {
-        assert_eq!(state::with(|s| teams::rank(s, T0, *t)), Some(i as u64 + 1));
+        assert_eq!(state::with(|s| teams::rank(s, T0, teams::RANKED, *t)), Some(i as u64 + 1));
     }
-    assert_eq!(state::with(|s| teams::rank(s, T0, 999)), None);
-    assert_eq!(state::with(|s| teams::ranked_count(s, T0)), 3);
+    assert_eq!(state::with(|s| teams::rank(s, T0, teams::RANKED, 999)), None);
+    assert_eq!(state::with(|s| teams::leaderboard(s, T0, teams::RANKED, 0, 10).total), 3);
 }
 
 #[test]
@@ -1622,10 +1622,10 @@ fn only_settled_active_teams_are_ranked() {
     set_glicko(tb, 1680, 200.0, T0);
     set_glicko(tc, 1550, 90.0, T0);
     set_glicko(td, 1520, 90.0, T0);
-    let board = |now| state::with(|s| teams::leaderboard(s, now, 0, 10)).iter().map(|t| t.id).collect::<Vec<_>>();
+    let board = |now| state::with(|s| teams::leaderboard(s, now, teams::RANKED, 0, 10)).entries.iter().map(|e| e.team.id).collect::<Vec<_>>();
     assert_eq!(board(T0), vec![tc, td]);
-    assert_eq!(state::with(|s| teams::rank(s, T0, ta)), None);
-    assert_eq!(state::with(|s| teams::rank(s, T0, tb)), None);
+    assert_eq!(state::with(|s| teams::rank(s, T0, teams::RANKED, ta)), None);
+    assert_eq!(state::with(|s| teams::rank(s, T0, teams::RANKED, tb)), None);
     // Exactly 30 days idle still counts; a day later the team drops off.
     let day = 86_400 * SECOND;
     set_glicko(td, 1520, 90.0, T0 + day);
@@ -1640,7 +1640,7 @@ fn equal_ratings_rank_the_surer_rating_first() {
     let (_a, _b, ta, tb) = setup_two_teams();
     set_glicko(ta, 1600, 100.0, T0);
     set_glicko(tb, 1600, 60.0, T0);
-    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0, 0, 10)).iter().map(|t| t.id).collect();
+    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0, teams::RANKED, 0, 10)).entries.iter().map(|e| e.team.id).collect();
     assert_eq!(board, vec![tb, ta]);
 }
 
@@ -1814,9 +1814,9 @@ fn a_rating_that_drifts_unsettled_while_idle_loses_its_place() {
     let (_a, _b, ta, _tb) = setup_two_teams();
     let day = 86_400 * SECOND;
     set_glicko(ta, 1600, 109.0, T0);
-    assert_eq!(state::with(|s| teams::rank(s, T0 + day, ta)), Some(1));
+    assert_eq!(state::with(|s| teams::rank(s, T0 + day, teams::RANKED, ta)), Some(1));
     // A few idle days push RD past 110.
-    assert_eq!(state::with(|s| teams::rank(s, T0 + 3 * day, ta)), None);
+    assert_eq!(state::with(|s| teams::rank(s, T0 + 3 * day, teams::RANKED, ta)), None);
 }
 
 #[test]
@@ -1826,9 +1826,9 @@ fn the_rd_tie_break_counts_idle_time() {
     // ta last played 29 days ago with RD 60 (about 82 now); tb just played with RD 70.
     set_glicko(ta, 1600, 60.0, T0);
     set_glicko(tb, 1600, 70.0, T0 + 29 * day);
-    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0 + 29 * day, 0, 10)).iter().map(|t| t.id).collect();
+    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0 + 29 * day, teams::RANKED, 0, 10)).entries.iter().map(|e| e.team.id).collect();
     assert_eq!(board, vec![tb, ta]);
-    assert_eq!(state::with(|s| teams::rank(s, T0 + 29 * day, tb)), Some(1));
+    assert_eq!(state::with(|s| teams::rank(s, T0 + 29 * day, teams::RANKED, tb)), Some(1));
 }
 
 #[test]
@@ -1848,7 +1848,32 @@ fn equal_ratings_rank_the_better_record_first() {
     record(ta, 6, 1, 3); // same wins as tb, but more losses
     record(tb, 6, 1, 1);
     record(tc, 7, 0, 5);
-    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0, 0, 10)).iter().map(|t| t.id).collect();
+    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0, teams::RANKED, 0, 10)).entries.iter().map(|e| e.team.id).collect();
     assert_eq!(board, vec![tc, tb, ta]);
-    assert_eq!(state::with(|s| teams::rank(s, T0, ta)), Some(3));
+    assert_eq!(state::with(|s| teams::rank(s, T0, teams::RANKED, ta)), Some(3));
+}
+
+#[test]
+fn the_default_board_lists_every_team_and_marks_settled_and_active() {
+    let (_a, _b, ta, tb) = setup_two_teams();
+    let (_c, tc) = third_team(11, "Green Owls");
+    let (_d, td) = third_team(12, "Blue Bats");
+    let day = 86_400 * SECOND;
+    // ta never played; tb settling at 1680; tc settled, idle 40 days; td settled, active.
+    set_glicko(tb, 1680, 200.0, T0 + 40 * day);
+    set_glicko(tc, 1600, 60.0, T0);
+    set_glicko(td, 1520, 60.0, T0 + 40 * day);
+    let now = T0 + 40 * day;
+    let all = state::with(|s| teams::leaderboard(s, now, BoardFilter::default(), 0, 10));
+    let rows: Vec<(TeamId, u64, bool, bool)> = all.entries.iter().map(|e| (e.team.id, e.rank, e.settled, e.active)).collect();
+    // By rating; the team that never played comes last whatever its rating.
+    assert_eq!(rows, vec![(tb, 1, false, true), (tc, 2, true, false), (td, 3, true, true), (ta, 4, false, false)]);
+    assert_eq!(all.total, 4);
+    let ids = |f: BoardFilter| state::with(|s| teams::leaderboard(s, now, f, 0, 10)).entries.iter().map(|e| e.team.id).collect::<Vec<_>>();
+    assert_eq!(ids(BoardFilter { settled_only: true, active_only: false }), vec![tc, td]);
+    assert_eq!(ids(BoardFilter { settled_only: false, active_only: true }), vec![tb, td]);
+    assert_eq!(ids(teams::RANKED), vec![td]);
+    assert_eq!(state::with(|s| teams::rank(s, now, BoardFilter::default(), ta)), Some(4));
+    assert_eq!(state::with(|s| teams::rank(s, now, teams::RANKED, td)), Some(1));
+    assert_eq!(state::with(|s| teams::rank(s, now, teams::RANKED, tc)), None);
 }

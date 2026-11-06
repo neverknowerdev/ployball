@@ -627,6 +627,34 @@ pub struct MonthStats {
     pub gain: i64,
 }
 
+/// Which teams the all-time board lists. The default lists every team.
+#[derive(CandidType, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct BoardFilter {
+    /// Only teams whose rating has settled (RD ≤ 110 as of now).
+    pub settled_only: bool,
+    /// Only teams with a rated game in the last 30 days.
+    pub active_only: bool,
+}
+
+/// A row of the all-time board.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct BoardEntry {
+    pub team: TeamView,
+    /// 1-based place in the filtered list.
+    pub rank: u64,
+    /// Rating settled as of now (RD ≤ 110 after idle growth).
+    pub settled: bool,
+    /// A rated game in the last 30 days.
+    pub active: bool,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct TeamBoard {
+    /// Teams that pass the filter.
+    pub total: u64,
+    pub entries: Vec<BoardEntry>,
+}
+
 /// A row of the monthly leaderboard.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
 pub struct MonthlyEntry {

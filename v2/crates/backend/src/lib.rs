@@ -657,10 +657,11 @@ fn team_by_wallet(address: String) -> Res<Option<TeamView>> {
     state::with(|s| teams::by_wallet(s, &address))
 }
 
-/// Ranked teams only: settled rating and a rated game in the last 30 days.
+/// The all-time board: every team by default; `filter` can keep only
+/// settled and/or recently active teams. Each row says which it is.
 #[query]
-fn leaderboard(offset: u64, limit: u64) -> Vec<TeamView> {
-    state::with(|s| teams::leaderboard(s, time(), offset, limit))
+fn leaderboard(offset: u64, limit: u64, filter: Option<BoardFilter>) -> TeamBoard {
+    state::with(|s| teams::leaderboard(s, time(), filter.unwrap_or_default(), offset, limit))
 }
 
 /// This month's board: teams with 5+ rated games, by rating gained.
@@ -673,12 +674,6 @@ fn monthly_leaderboard(offset: u64, limit: u64) -> MonthlyBoard {
 #[query]
 fn team_month(team_id: TeamId) -> Option<MonthlyStanding> {
     state::with(|s| teams::monthly_standing(s, time(), team_id))
-}
-
-/// How many teams are on the leaderboard.
-#[query]
-fn ranked_teams() -> u64 {
-    state::with(|s| teams::ranked_count(s, time()))
 }
 
 /// Live check for the team name fields: free, taken, already yours, or
@@ -789,10 +784,11 @@ fn head_to_head(team_a: TeamId, team_b: TeamId) -> HeadToHead {
     state::with(|s| lobbies::head_to_head(s, team_a, team_b))
 }
 
-/// Place on the leaderboard; `None` for an unknown or unranked team.
+/// Place on the all-time board with `filter` (every team by default);
+/// `None` for an unknown team or one the filter leaves out.
 #[query]
-fn team_rank(team_id: TeamId) -> Option<u64> {
-    state::with(|s| teams::rank(s, time(), team_id))
+fn team_rank(team_id: TeamId, filter: Option<BoardFilter>) -> Option<u64> {
+    state::with(|s| teams::rank(s, time(), filter.unwrap_or_default(), team_id))
 }
 
 // ---------------------------------------------------------------- games
