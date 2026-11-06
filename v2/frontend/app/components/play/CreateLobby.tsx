@@ -15,12 +15,15 @@ type EloFilter = 'any' | 'near' | 'custom';
 /** "Near me" when settings haven't loaded: ±150 on the Glicko-2 1500 scale. */
 const DEFAULT_NEAR = 150n;
 
-export function CreateLobby() {
+/** `invite`: a team id to start a private lobby for (from a team card). */
+export function CreateLobby({ invite }: { invite?: string } = {}) {
     const { team, session, isConnected, settings, ensureSignedIn, ready } = useSession();
     const { go } = usePlayNav();
     // The range is a canister setting, so a rating rescale needs no deploy.
     const NEAR = settings?.lobby_near_rating ?? DEFAULT_NEAR;
-    const [isPublic, setIsPublic] = useState(true);
+    // Opened from a team card: start private, and hold Create until the team is loaded.
+    const [isPublic, setIsPublic] = useState(!invite);
+    const [prefilling, setPrefilling] = useState(Boolean(invite));
     // Default to opponents near your rating once you have a team; 'any' otherwise.
     const [elo, setElo] = useState<EloFilter>(team ? 'near' : 'any');
     const eloTouched = useRef(false);
@@ -38,6 +41,31 @@ export function CreateLobby() {
     const [error, setError] = useState<string | null>(null);
     const { openSignIn } = useAuthFlow();
     const signedIn = Boolean(session) || isConnected;
+
+    // Prefill a private lobby for the team picked on a team card.
+    useEffect(() => {
+        if (!invite) return;
+        let stopped = false;
+        api()
+            .get_team(BigInt(invite))
+            .then((t) => {
+                if (stopped) return;
+                setPrefilling(false);
+                // An unknown team or your own: fall back to a plain new lobby.
+                if (!t || t.id === team?.id) return setIsPublic(true);
+                setInvited(t);
+            })
+            .catch(() => {
+                if (stopped) return;
+                setPrefilling(false);
+                setError("Couldn't load the team to invite. Pick it below, or create the lobby without an invite.");
+            });
+        return () => {
+            stopped = true;
+        };
+        // Only on open: later changes to the team don't re-apply the prefill.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [invite]);
 
     const parseRating = (v: string): bigint | undefined => {
         const n = Number(v.replace(',', '.'));
@@ -112,7 +140,7 @@ export function CreateLobby() {
             )}
 
             {error && <p className="mb-3 text-sm text-bad" role="alert">{error}</p>}
-            <Button className="w-full" onClick={create} disabled={busy || !ready || (signedIn && !team)} data-testid="create-lobby">
+            <Button className="w-full" onClick={create} disabled={busy || !ready || prefilling || (signedIn && !team)} data-testid="create-lobby">
                 {busy ? 'Creating…' : isPublic ? 'Create public lobby' : 'Create private lobby'}
             </Button>
             {signedIn && !team && <p className="mt-2 text-center text-xs text-ink-3">Create your team on the home page first.</p>}
