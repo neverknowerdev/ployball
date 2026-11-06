@@ -65,7 +65,8 @@ function NotFound() {
     <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-white text-center" data-testid="not-found">
       <h1 className="text-2xl font-bold">Page not found</h1>
       <p className="text-white/70">This link doesn&apos;t lead anywhere in PloyBall.</p>
-      <Link href="/" className="rounded-lg bg-white px-4 py-2 font-semibold text-gray-900">Go to the home page</Link>
+      {/* A full load: a client-side link to / would keep this page mounted. */}
+      <button type="button" onClick={() => window.location.assign('/')} className="rounded-lg bg-white px-4 py-2 font-semibold text-gray-900">Go to the home page</button>
     </main>
   );
 }
