@@ -1,26 +1,28 @@
 # PloyBall landing page
 
-Static copy of the Wix landing page (https://advocatstupak.wixsite.com/chessfootball,
-built when the game was called TactiBall), served from Cloudflare Pages at https://ployball.fun.
-The logo (`assets/logo-ployball-*.webp`) was redrawn as "PloyBall" on the same pixel grid as the original.
-
-No build step, no Wix scripts: `index.html` + `assets/`.
+The landing page served from Cloudflare Pages at https://ployball.fun.
+No build step: `index.html` + `assets/`.
 
 ## Layout
 
-The page keeps Wix's two fixed layouts so it renders the same as the original:
+One responsive page: full-width colour bands (brown hero, then white and green
+in turn), each with a centred 1180px column that stacks to one column on phones.
+The pixel font `ployball-font` is used for all text.
 
-| Layout  | Shown at       | Design canvas | Scaling                                  |
-|---------|----------------|---------------|------------------------------------------|
-| desktop | 768px and up   | 1440px wide   | 1:1 at 1440px and wider, scaled down below |
-| mobile  | below 768px    | 320px wide    | fills the screen width (up to 1.5x)      |
+Sections: hero, five feature rows (football × chess, simultaneous turns,
+onchain randomness, mobile, rating + sign-in), our story, coming next, social and play.
 
-Every element is absolutely placed with `--x/--y/--w/--h` in design pixels, and
-`--u` turns a design pixel into a real length. To move or resize something,
-edit those numbers on the element in the matching layout (`.d` or `.m`).
+## Media
 
-Fonts: `ployball-font` is the pixel font uploaded to the Wix site; `forum`
-is the Wix default paragraph font (kept because it sets the line spacing).
+`assets/media/*.mp4` are short muted loops cut from recordings of real matches
+on preview.ployball.fun, each with a `.webp` poster. They autoplay only while on
+screen, and show controls instead when the visitor has reduced motion on.
+To recut a clip (H.264, no audio):
+
+```sh
+ffmpeg -ss <start> -t <seconds> -i match.webm -an -vf "crop=1088:900:0:0,scale=760:-2,fps=30" \
+  -c:v libx264 -preset slow -crf 27 -pix_fmt yuv420p -movflags +faststart assets/media/clip.mp4
+```
 
 ## Run locally
 
