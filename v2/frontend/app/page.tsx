@@ -40,6 +40,7 @@ import { gameUrl } from '@/lib/routes';
 import { useSession } from './session';
 import { SettingsModal } from './components/SettingsModal';
 import { TeamCard } from './components/TeamCard';
+import { LearnCard } from './components/LearnCard';
 import { usePitchTheme } from '@/lib/pitchTheme';
 
 export default function App() {
@@ -380,6 +381,9 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {/* Lessons for a signed-up player's first games (closable) */}
+        {signedIn && teamInfo && <LearnCard games={Number(teamInfo.games)} />}
 
         {/* The team's open lobby: waiting, opponent joined, or unlisted */}
         <OpenLobbyCard lobby={lobby} onChange={reloadLobby} />

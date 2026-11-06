@@ -18,6 +18,7 @@ import {
 } from '@/lib/backend';
 import { ballHolder, isOffBalance, loadEngine, newGameBoardFor, previewBoard, replayTurn, roleOf } from '@/lib/engine';
 import { useSession } from '@/app/session';
+import { LEARN_CARD_GAMES, closeLearnPrompt, learnPromptClosed, nextLessonHref } from '@/app/components/LearnCard';
 import { isMuted, playSound, setMuted } from '@/lib/sounds';
 import { contestsOf, eventsOf, turnSummary, type PlayedTurn } from '@/lib/turns';
 import GameTipsModal from './GameTipsModal';
@@ -85,7 +86,10 @@ export default function GamePage({ local }: { local?: LocalMatch } = {}) {
     const onTurnPlayedRef = useRef(local?.onTurnPlayed);
     onTurnPlayedRef.current = local?.onTurnPlayed;
 
-    const { isConnected: walletConnected, session, ensureSignedIn } = useSession();
+    const { isConnected: walletConnected, session, ensureSignedIn, team: sessionTeam } = useSession();
+    // "Learn how to play" in the status line for a team's first games, until closed.
+    const [learnClosed, setLearnClosed] = useState(true);
+    useEffect(() => setLearnClosed(learnPromptClosed()), []);
     // Signed in with email, or a wallet is connected (it signs in on first move).
     const isConnected = walletConnected || Boolean(session);
     const { openSignIn } = useAuthFlow();
@@ -586,6 +590,7 @@ export default function GamePage({ local }: { local?: LocalMatch } = {}) {
     else if (summary) status = { text: summary, tone: 'neutral', onText: () => { const n = summaryTurn; setSummaryTurn(null); openHistory(n); } };
     else if (waiting) status = { text: 'Locked in · your moves are sent', tone: 'neutral' };
     else if (penaltyTurn && active && game) status = { text: `Penalty kick for ${nameOf(penaltyShooter ?? Side.Team1)}`, tone: 'warn' };
+    else if (active && mySide && !local && sessionTeam && Number(sessionTeam.games) < LEARN_CARD_GAMES && !learnClosed && mode === 'planning') status = { text: <>New here? <b>Learn how to play</b> →</>, tone: 'neutral', onText: () => window.open(nextLessonHref(), '_blank', 'noopener'), onClose: () => { closeLearnPrompt(); setLearnClosed(true); } };
     else if (active && !mySide && game) status = { text: `${game.team1.name} is ${game.committed1 ? 'ready' : 'thinking'}, ${game.team2.name} is ${game.committed2 ? 'ready' : 'thinking'}`, tone: 'live' };
     const lastChip: TurnChip | null = lastTurn ? { turn: lastTurn.turn, dots: contestsOf(lastTurn).map((c) => c.winner === side) } : null;
     const replayIdx = replaying ? turns.findIndex((t) => t.turn === replaying.turn) : -1;

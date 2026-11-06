@@ -36,6 +36,19 @@ test('email sign-up continues to step 2 with a preselected country; Create team 
 
     await expect(page.getByRole('dialog', { name: 'Your team' })).toHaveCount(0, { timeout: 60_000 });
     await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
+
+    // A new team (under 5 games) sees "Learn how to play" on home and in the account menu.
+    await expect(page.getByTestId('learn-card')).toBeVisible();
+    await expect(page.getByTestId('learn-card-lessons')).toHaveAttribute('href', /\/learn\/\?lesson=1/);
+    await page.getByRole('button', { name: /^Account:/ }).click();
+    await expect(page.getByTestId('menu-learn')).toBeVisible();
+    await page.getByRole('button', { name: /^Account:/ }).click();
+    // Closing the card keeps it closed after a reload.
+    await page.getByTestId('learn-card-close').click();
+    await expect(page.getByTestId('learn-card')).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('learn-card')).toHaveCount(0);
     await ctx.close();
 });
 

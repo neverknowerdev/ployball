@@ -9,7 +9,11 @@ test('tips teach once, the status line and Turn chip, claim sheet, spectator vie
 
     // A new player is shown where to start. "Hide all tips" turns tips off; the style menu turns them back on.
     await expect(a.getByTestId('tip')).toHaveAttribute('data-tip', 'select');
+    // In a team's first games the status line offers the lessons; closing it hides it for good.
+    await expect(a.getByTestId('status-line')).toContainText('Learn how to play');
+    await a.getByTestId('status-close').click();
     await expect(a.getByTestId('status-line')).toHaveAttribute('data-tone', 'empty');
+    expect(await a.evaluate(() => localStorage.getItem('ployball.hideLearnCard'))).toBe('1');
     await a.getByTestId('tip-menu').click();
     await a.getByTestId('tip-hide-all').click();
     await expect(a.getByTestId('tip')).toHaveCount(0);

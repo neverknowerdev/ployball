@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, LogoutIcon, TeamAvatar, UserIcon, cx } from "./ui";
+import { nextLessonHref } from "../LearnCard";
 
 export interface HeaderAccountMenuProps {
   /** Team name, or "Player" when there is no team yet. */
@@ -60,6 +61,12 @@ export function HeaderAccountMenu({ label, detail, onAccount, onTeamSettings, on
               Team settings
             </button>
           )}
+          <Link href="/learn/" role="menuitem" data-testid="menu-learn" onClick={(e) => { e.preventDefault(); setOpen(false); window.location.assign(nextLessonHref()); }} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-medium hover:bg-gray-50 text-left">
+            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M22 10L12 5 2 10l10 5 10-5z" /><path d="M6 12v5c3 2 9 2 12 0v-5" />
+            </svg>
+            Learn to play
+          </Link>
           <Link href="/how-to-play/" role="menuitem" onClick={() => setOpen(false)} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-medium hover:bg-gray-50 text-left">
             <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17h.01" />
