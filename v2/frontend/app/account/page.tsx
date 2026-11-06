@@ -30,7 +30,7 @@ function ago(ns: bigint): string {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : days < 30 ? `${days} days ago` : dateText(ns);
 }
 
-const isStepUp = (e: unknown) => /step_up_required/.test(errorText(e));
+const isStepUp = (e: unknown) => /step_up_required/i.test(errorText(e));
 const fail = (e: unknown) => toast.error(errorText(e), { position: "top-center", autoClose: 5000 });
 const KIND_LABEL: Record<MethodKind, string> = { [MethodKind.Email]: "email", [MethodKind.Passkey]: "a passkey", [MethodKind.Wallet]: "a wallet" };
 
