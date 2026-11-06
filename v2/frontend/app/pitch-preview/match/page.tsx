@@ -6,7 +6,7 @@
 // player (`id:act`), `?opp=N` opens an opponent popup, `?side=2` plays team 2.
 // `?scene=resolve` plays fake resolved turns through the real playback, clash card,
 // status line and History components: `?play=1..5` plays that turn live (1 duel, 2 shot
-// intercepted for a goal, 3 quiet, 4 duel without a recorded roll, 5 both teams lined up), `?replay=N`
+// intercepted for a goal, 3 quiet, 4 duel without a recorded roll, 5 both teams lined up, 6 stay-and-tackle intercepts a pass), `?replay=N`
 // starts that turn's replay, `?hist=N` opens History (phone sheet) on turn N.
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
@@ -84,6 +84,9 @@ function fakeTurns(): PlayedTurn[] {
         // both teams end in a line (ours a column, theirs a row): the penalties cancel
         fakeTurn(5, { ...newGameBoard(), team1: [p(1, 5), p(5, 4), p(5, 6), p(7, 3), p(7, 7), p(8, 5)], team2: [p(15, 5), p(11, 4), p(11, 6), p(10, 3), p(12, 3), p(9, 5)], ball: p(8, 5), ball_owner: Side.Team1 },
             [mv(3, MoveType.Run, p(7, 3), p(5, 5))], [mv(3, MoveType.Run, p(10, 3), p(10, 4)), mv(4, MoveType.Run, p(12, 3), p(12, 4))]),
+        // our midfielder stays and tackles; their carrier passes through its cell and loses the ball (80%)
+        fakeTurn(6, { ...sceneBoard('here'), off_balance: undefined }, [mv(3, MoveType.Tackle, p(8, 4), p(8, 4)), mv(5, MoveType.Run, p(10, 6), p(12, 6))],
+            [mv(3, MoveType.Pass, p(9, 4), p(5, 4)), mv(4, MoveType.Run, p(10, 7), p(9, 6))], (c) => ({ ...c, winner: Side.Team1, roll: 41, chance: 80 })),
     ];
 }
 
@@ -178,8 +181,6 @@ function Inner() {
     const view: View = useMemo(() => ({ vertical: !desktop, mine: side }), [desktop, side]);
     const numbers = useMemo(() => base && ({ [Side.Team1]: shirtNumbers(rolesOf(base, Side.Team1)), [Side.Team2]: shirtNumbers(rolesOf(base, Side.Team2)) } as Record<Side, number[]>), [base]);
 
-    // How a tackle on the own cell is offered: chip on the pitch, a fifth strip slot, a pill in the Tackle button, or a line under the strip.
-    const hereMode = (['slot', 'split', 'line', 'above'].includes(q.get('here') ?? '') ? q.get('here') : 'chip') as 'chip' | 'slot' | 'split' | 'line' | 'above';
     const planning = usePlanning({ board: base ?? undefined, side, enabled: true, planned, setPlanned, keys: desktop, onReady: () => {} });
     const [tipsOn, setTipsOn] = useTipsOn();
     const tipCtx = useMemo(() => (base && numbers && tipsOn ? { board: base, side, numbers, planned, selected: planning.selected, usable: planning.usable, waiting: false, contestSeen: false, buttonSwitches: 0 } : null), [base, numbers, tipsOn, side, planned, planning.selected, planning.usable]);
@@ -227,7 +228,7 @@ function Inner() {
         <div style={{ position: 'relative' }}>
         <MatchPitch
             board={preview} origin={base} kits={kits} theme={theme} view={view} numbers={numbers} planned={planned} trail={trail} podiums={podiums}
-            selected={sel ? { side, id: sel.id } : null} selectedAct={sel?.act} targets={planning.targets} targetAct={sel?.act} hereMode={hereMode === 'chip' || hereMode === 'above' ? hereMode : 'off'}
+            selected={sel ? { side, id: sel.id } : null} selectedAct={sel?.act} targets={planning.targets} targetAct={sel?.act}
             interactive inspectable offBalance={(s, id) => isOffBalance(preview, s, id)} popup={planning.popup} flashUndo={planning.flashUndo}
             onPlayerTap={planning.tapPlayer} onOpponentTap={planning.tapOpponent} onTargetTap={planning.tapTarget} onBackgroundTap={planning.tapBackground}
             onUndo={planning.undo} onPopupTap={(id) => planning.setDetail({ opponent: true, id })} idPrefix="pv"
@@ -241,23 +242,14 @@ function Inner() {
     const controls = (
         <>
             <div style={{ height: 48, padding: '1px 0', marginTop: 2, boxSizing: 'border-box' }}>
-                <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={44} onPick={planning.pickAct}
-                    here={hereMode === 'slot' || hereMode === 'split' ? { variant: hereMode, ok: planning.hereOk, onHere: planning.tackleHere } : undefined} />
+                <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={44} onPick={planning.pickAct} />
             </div>
             <div style={{ marginTop: 8 }}>
-                {hereMode === 'line' && planning.hereOk && sel?.act === 'tackle' && !planning.note ? (
-                    <button type="button" data-testid="strip-here" className="stay-line" onClick={planning.tackleHere}
-                        style={{ width: '100%', height: 32, boxSizing: 'border-box', borderRadius: 16, border: '1.5px solid #ef4444', background: 'rgba(239,68,68,.12)', color: '#fecaca', font: '700 13px/1 var(--mf)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, cursor: 'pointer' }}>
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" strokeDasharray="4 3" /><circle cx="12" cy="12" r="2.5" fill="#ef4444" /></svg>
-                        Stay and tackle on this cell
-                    </button>
-                ) : (
                 <StatusLine
                     text={planning.note || (selOff ? 'Off balance · this player can’t tackle this turn' : undefined)}
                     tone={!planning.note && selOff ? 'error' : 'neutral'}
                     onText={!planning.note && selOff && sel ? () => planning.setDetail({ opponent: false, id: sel.id }) : undefined}
                 />
-                )}
             </div>
             <div style={{ position: 'relative', height: 46, marginTop: 4, display: 'flex', gap: 6, alignItems: 'center' }}>
                 <button type="button" className="mp-btn" style={{ width: 44, height: 44 }} onClick={() => setStyleOpen((o) => !o)} data-testid="style-button">⚙</button>

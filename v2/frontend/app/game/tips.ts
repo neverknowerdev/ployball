@@ -43,7 +43,7 @@ export function dueTips(c: TipContext): Tip[] {
     const out: Tip[] = [];
     if (!waiting) {
         if (!selected && planned.length === 0) out.push({ id: 'select', text: 'Tap one of your players to see where it can move' });
-        if (selected?.act === 'tackle') out.push({ id: 'tackle-here', text: 'Tap HERE to tackle on the cell the player stands on' });
+        if (selected?.act === 'tackle') out.push({ id: 'tackle-here', text: 'Stay and tackle: the player stays on its cell and tackles anyone who comes in' });
         if (selected && (usable[selected.id] ?? []).length > 1) {
             out.push({ id: 'cycle', text: 'Tap the player again to switch action' });
             if (c.buttonSwitches >= 2) out.push({ id: 'tap-switch', text: 'You can also switch the action by tapping the selected player again' });

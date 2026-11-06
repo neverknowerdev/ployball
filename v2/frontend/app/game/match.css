@@ -245,33 +245,6 @@
     50% { box-shadow: 0 0 0 6px rgba(0, 82, 255, 0); transform: scale(1.12); }
 }
 
-/* "Tackle here": a chip on the bottom edge of the selected player's cell, in tackle mode.
-   The player itself stays tappable (cycles actions); the chip plans the tackle on its own cell. */
-.mp .mp-here {
-    position: absolute;
-    z-index: 9;
-    padding: 0;
-    border: 1.5px solid #fff;
-    border-radius: 8px;
-    color: #fff;
-    font: 800 9px/1 system-ui, sans-serif;
-    letter-spacing: 0.06em;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-    cursor: pointer;
-    animation: mp-here-in 0.18s ease-out;
-}
-.mp .mp-here::before {
-    content: '';
-    position: absolute;
-    inset: -8px -6px -10px;
-}
-@keyframes mp-here-in {
-    from { transform: scale(0.6); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-    .mp .mp-here { animation: none; }
-}
-
 /* "Stay and tackle": a pill above the topmost tackle target, in tackle mode. */
 .mp .mp-stay {
     position: absolute;
@@ -289,24 +262,17 @@
     white-space: nowrap;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
     cursor: pointer;
-    animation: mp-here-in 0.18s ease-out;
+    animation: mp-stay-in 0.18s ease-out;
 }
 .mp .mp-stay::before {
     content: '';
     position: absolute;
     inset: -8px -4px;
 }
+@keyframes mp-stay-in {
+    from { transform: scale(0.7); opacity: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
     .mp .mp-stay { animation: none; }
 }
 
-/* "Stay and tackle" line under the strip: slides in where the status line was. */
-.stay-line {
-    animation: stay-line-in 0.2s ease-out;
-}
-@keyframes stay-line-in {
-    from { opacity: 0; transform: translateY(-6px); }
-}
-@media (prefers-reduced-motion: reduce) {
-    .stay-line { animation: none; }
-}

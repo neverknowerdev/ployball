@@ -63,9 +63,6 @@ export interface MatchPitchProps {
     /** Cells our selected player can act on, and their action. */
     targets?: Pos[];
     targetAct?: Act;
-    /** How the pitch offers a tackle on the player's own cell in Tackle mode: a HERE chip on the cell edge,
-     * a "Stay and tackle" pill above the topmost tackle target, or not at all. */
-    hereMode?: 'chip' | 'above' | 'off';
     /** Taps on our players and targets work. */
     interactive?: boolean;
     /** Taps on opponents open the info popup. */
@@ -295,7 +292,7 @@ function Net({ view, size, outer, children, testId }: { view: View; size: number
 
 export function MatchPitch(props: MatchPitchProps) {
     const {
-        board, origin = board, kits, theme, view, numbers, planned = [], opponentMoves = [], trail, selected, selectedAct, targets = [], targetAct, hereMode = 'chip',
+        board, origin = board, kits, theme, view, numbers, planned = [], opponentMoves = [], trail, selected, selectedAct, targets = [], targetAct,
         interactive = false, inspectable = false, offBalance, fouled, popup = null, flashUndo = null, animate = false, threatened,
         onPlayerTap, onOpponentTap, onTargetTap, onBackgroundTap, onUndo, onPopupTap, overlay, idPrefix = 'mp',
     } = props;
@@ -458,7 +455,7 @@ export function MatchPitch(props: MatchPitchProps) {
     // ---- targets
     const targetEls: ReactNode[] = [];
     const netTargets: ReactNode[] = [];
-    if (interactive && targetAct === 'tackle' && hereMode === 'above' && selPos && !board.penalty && targets.some((t) => samePosXY(t, selPos))) {
+    if (interactive && targetAct === 'tackle' && selPos && !board.penalty && targets.some((t) => samePosXY(t, selPos))) {
         // "Stay and tackle": a pill just above the topmost tackle target (below the lowest one when there is no room), so it covers no target
         const rows = targets.filter((t) => t.x >= 1 && t.x <= FIELD_LEN).map((t) => cellOf(view, t).row);
         const top = Math.min(...rows);
@@ -474,7 +471,7 @@ export function MatchPitch(props: MatchPitchProps) {
                 key="stay"
                 type="button"
                 aria-label="Stay and tackle on the player's own cell"
-                data-testid="target-here"
+                data-testid="stay-tackle"
                 className="mp-stay"
                 style={{ left: x, top: y, width: pw, height: ph }}
                 onClick={(e) => { e.stopPropagation(); onTargetTap?.(selPos); }}
@@ -488,27 +485,8 @@ export function MatchPitch(props: MatchPitchProps) {
         const c = ACT_COLOR[targetAct];
         for (const t of targets) {
             const { col, row } = cellOf(view, t);
-            if (targetAct === 'tackle' && selPos && samePosXY(t, selPos) && !board.penalty) {
-                if (hereMode !== 'chip') continue;
-                // tackle here: the player's own cell stays tappable for cycling, a chip on its corner plans the tackle
-                const shared = (cells.get(key(t)) ?? []).length > 1;
-                // on the last row (the own goal line, or the near sideline) the chip goes on the cell's top edge, clear of the net and the tip
-                const lastRow = (v ? FIELD_LEN : FIELD_BREADTH) - 1;
-                const cw = Math.max(30, S * 0.9);
-                const ch = 16;
-                targetEls.push(
-                    <button
-                        key="here"
-                        type="button"
-                        aria-label="Tackle here, on the player's own cell"
-                        data-testid="target-here"
-                        className="mp-here"
-                        style={{ left: (col + (shared ? 0.3 : 0.5)) * S - cw / 2, top: (row === lastRow ? row * S + 2 : (row + 1) * S - 2) - ch / 2, width: cw, height: ch, background: c }}
-                        onClick={(e) => { e.stopPropagation(); onTargetTap?.(t); }}
-                    >HERE</button>,
-                );
-                continue;
-            }
+            // the player's own cell is offered by the "Stay and tackle" pill instead, so a tap on the player still switches action
+            if (targetAct === 'tackle' && selPos && samePosXY(t, selPos) && !board.penalty) continue;
             const inNet = t.x === 0 || t.x === 16;
             const there = cells.get(key(t)) ?? [];
             const plannedHere = selected && plannedBy.get(selected.id) && plannedBy.get(selected.id)!.to.x === t.x && plannedBy.get(selected.id)!.to.y === t.y && actOf(plannedBy.get(selected.id)!.move_type) === targetAct;

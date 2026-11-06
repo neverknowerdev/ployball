@@ -71,7 +71,8 @@ export default function RulesOfGame() {
                                 <li><strong>PASS</strong> (blue cells): If a player has the ball, pass it along a line. How far depends on the player&apos;s role.</li>
                                 <li><strong>SHOT</strong> (blue cells): If a player has the ball, shoot along a line. How far depends on the role. Only a shot can score.</li>
                                 <li><strong>TACKLE</strong> (red cells): If a player doesn’t have the ball, try to win it by moving 1 cell (defenders and the keeper sometimes 2) towards it. Forwards can&apos;t tackle.</li>
-                                <li>A move always goes to another cell, never the one the player stands on. A player you give no move simply stays put and defends like a runner (30%).</li>
+                                <li><strong>STAY AND TACKLE</strong>: In Tackle mode, the &quot;Stay and tackle&quot; button above the red cells keeps the player on its own cell, ready to tackle anyone who comes in (80%). It never puts the player off balance.</li>
+                                <li>Every other move goes to another cell. A player you give no move simply stays put and defends like a runner (30%).</li>
                             </ul>
                         </li>
                         <li><strong>Commit Moves</strong>: Once you've planned moves for your players, click the "Commit Moves" button. Your moves will be encrypted to ensure fairness.</li>
@@ -251,7 +252,7 @@ export default function RulesOfGame() {
                     <h3 className="text-xl font-medium mt-4 mb-2">Ball Contests</h3>
                     <p className="text-base text-gray-700">Winning the ball is a dice roll. The same odds apply to a duel (players of both teams on the ball&apos;s cell) and to an interception (a defender standing in the path of a pass or shot).</p>
                     <ol className="list-decimal pl-5 text-base text-gray-700">
-                        <li><strong>Odds</strong>: A player who tackled takes the ball 80% of the time. A player who ran takes it 30%, and so does a player with no move (who stays put)</li>
+                        <li><strong>Odds</strong>: A player who tackled, including a stay-and-tackle on its own cell, takes the ball 80% of the time. A player who ran takes it 30%, and so does a player with no move (who stays put)</li>
                         <li><strong>Against a shot</strong>: 10 less, so 70% and 20%. The keeper&apos;s save is an interception too: 70% when the keeper is in the shot&apos;s path</li>
                         <li><strong>Duel against the ball carrier</strong>: The other player rolls with those odds, whatever the carrier does (run, pass, or stay put); if the roll fails, the carrier keeps the ball</li>
                         <li><strong>Loose ball</strong>: Two equal moves are 50/50. A tackle beats a run 80/20</li>
@@ -265,7 +266,7 @@ export default function RulesOfGame() {
                         <li>Two teammates cannot move to the same cell</li>
                         <li>Move distances must match the player&apos;s role and move type</li>
                         <li>An off-balance player cannot tackle</li>
-                        <li>A move must end on another cell (only the keeper&apos;s penalty save may stay put) and a shot must end in the opponent&apos;s goal</li>
+                        <li>A move must end on another cell, except a stay-and-tackle and the keeper&apos;s penalty save, and a shot must end in the opponent&apos;s goal</li>
                         <li>Each player can only make one move per turn, and a turn with no moves is allowed</li>
                     </ul>
                 </section>

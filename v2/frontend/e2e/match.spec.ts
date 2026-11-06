@@ -67,3 +67,54 @@ test('plan by tap, cycle, revert; Ready with 0 moves; resolution returns to plan
     await expect(a.getByTestId('ready')).toContainText('1 planned');
     await expect(a.getByTestId(`player-me-${other}`)).toHaveAttribute('data-planned', 'run');
 });
+
+test('stay and tackle: the pill plans a tackle on the own cell; tapping the player still switches action', async ({ browser }) => {
+    const { a, b } = await startMatch(browser, 'Stay');
+    await expect(a.getByTestId('match-page')).toHaveAttribute('data-mode', 'planning');
+    // A defender without the ball can tackle (slot 1 or 2 is a defender).
+    const holder = await findHolder(a);
+    const df = holder === 1 ? 2 : 1;
+    const player = a.getByTestId(`player-me-${df}`);
+
+    // Run mode: no pill. Tap again for Tackle: the pill shows above the red cells.
+    await player.click();
+    await expect(a.getByTestId('strip-run')).toHaveAttribute('data-active', 'true');
+    await expect(a.getByTestId('stay-tackle')).toHaveCount(0);
+    await player.click();
+    await expect(a.getByTestId('strip-tackle')).toHaveAttribute('data-active', 'true');
+    await expect(a.getByTestId('stay-tackle')).toBeVisible();
+    // The pill sits above every tackle target, so it covers none of them.
+    const pill = (await a.getByTestId('stay-tackle').boundingBox())!;
+    for (const t of await a.locator('[data-testid^="target-"]').all()) {
+        const box = (await t.boundingBox())!;
+        expect(pill.y + pill.height <= box.y + 1 || pill.y >= box.y + box.height - 1).toBe(true);
+    }
+    // Tapping the player still switches action (back to Run), and the pill goes.
+    await player.click();
+    await expect(a.getByTestId('strip-run')).toHaveAttribute('data-active', 'true');
+    await expect(a.getByTestId('stay-tackle')).toHaveCount(0);
+
+    // Tackle from the strip, then Stay and tackle: planned as a tackle that stays on its cell.
+    await a.getByTestId('strip-tackle').click();
+    await a.getByTestId('stay-tackle').click();
+    await expect(player).toHaveAttribute('data-planned', 'tackle');
+    await expect(a.getByTestId('ready')).toContainText('1 planned');
+    await expect(a.getByTestId('stay-tackle')).toHaveCount(0);
+    // Tapping the planned player undoes it, as with any move; plan it again.
+    await player.click();
+    await expect(player).not.toHaveAttribute('data-planned', /.+/);
+    await player.click();
+    await player.click();
+    await a.getByTestId('stay-tackle').click();
+    await expect(player).toHaveAttribute('data-planned', 'tackle');
+
+    // The canister accepts it; after the turn the defender is not off balance (a tackle on the own cell never unbalances).
+    await a.getByTestId('ready').click();
+    await b.getByTestId('ready').click();
+    await expect(a.getByTestId('turn-chip')).toContainText('Turn 1', { timeout: 60_000 });
+    await expect(a.getByTestId('match-page')).toHaveAttribute('data-mode', 'planning', { timeout: 30_000 });
+    await expect(player).not.toHaveAttribute('data-off-balance', 'true');
+    await player.click();
+    await player.click();
+    await expect(a.getByTestId('stay-tackle')).toBeVisible();
+});
