@@ -7,7 +7,7 @@
 
 import React, { createContext, useContext } from 'react';
 
-export type PlayView = { kind: 'hub' } | { kind: 'browse' } | { kind: 'create' } | { kind: 'lobby'; code: string };
+export type PlayView = { kind: 'hub' } | { kind: 'browse' } | { kind: 'create'; invite?: string } | { kind: 'lobby'; code: string };
 
 export const HUB: PlayView = { kind: 'hub' };
 export const BROWSE: PlayView = { kind: 'browse' };
@@ -22,7 +22,7 @@ export function pathFor(view: PlayView | null): string {
         case 'browse':
             return '/lobbies/';
         case 'create':
-            return '/lobby/new/';
+            return view.invite ? `/lobby/new/?invite=${encodeURIComponent(view.invite)}` : '/lobby/new/';
         case 'lobby':
             return `/lobby/?code=${encodeURIComponent(view.code)}`;
     }
@@ -33,7 +33,11 @@ export function viewFromLocation(loc: Pick<Location, 'pathname' | 'search'>): Pl
     const path = loc.pathname.replace(/\/+$/, '') || '/';
     if (path === '/play') return HUB;
     if (path === '/lobbies') return BROWSE;
-    if (path === '/lobby/new') return CREATE;
+    if (path === '/lobby/new') {
+        // A team id to invite, from "Invite to a game" on a team card.
+        const invite = new URLSearchParams(loc.search).get('invite')?.trim();
+        return invite && /^\d+$/.test(invite) ? { kind: 'create', invite } : CREATE;
+    }
     if (path === '/lobby') return lobbyView(new URLSearchParams(loc.search).get('code')?.trim() ?? '');
     return null;
 }

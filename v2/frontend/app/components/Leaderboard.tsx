@@ -6,6 +6,7 @@ import { countryFlag, countryName } from '@/lib/countries';
 import { kitFromColor, teamColorHex, DEFAULT_TEAM_COLOR } from '@/lib/kits';
 import { KitShirt } from '../game/KitBadge';
 import { ChainBadge } from './ChainBadge';
+import { TeamSheet } from './TeamSheet';
 
 type Tab = 'month' | 'all';
 
@@ -161,6 +162,8 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
     const [settledOnly, setSettledOnly] = useState(false);
     const [activeOnly, setActiveOnly] = useState(false);
     const closeInfo = useCallback(() => setInfo(false), []);
+    const [opened, setOpened] = useState<TeamView | null>(null);
+    const closeTeam = useCallback(() => setOpened(null), []);
 
     const userTeamId = userTeam?.id;
     // Bumped whenever the tab or team changes, so a late answer for the old one is dropped.
@@ -274,11 +277,13 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
         const kit = kitFromColor(teamColorHex(team.color, DEFAULT_TEAM_COLOR[Side.Team1]));
         const medal = !own && (pos === '1' ? 'text-yellow-600' : pos === '2' ? 'text-gray-500' : pos === '3' ? 'text-amber-700' : '');
         return (
-            <li
-                key={`${own ? 'me' : 'r'}-${String(team.id)}`}
-                className={`flex items-center gap-2 rounded-md px-1.5 py-1.5 ${own ? 'bg-green-50 ring-1 ring-green-200' : ''} ${row.inactive && !own ? 'opacity-60' : ''}`}
-                data-testid={own ? 'leaderboard-own-row' : 'leaderboard-row'}
-            >
+            <li key={`${own ? 'me' : 'r'}-${String(team.id)}`} data-testid={own ? 'leaderboard-own-row' : 'leaderboard-row'}>
+                <button
+                    type="button"
+                    onClick={() => setOpened(team)}
+                    title={`Open ${team.name}'s team card`}
+                    className={`flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors ${own ? 'bg-green-50 ring-1 ring-green-200 hover:bg-green-100' : 'hover:bg-gray-50'} ${row.inactive && !own ? 'opacity-60' : ''}`}
+                >
                 <span className={`w-6 shrink-0 text-right text-sm font-bold tabular-nums ${medal || 'text-gray-500'}`}>{pos}</span>
                 <KitShirt kit={kit} className="h-5 w-5 shrink-0" />
                 <span className="min-w-0 flex-1">
@@ -303,6 +308,7 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                         {row.value}
                     </span>
                 )}
+                </button>
             </li>
         );
     }
@@ -409,6 +415,7 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                 </div>
             </div>
             {info && <LeaderboardInfo minGames={minGames} onClose={closeInfo} />}
+            {opened && <TeamSheet team={opened} myTeam={userTeam} onClose={closeTeam} />}
         </div>
     );
 }

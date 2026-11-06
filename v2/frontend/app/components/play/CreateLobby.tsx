@@ -15,7 +15,8 @@ type EloFilter = 'any' | 'near' | 'custom';
 /** "Near me" when settings haven't loaded: ±150 on the Glicko-2 1500 scale. */
 const DEFAULT_NEAR = 150n;
 
-export function CreateLobby() {
+/** `invite`: a team id to start a private lobby for (from a team card). */
+export function CreateLobby({ invite }: { invite?: string } = {}) {
     const { team, session, isConnected, settings, ensureSignedIn } = useSession();
     const { go } = usePlayNav();
     // The range is a canister setting, so a rating rescale needs no deploy.
@@ -29,6 +30,25 @@ export function CreateLobby() {
     const [error, setError] = useState<string | null>(null);
     const { openSignIn } = useAuthFlow();
     const signedIn = Boolean(session) || isConnected;
+
+    // Prefill a private lobby for the team picked on a team card.
+    useEffect(() => {
+        if (!invite) return;
+        let stopped = false;
+        api()
+            .get_team(BigInt(invite))
+            .then((t) => {
+                if (stopped || !t || t.id === team?.id) return;
+                setIsPublic(false);
+                setInvited(t);
+            })
+            .catch(() => {});
+        return () => {
+            stopped = true;
+        };
+        // Only on open: later changes to the team don't re-apply the prefill.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [invite]);
 
     const parseRating = (v: string): bigint | undefined => {
         const n = Number(v.replace(',', '.'));
