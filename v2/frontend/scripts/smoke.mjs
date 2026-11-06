@@ -48,7 +48,8 @@ async function passwordKey(email, password) {
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 210_000 }, base, 256));
 }
 
-const keeper = (x) => [{ player_id: 0, move_type: { Hold: null }, from: { x, y: 5 }, to: { x, y: 5 } }];
+// No moves: everyone stays put (an empty commit is a valid Ready).
+const stay = () => [];
 
 const settings = await (await bot('probe')).actor.get_settings();
 const chains = settings.chains.filter((c) => c.enabled && c.caip2.length === 0).map((c) => c.chain_id);
@@ -84,8 +85,8 @@ const gameId = paired[0];
 console.log(`game ${gameId} started`);
 
 for (let turn = 1; turn <= 3; turn++) {
-  ok(await a.actor.commit_moves(gameId, turn, keeper(1)));
-  const r = ok(await b.actor.commit_moves(gameId, turn, keeper(15)));
+  ok(await a.actor.commit_moves(gameId, turn, stay()));
+  const r = ok(await b.actor.commit_moves(gameId, turn, stay()));
   if (!r.resolved) throw new Error(`turn ${turn} did not resolve`);
   console.log(`turn ${turn} resolved, score ${r.game.score1}:${r.game.score2}`);
 }

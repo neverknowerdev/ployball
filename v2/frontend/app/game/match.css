@@ -1,0 +1,246 @@
+/* Match page: the dark play screen around the pitch. The pitch itself is MatchPitch. */
+
+.match-page {
+    min-height: 100vh;
+    background: #111;
+    color: #fff;
+    --mf: Geist, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: var(--mf);
+}
+
+.match-page button {
+    cursor: pointer;
+    font-family: inherit;
+}
+
+/* ---- pitch pieces */
+.mp {
+    position: relative;
+    overflow: hidden;
+    border-radius: 8px;
+    background: #0c2418;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+
+.mp-field {
+    overflow: visible;
+}
+
+.mp-mesh {
+    position: absolute;
+    inset: 0;
+    background-image:
+        repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px 6px),
+        repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px 6px);
+}
+
+.mp .mp-hit {
+    position: absolute;
+    z-index: 6;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.mp .mp-hit[data-selected='true'] {
+    outline: none;
+}
+
+.mp .mp-hit:focus-visible,
+.mp .mp-target:focus-visible,
+.mp .mp-undo:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: -2px;
+}
+
+.mp-ring {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 2px solid;
+    background: rgba(255, 255, 255, 0.12);
+    animation: mp-ringpulse 0.45s ease-out;
+}
+
+@keyframes mp-ringpulse {
+    0% { box-shadow: 0 0 0 0 currentColor; }
+    100% { box-shadow: 0 0 0 12px transparent; }
+}
+
+.mp-undo {
+    position: absolute;
+    z-index: 9;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: opacity 0.15s ease-out;
+}
+
+.mp-undo > span {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #111;
+    border: 1.5px solid #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.mp-popup {
+    position: absolute;
+    z-index: 8;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid #4a4a52;
+    background: #1e1e1e;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.mp-popup-arrow {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    box-sizing: border-box;
+    background: #1e1e1e;
+    transform: rotate(45deg);
+}
+
+/* ---- the rest of the screen */
+.mp-tip {
+    animation: mp-tipin 0.2s ease-out;
+}
+
+.mp-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    box-sizing: border-box;
+    padding: 0 0 0 10px;
+    border-radius: 10px;
+    background: #1e1e1e;
+    border: 1px solid #4a4a52;
+    animation: mp-tipin 0.2s ease-out;
+}
+
+@keyframes mp-tipin {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.mp-btn {
+    border: 1px solid #3a3a3a;
+    background: #1e1e1e;
+    color: #93b4ff;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.mp-sheet-back {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.mp-sheet {
+    width: 100%;
+    max-width: 460px;
+    max-height: 85vh;
+    overflow-y: auto;
+    border-radius: 16px 16px 0 0;
+    background: #1a1a1a;
+    border: 1px solid #3a3a3a;
+    padding: 8px 16px 20px;
+    animation: mp-sheetin 0.2s ease-out;
+}
+
+@keyframes mp-sheetin {
+    from { transform: translateY(24px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+}
+
+@media (min-width: 1100px) {
+    .mp-sheet-back {
+        align-items: center;
+    }
+    .mp-sheet {
+        border-radius: 16px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mp-ring,
+    .mp-pill,
+    .mp-tip,
+    .mp-sheet {
+        animation: none;
+    }
+}
+
+.mp {
+    --mf: Geist, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: var(--mf);
+}
+
+/* ---- turn resolution */
+.mp-clash-ring {
+    position: absolute;
+    z-index: 11;
+    pointer-events: none;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    animation: mp-ringpulse 0.9s ease-out infinite;
+}
+
+.mp-goal-flash {
+    animation: mp-goalflash 1.6s ease-out forwards;
+}
+
+@keyframes mp-goalflash {
+    0% { opacity: 0; }
+    15% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+.mp-goal-banner {
+    animation: mp-goalpop 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+
+@keyframes mp-goalpop {
+    0% { transform: scale(0.4); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes mp-badgepulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(0, 82, 255, 0.7); transform: scale(1); }
+    50% { box-shadow: 0 0 0 6px rgba(0, 82, 255, 0); transform: scale(1.12); }
+}

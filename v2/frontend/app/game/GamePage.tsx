@@ -1,46 +1,41 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+// The match page: polls the game, plans our turn with the pitch UI and commits it.
+// Layout: phone (vertical pitch, controls underneath) and desktop (horizontal
+// pitch, cards under it, strip + history in the right panel). The pitch itself is
+// MatchPitch, which draws any board; `mode` says what drives it (planning now; the
+// resolution and replay layers drive it with frames).
+
+import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { toast, ToastContainer } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
 import './game.css';
+import './match.css';
 import {
-    api, errorText, formatRatingDelta, nsToMs, ok,
+    api, errorText, nsToMs, ok,
     GameStatus, MoveType, Side,
-    type Board, type Clash, type GameView, type Move, type Pos, type TurnView,
+    type Board, type GameView, type Move, type TurnView,
 } from '@/lib/backend';
-import { availableCells, ballHolder, FrameKind, isOffBalance, loadEngine, modesFor, newGameBoardFor, planMove, previewBoard, replayTurn, roleOf, samePos, tackleUnbalances, team, validateMoves, type Frame } from '@/lib/engine';
+import { ballHolder, isOffBalance, loadEngine, newGameBoardFor, previewBoard, replayTurn, roleOf } from '@/lib/engine';
 import { useSession } from '@/app/session';
 import { isMuted, playSound, setMuted } from '@/lib/sounds';
+import { contestsOf, eventsOf, turnSummary, type PlayedTurn } from '@/lib/turns';
 import GameTipsModal from './GameTipsModal';
 import { useAuthFlow } from '@/app/components/AuthFlow';
-import { Pitch } from './Pitch';
 import { DEFAULT_TEAM_COLOR, resolveKits, Role, teamColorHex } from '@/lib/kits';
-import { ScoreCard } from './ScoreCard';
-import { PITCH_THEMES, PitchTheme, usePitchTheme } from '@/lib/pitchTheme';
-
-/** Engine role names to the player models' roles. */
-const ENGINE_ROLES = { Keeper: Role.Goalkeeper, Defender: Role.Defender, Midfielder: Role.Midfielder, Forward: Role.Forward } as const;
-
-/** The moves from `moves` that the canister would still accept together:
- * adds moves back pass by pass, so a move that needs another one is kept
- * once that one is in. */
-function keepValidMoves(board: Board, side: Side, moves: Move[]): Move[] {
-    if (moves.length === 0 || !validateMoves(board, side, moves)) return moves;
-    let kept: Move[] = [];
-    for (let changed = true; changed; ) {
-        changed = false;
-        for (const m of moves) {
-            if (kept.includes(m)) continue;
-            if (!validateMoves(board, side, [...kept, m])) {
-                kept = [...kept, m];
-                changed = true;
-            }
-        }
-    }
-    return moves.filter((m) => kept.includes(m));
-}
+import { usePitchTheme } from '@/lib/pitchTheme';
+import { ACT_COLOR, ACT_NAME, ACT_ORDER, rolesOf, shirtNumbers, toKitRole, type Act, type View } from '@/lib/match';
+import { usePodiums, useTrailStyle } from '@/lib/matchPrefs';
+import { useMedia } from '@/lib/useMedia';
+import { MatchPitch } from './MatchPitch';
+import { GameHeader, type HeaderTeam } from './GameHeader';
+import { ActionStrip, DetailSheet, FloatingTip, PlayerCards, StatusLine, StyleMenu, type StatusTone, type TurnChip } from './PlanningUi';
+import { HistoryList, HistorySheet } from './HistoryUi';
+import { ReplayBar, TurnOverlay } from './TurnUi';
+import { useTurnPlayback } from './useTurnPlayback';
+import { usePlanning } from './usePlanning';
+import { useTeachingTips, useTipsOn, type TipContext } from './tips';
+import { ClaimSheet, ErrorModal, LoadingModal, ResultModal } from './GameModals';
 
 // Game submission state enum
 enum GameSubmissionState {
@@ -50,58 +45,8 @@ enum GameSubmissionState {
 }
 
 const POLL_MS = 1500;
-const FRAME_MS = 400;
-
-/** One step of the game's history, as v1's history list. */
-interface HistoryState {
-    board: Board;
-    kind: FrameKind;
-    turn: number;
-}
-
-/** The line-up foul shown while its frames play. */
-interface FoulMark {
-    side: Side;
-    players: number[];
-}
-const modeClass = (mode: MoveType | undefined) => (mode ? mode.toLowerCase() : '');
-/** The keeper's own goal line: x = 1 for team 1, x = 15 for team 2. */
-const goalLineX = (side: Side) => (side === Side.Team1 ? 1 : 15);
-/** A keeper's tackle that ends on its own goal line is shown as a "Save"
- *  (in the engine it is still a tackle). On a penalty every keeper move is a
- *  save. Other tackles stay "Tackle". */
-const isSave = (board: Board, side: Side, playerId: number, mode: MoveType, cell: Pos) =>
-    mode === MoveType.Tackle && roleOf(board, side, playerId) === 'Keeper' && cell.x === goalLineX(side);
-const modeLabel = (board: Board, side: Side, playerId: number, mode: MoveType, cells: Pos[]): string => {
-    if (mode !== MoveType.Tackle || roleOf(board, side, playerId) !== 'Keeper') return mode;
-    const saves = cells.filter((c) => isSave(board, side, playerId, mode, c)).length;
-    if (board.penalty != null || (saves > 0 && saves === cells.length)) return 'Save';
-    return saves > 0 ? 'Save (goal line) / Tackle' : 'Tackle';
-};
-
-/** A resolved turn replayed in the browser: the stored moves and clash
- * results run through the engine give the frames to animate. */
-interface PlayedTurn {
-    turn: number;
-    frames: Frame[];
-    clashes: Clash[];
-    /** The side that lined up 3+ players this turn, with the players in the line. */
-    foul?: Side;
-    foulPlayers: number[];
-}
-
-/** History entries for a turn: a goal shows the goal and the kick-off after it. */
-function historyOf(turn: PlayedTurn): HistoryState[] {
-    const goalAt = turn.frames.findIndex((f) => f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2);
-    const last = turn.frames[turn.frames.length - 1];
-    if (goalAt >= 0) {
-        return [
-            { board: turn.frames[goalAt].board, kind: turn.frames[goalAt].kind, turn: turn.turn },
-            { board: last.board, kind: FrameKind.StartPositions, turn: turn.turn },
-        ];
-    }
-    return [{ board: last.board, kind: FrameKind.Move, turn: turn.turn }];
-}
+/** How long the last-turn summary stays in the status line. */
+const SUMMARY_MS = 6000;
 
 export default function GamePage() {
     const params = useSearchParams();
@@ -113,68 +58,48 @@ export default function GamePage() {
     const isConnected = walletConnected || Boolean(session);
     const { openSignIn } = useAuthFlow();
     const [game, setGame] = useState<GameView | null>(null);
-    const [history, setHistory] = useState<HistoryState[]>([]);
-    const [animBoard, setAnimBoard] = useState<Board | null>(null);
+    const [turns, setTurns] = useState<PlayedTurn[]>([]);
+    // Playing the turn that just resolved (live) or a past turn (replay).
+    const [live, setLive] = useState<PlayedTurn | null>(null);
+    const [replaying, setReplaying] = useState<PlayedTurn | null>(null);
+    // The turn whose summary is in the status line, and the History turn that is open.
+    const [summaryTurn, setSummaryTurn] = useState<number | null>(null);
+    const [expandedTurn, setExpandedTurn] = useState<number | null>(null);
+    const [unseen, setUnseen] = useState(0);
     const [planned, setPlanned] = useState<Move[]>([]);
-    const [selected, setSelected] = useState<{ id: number; modeIndex: number } | null>(null);
     const [showTips, setShowTips] = useState(false);
+    const [styleOpen, setStyleOpen] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [submission, setSubmission] = useState<GameSubmissionState>(GameSubmissionState.IDLE);
-    const [currentHistoryIndex, setCurrentHistoryIndex] = useState<number>(0);
-    const [isDebugMode, setIsDebugMode] = useState(false);
     const [now, setNow] = useState(Date.now());
     const [resultOpen, setResultOpen] = useState(false);
-    const [lastClashes, setLastClashes] = useState<Clash[]>([]);
-    const [foulMark, setFoulMark] = useState<FoulMark | null>(null);
     const [soundOff, setSoundOff] = useState(false);
 
     const version = useRef<bigint>(-1n);
     const turnsSeen = useRef<number>(-1);
-    const animating = useRef(false);
     const wasActive = useRef<boolean | null>(null);
     const pollGeneration = useRef(0);
     const pollRunning = useRef<Promise<void> | null>(null);
     const pollAgain = useRef(false);
 
-    const animQueue = useRef<PlayedTurn[]>([]);
     // The board after the last replayed turn: the next turn replays from it.
     const replayBoard = useRef<Board | null>(null);
 
-    // Plays resolved turns one after another. Turns that arrive while one is
-    // playing are queued behind it, so two playbacks never write to the board
-    // at once. A game or session change clears the queue and cuts the current
-    // turn short.
-    const animate = useCallback(async (turns: PlayedTurn[]) => {
-        animQueue.current.push(...turns);
-        if (animating.current) return;
-        animating.current = true;
-        try {
-            for (let t = animQueue.current.shift(); t; t = animQueue.current.shift()) {
-                const generation = pollGeneration.current;
-                for (const f of t.frames) {
-                    if (generation !== pollGeneration.current) break;
-                    setAnimBoard(f.board);
-                    if (f.kind === FrameKind.Foul && t.foul) {
-                        setFoulMark({ side: t.foul, players: t.foulPlayers });
-                        await new Promise((r) => setTimeout(r, 1600));
-                    } else if (f.kind === FrameKind.PenaltyPositions) {
-                        await new Promise((r) => setTimeout(r, 1200));
-                    } else if (f.kind === FrameKind.GoalTeam1 || f.kind === FrameKind.GoalTeam2) {
-                        toast.success(`🎉 Goal!`);
-                        playSound('goal');
-                        await new Promise((r) => setTimeout(r, 1200));
-                    } else {
-                        await new Promise((r) => setTimeout(r, FRAME_MS));
-                    }
-                }
-            }
-        } finally {
-            setAnimBoard(null);
-            setFoulMark(null);
-            animating.current = false;
-        }
+    // Turns that resolve while we watch are played one after another (usually
+    // one); a game or session change clears the queue.
+    const liveQueue = useRef<PlayedTurn[]>([]);
+    const liveNow = useRef<PlayedTurn | null>(null);
+    const startNextLive = useCallback(() => {
+        const t = liveQueue.current.shift() ?? null;
+        liveNow.current = t;
+        setLive(t);
     }, []);
+    const enqueueLive = useCallback((ts: PlayedTurn[]) => {
+        liveQueue.current.push(...ts);
+        if (!liveNow.current) startNextLive();
+    }, [startNextLive]);
 
     // Polls the canister; replaces v1's Ably game channel.
     const fetchOnce = useCallback(async () => {
@@ -207,32 +132,28 @@ export default function GamePage() {
             if (generation !== pollGeneration.current) return;
             // Replay in order: each turn starts from the board the previous one ended on.
             let board = fullLoad ? newGameBoardFor(g.formation1, g.formation2) : replayBoard.current!;
-            const turns: PlayedTurn[] = fetched.map((t) => {
+            const played: PlayedTurn[] = fetched.map((t) => {
+                const start = board;
                 const r = replayTurn(board, t.team1_moves, t.team2_moves, t.clashes, g.formation1, g.formation2);
                 board = r.board;
-                return { turn: t.turn, frames: r.frames, clashes: t.clashes, foul: r.foul ?? undefined, foulPlayers: r.foul_players };
+                return {
+                    turn: t.turn, start, frames: r.frames, clashes: r.clashes, goal: r.goal ?? undefined,
+                    moves: { [Side.Team1]: t.team1_moves, [Side.Team2]: t.team2_moves } as Record<Side, Move[]>,
+                    foul: r.foul ?? undefined, foulPlayers: r.foul_players, wasPenalty: r.was_penalty,
+                    cancelledLines: r.cancelled_lines ? { [Side.Team1]: r.cancelled_lines[0], [Side.Team2]: r.cancelled_lines[1] } as Record<Side, number[]> : undefined,
+                };
             });
             replayBoard.current = board;
             version.current = g.version;
             turnsSeen.current = g.turns_played;
 
             if (fullLoad) {
-                const start: HistoryState = { board: newGameBoardFor(g.formation1, g.formation2), kind: FrameKind.StartPositions, turn: 0 };
-                const all = [start, ...turns.flatMap(historyOf)];
-                setHistory(all);
-                setCurrentHistoryIndex(all.length - 1);
-                setLastClashes(turns.length ? turns[turns.length - 1].clashes : []);
+                setTurns(played);
             } else if (g.turns_played > previous) {
-                setHistory((h) => {
-                    const all = [...h, ...turns.flatMap(historyOf)];
-                    setCurrentHistoryIndex(all.length - 1);
-                    return all;
-                });
-                setLastClashes(turns.length ? turns[turns.length - 1].clashes : []);
+                setTurns((h) => [...h, ...played]);
                 setPlanned([]);
-                setSelected(null);
                 setSubmission(GameSubmissionState.IDLE);
-                animate(turns);
+                enqueueLive(played);
             }
 
             const mine = g.my_side === Side.Team1 ? g.committed1 : g.my_side === Side.Team2 ? g.committed2 : false;
@@ -244,8 +165,7 @@ export default function GamePage() {
                 // the planned moves.
                 setSubmission(GameSubmissionState.IDLE);
                 setPlanned([]);
-                setSelected(null);
-            } else {
+                    } else {
                 // Nothing of ours is committed for this turn, e.g. the session
                 // was lost while waiting: don't leave the waiting popup up.
                 setSubmission((s) => (s === GameSubmissionState.WAITING_FOR_OPPONENT ? GameSubmissionState.IDLE : s));
@@ -262,7 +182,7 @@ export default function GamePage() {
         } finally {
             setIsLoading(false);
         }
-    }, [gameId, animate]);
+    }, [gameId, enqueueLive]);
 
     // One poll at a time: the interval and the move handlers all call this,
     // and a call made while one runs queues a single re-run after it.
@@ -287,7 +207,13 @@ export default function GamePage() {
 
     useEffect(() => {
         pollGeneration.current += 1;
-        animQueue.current = [];
+        liveQueue.current = [];
+        liveNow.current = null;
+        setLive(null);
+        setReplaying(null);
+        setTurns([]);
+        setSummaryTurn(null);
+        setExpandedTurn(null);
         version.current = -1n;
         turnsSeen.current = -1;
         replayBoard.current = null;
@@ -295,7 +221,6 @@ export default function GamePage() {
         // A plan from before the reset may belong to a turn that has since
         // resolved; the refetch restores moves we actually committed.
         setPlanned([]);
-        setSelected(null);
         if (gameId === null) {
             setError('Game not found');
             setIsLoading(false);
@@ -310,11 +235,6 @@ export default function GamePage() {
         };
         // The session key changes after sign-in, which changes `my_side`.
     }, [fetchGameData, gameId, session]);
-
-    // Debug mode detection effect
-    useEffect(() => {
-        setIsDebugMode(params.has('debug'));
-    }, [params]);
 
     const mySide = game?.my_side;
     // Team 1 (home) wears a light shade of its colour, team 2 (away) a dark shade.
@@ -332,95 +252,98 @@ export default function GamePage() {
     };
 
     const active = game?.status === GameStatus.Active;
-    const latest = currentHistoryIndex >= history.length - 1;
-    const canPlan = !!game && active && !!mySide && submission === GameSubmissionState.IDLE && latest && !animating.current;
+    const mode: 'planning' | 'resolving' | 'replay' = live ? 'resolving' : replaying ? 'replay' : 'planning';
+    const canPlan = !!game && active && !!mySide && submission === GameSubmissionState.IDLE && mode === 'planning';
 
-    // What the field shows: an animation frame, a history state, or the live
-    // board with our planned moves applied.
+    const desktop = useMedia('(min-width: 1100px)');
+    const side = mySide ?? Side.Team1;
+    const oppSide = side === Side.Team1 ? Side.Team2 : Side.Team1;
+
+    // ---- what the pitch shows
+    // `planning` draws the live board with our plan applied; `resolving` plays the
+    // turn that just resolved and `replay` a past one, both beat by beat.
+    const onPlaybackEnd = useCallback((t: PlayedTurn) => {
+        if (liveNow.current !== t) return; // the end of a replay
+        if (liveQueue.current.length) { startNextLive(); return; }
+        liveNow.current = null;
+        setLive(null);
+        setSummaryTurn(t.turn);
+        setUnseen(1);
+    }, [startNextLive]);
+    const pb = useTurnPlayback(live ?? replaying, side, onPlaybackEnd);
+    const pbView = pb.view;
     const board: Board | null = useMemo(() => {
         if (!game) return null;
-        if (animBoard) return animBoard;
-        if (!latest && history[currentHistoryIndex]) return history[currentHistoryIndex].board;
+        if (pbView) return pbView.board;
         return mySide && planned.length && game.status === GameStatus.Active ? previewBoard(game.board, mySide, planned) : game.board;
-    }, [game, animBoard, latest, history, currentHistoryIndex, mySide, planned]);
+    }, [game, pbView, mySide, planned]);
+    const view: View = useMemo(() => ({ vertical: !desktop, mine: side }), [desktop, side]);
+    const [trailStyle, setTrailStyle] = useTrailStyle();
+    const [podiums, setPodiums] = usePodiums();
 
-    const modes = selected && game && mySide ? modesFor(game.board, mySide, selected.id) : [];
-    const currentMode = selected ? modes[selected.modeIndex % modes.length] : undefined;
-    const highlighted: Pos[] = useMemo(() => {
-        if (!canPlan || !selected || !currentMode || !game || !mySide) return [];
-        return availableCells(game.board, mySide, selected.id, currentMode, planned);
-    }, [canPlan, selected, currentMode, game, mySide, planned]);
-    // Tackle cells that would leave the player off balance next turn.
-    const unbalancing: Pos[] = useMemo(() => {
-        if (currentMode !== MoveType.Tackle || !selected || !game || !mySide) return [];
-        return highlighted.filter((c) => tackleUnbalances(game.board, mySide, selected.id, c));
-    }, [highlighted, currentMode, selected, game, mySide]);
+    // Shirt numbers come from the roles of the formations.
+    const numbers = useMemo(() => {
+        if (!game) return null;
+        return {
+            [Side.Team1]: shirtNumbers(rolesOf(game.board, Side.Team1)),
+            [Side.Team2]: shirtNumbers(rolesOf(game.board, Side.Team2)),
+        } as Record<Side, number[]>;
+    }, [game]);
 
-    const clearSelection = () => setSelected(null);
+    const planning = usePlanning({
+        board: game?.board,
+        side: mySide,
+        enabled: canPlan,
+        planned,
+        setPlanned,
+        keys: desktop,
+        onReady: () => { void handleReadyRef.current(); },
+    });
 
-    const onCellClick = (x: number, y: number) => {
-        if (!game || !board) return;
-        const pos = { x, y };
-        if (!canPlan || !mySide) {
-            if (active && !mySide && board.team1.concat(board.team2).some((p) => samePos(p, pos))) {
-                toast.info(session ? 'You are watching this game.' : 'Sign in to play.');
-            }
-            return;
-        }
-
-        if (selected && currentMode && highlighted.some((c) => samePos(c, pos))) {
-            setPlanned(planMove(game.board, mySide, planned, selected.id, currentMode, pos));
-            if (unbalancing.some((c) => samePos(c, pos))) {
-                toast.info(`This ${roleOf(game.board, mySide, selected.id).toLowerCase()} will be off balance next turn.`);
-            }
-            clearSelection();
-            return;
-        }
-
-        // A player of ours, at their planned spot or where they stand now.
-        const shown = team(board, mySide);
-        const start = team(game.board, mySide);
-        let id = shown.findIndex((p) => samePos(p, pos));
-        if (id < 0) id = start.findIndex((p) => samePos(p, pos));
-        if (id < 0) {
-            const opponent = team(board, mySide === Side.Team1 ? Side.Team2 : Side.Team1).some((p) => samePos(p, pos));
-            if (opponent) alert(`You cannot move opponent's player!`);
-            clearSelection();
-            return;
-        }
-        if (selected?.id === id) {
-            // Same player again: next move type, as in v1.
-            setSelected({ id, modeIndex: selected.modeIndex + 1 });
-            return;
-        }
-        if (planned.some((m) => m.player_id === id)) {
-            // Undo this player's move, and drop any move that relied on it
-            // (e.g. a teammate running into the cell it vacated).
-            const rest = planned.filter((m) => m.player_id !== id);
-            const kept = keepValidMoves(game.board, mySide, rest);
-            if (kept.length < rest.length) {
-                toast.info('Also undid a move that depended on this one.');
-            }
-            setPlanned(kept);
-            clearSelection();
-            return;
-        }
-        setSelected({ id, modeIndex: 0 });
+    // Action switches made with the buttons this match (the tap-to-switch tip shows after 2).
+    const [buttonSwitches, setButtonSwitches] = useState(0);
+    const onStripPick = (act: Act) => {
+        if (planning.selected && planning.selected.act !== act) setButtonSwitches((n) => n + 1);
+        planning.pickAct(act);
     };
 
+    useEffect(() => {
+        if (mode === 'resolving' && pbView?.goal !== undefined) playSound('goal');
+    }, [mode, pb.idx, pbView?.goal]);
+
+    const handleReadyRef = useRef<() => Promise<void>>(async () => {});
+
+    // Penalty kicks don't count toward the turn limit.
+    const normalTurns = game ? game.turns_played - game.penalty_turns : 0;
+    const penaltyTurn = active && !!game?.board.penalty;
+    const penaltyShooter = game?.board.penalty;
+    const penaltyNote = !penaltyTurn || !mySide
+        ? null
+        : mySide === penaltyShooter
+            ? 'Penalty: shoot with your forward at a highlighted gate cell.'
+            : 'Penalty against you: pick a Save cell for your keeper.';
+    const secondsLeft = game ? Math.max(0, Math.ceil((nsToMs(game.turn_deadline) - now) / 1000)) : 0;
+    const turnLength = game ? Math.max(1, (nsToMs(game.turn_deadline) - nsToMs(game.turn_started_at)) / 1000) : 1;
+    const holder = game ? ballHolder(game.board) : undefined;
+    const offBalance = useCallback((s: Side, id: number) => (board ? isOffBalance(board, s, id) : false), [board]);
+    const selectedOff = !!(planning.selected && game && mySide && isOffBalance(game.board, mySide, planning.selected.id));
+    const showPlan = !!game && !pbView && active;
+
+    // One message at a time in the status line: errors stay until the next action or ×.
+    const [statusError, setStatusError] = useState<string | null>(null);
+
     const handleReady = async () => {
-        if (!game) return;
-        if (planned.length === 0) {
-            toast.error('No moves to commit');
-            return;
-        }
+        if (!game || !canPlan) return;
+        // a penalty takes exactly one move from each side; normal turns may send none
+        if (penaltyTurn && planned.length !== 1) return;
+        setStatusError(null);
         setSubmission(GameSubmissionState.COMMITTING);
         try {
             await ensureSignedIn();
             const turn = game.turns_played + 1;
             const r = ok(await api().commit_moves(game.id, turn, planned));
             playSound('move');
-            clearSelection();
+            planning.clear();
             // A poll may have loaded this turn's result while the call was in
             // flight; then the turn is over and there is nothing to wait for.
             if (turnsSeen.current < turn) {
@@ -428,21 +351,26 @@ export default function GamePage() {
             }
             await fetchGameData();
         } catch (err) {
-            toast.error(`Failed to commit move: ${errorText(err)}`);
+            setStatusError(`Moves not sent: ${errorText(err)}. Tap Ready to try again`);
             setSubmission(GameSubmissionState.IDLE);
         }
     };
+    handleReadyRef.current = handleReady;
 
     const [claiming, setClaiming] = useState(false);
+    const [claimOpen, setClaimOpen] = useState(false);
     const handleClaimTimeout = async () => {
         if (!game) return;
         setClaiming(true);
+        setStatusError(null);
         try {
             await ensureSignedIn();
             ok(await api().claim_timeout_win(game.id));
+            setClaimOpen(false);
             await fetchGameData();
         } catch (err) {
-            toast.error(errorText(err));
+            setClaimOpen(false);
+            setStatusError(`Could not claim the win: ${errorText(err)}`);
         } finally {
             setClaiming(false);
         }
@@ -455,514 +383,380 @@ export default function GamePage() {
             ok(await api().surrender(game.id));
             await fetchGameData();
         } catch (err) {
-            toast.error(errorText(err));
+            setStatusError(`Could not give up: ${errorText(err)}`);
         }
     };
 
-    // History navigation functions
-    const goToHistoryIndex = (index: number) => {
-        if (index < 0 || index >= history.length) return;
-        setCurrentHistoryIndex(index);
-        clearSelection();
+    // ---- teach-once tips, floating at the bottom of the pitch
+    const [tipsOn, setTipsOn] = useTipsOn();
+    const isWaiting = submission === GameSubmissionState.WAITING_FOR_OPPONENT;
+    const tipContext: TipContext | null = useMemo(() => (
+        tipsOn && game && mySide && numbers && active && mode === 'planning' && (canPlan || isWaiting)
+            ? { board: game.board, side: mySide, numbers, planned, selected: planning.selected, usable: planning.usable, waiting: isWaiting, contestSeen: turns.some((t) => t.clashes.length > 0), buttonSwitches }
+            : null
+    ), [tipsOn, game, mySide, numbers, active, mode, canPlan, isWaiting, planned, planning.selected, planning.usable, turns, buttonSwitches]);
+    const tips = useTeachingTips(game ? game.turns_played : null, tipContext);
+    const doneTip = tips.done;
+    // What the tips teach, done once the player does it.
+    useEffect(() => { if (planning.selected) doneTip('select'); }, [planning.selected, doneTip]);
+    useEffect(() => { if (planning.undoneByTap) doneTip('undo'); }, [planning.undoneByTap, doneTip]);
+    useEffect(() => { if (planned.some((m) => m.move_type === MoveType.Shot)) doneTip('shoot'); }, [planned, doneTip]);
+    const tapPlayer = (id: number) => {
+        if (canPlan && planning.selected?.id === id) { doneTip('cycle'); doneTip('tap-switch'); }
+        planning.tapPlayer(id);
     };
-    const goToPreviousState = () => goToHistoryIndex(currentHistoryIndex - 1);
-    const goToNextState = () => goToHistoryIndex(currentHistoryIndex + 1);
-    const goToLatestState = () => goToHistoryIndex(history.length - 1);
 
-    const getHistoryDescription = (index: number) => {
-        const state = history[index];
-        if (!state || !game) return '';
-        if (index === 0) return 'Initial Positions';
-        if (state.kind === FrameKind.GoalTeam1) return `Goal! ${game.team1.name}`;
-        if (state.kind === FrameKind.GoalTeam2) return `Goal! ${game.team2.name}`;
-        if (state.kind === FrameKind.StartPositions) return `Kick-off after move ${state.turn}`;
-        return `Move ${state.turn}`;
+    // ---- history and replay
+    const startReplay = (t: PlayedTurn) => {
+        if (live) return;
+        planning.clear();
+        planning.setDetail(null);
+        setSummaryTurn(null);
+        setHistoryOpen(false);
+        setReplaying(t);
     };
-
-    // Penalty kicks don't count toward the turn limit.
-    const normalTurns = game ? game.turns_played - game.penalty_turns : 0;
-    const penaltyTurn = active && !!game?.board.penalty;
-    const penaltyShooter = game?.board.penalty;
-    const penaltyNote = !penaltyTurn || !mySide
-        ? null
-        : mySide === penaltyShooter
-            ? 'Penalty: shoot with your forward at a highlighted gate cell.'
-            : 'Penalty against you: pick a Save cell for your keeper.';
-    const secondsLeft = game ? Math.max(0, Math.ceil((nsToMs(game.turn_deadline) - now) / 1000)) : 0;
-    const holder = board ? ballHolder(board) : undefined;
-    const movedIds = new Set(canPlan || submission !== GameSubmissionState.IDLE ? planned.filter((m) => m.move_type !== MoveType.Pass && m.move_type !== MoveType.Shot).map((m) => m.player_id) : []);
-    const ballMoved = planned.some((m) => m.move_type === MoveType.Pass || m.move_type === MoveType.Shot);
-    const selectedPos = selected && board && mySide ? team(board, mySide)[selected.id] : undefined;
+    const exitReplay = () => setReplaying(null);
+    const openHistory = (turn: number | null) => {
+        doneTip('history');
+        setExpandedTurn(turn);
+        setHistoryOpen(true);
+        setUnseen(0);
+    };
 
     const statusText = (s: GameStatus) =>
         s === GameStatus.Active ? 'ACTIVE' : s === GameStatus.Finished ? 'FINISHED' : s === GameStatus.FinishedByTimeout ? 'FINISHED_BY_TIMEOUT' : s === GameStatus.Surrendered ? 'SURRENDERED' : 'ABANDONED';
 
-    const finishReason = (g: GameView) => {
-        switch (g.status) {
-            case GameStatus.Finished:
-                return 'Maximum moves reached';
-            case GameStatus.FinishedByTimeout:
-                return 'Opponent missed the move deadline; win claimed';
-            case GameStatus.Surrendered:
-                return 'A team gave up';
-            case GameStatus.Abandoned:
-                return 'Nobody moved in time (not counted)';
-            default:
-                return '';
-        }
-    };
+    const waiting = submission === GameSubmissionState.WAITING_FOR_OPPONENT;
+    const committing = submission === GameSubmissionState.COMMITTING;
+    const sel = planning.selected;
+    const selRole = sel && game && mySide ? toKitRole(roleOf(game.board, mySide, sel.id)) : undefined;
+    const detail = planning.detail;
+    const detailSide = detail ? (detail.opponent ? oppSide : side) : undefined;
+
+    const myTeam = game ? (side === Side.Team1 ? game.team1 : game.team2) : undefined;
+    const oppTeam = game ? (side === Side.Team1 ? game.team2 : game.team1) : undefined;
+    const committedOf = (s: Side) => (game ? (s === Side.Team1 ? game.committed1 : game.committed2) : false);
+    // The score already counts the goal of the turn being played: show it when the goal beat is reached.
+    const goalPending = live && live.goal !== undefined && pb.goalAt >= 0 && pb.idx < pb.goalAt ? live.goal : undefined;
+    const scoreOf = (s: Side) => (game ? (s === Side.Team1 ? game.score1 : game.score2) - (goalPending === s ? 1 : 0) : 0);
+    const headerTeam = (s: Side, status: string): HeaderTeam => ({
+        side: s, team: s === side ? myTeam! : oppTeam!, kit: kits[s], score: scoreOf(s), ready: active && committedOf(s), mine: s === side,
+        status,
+    });
+    const myStatus = !active ? '' : mySide ? (committedOf(side) ? 'ready' : 'you') : committedOf(side) ? 'ready' : 'thinking';
+    const oppStatus = !active ? '' : committedOf(oppSide) ? 'ready' : 'thinking';
+
+    const nPlanned = planned.length;
+    const penaltyReady = !penaltyTurn || planned.length === 1;
+    const readyLabel = waiting ? `Waiting for ${oppTeam?.name ?? 'opponent'} · ${secondsLeft}s` : committing ? 'Sending…' : penaltyTurn ? (penaltyReady ? 'Ready' : 'Plan your penalty move') : nPlanned ? `Ready · ${nPlanned} planned` : 'Ready';
+    const canReady = canPlan && !!session && penaltyReady;
+    const clockVisible = !!active;
+    const turnText = !game ? '' : !active ? statusText(game.status).toLowerCase().replace(/_/g, ' ') : penaltyTurn ? 'Penalty' : `Turn ${normalTurns + 1} / ${game.max_turns}`;
+
+    // ---- pieces shared by both layouts
+    const fouls = pbView?.fouls ?? [];
+    const foulBanner = pbView?.foulBanner;
+    const playedNow = live ?? replaying;
+    const goalText = playedNow && numbers && playedNow.goal !== undefined ? (eventsOf(playedNow, side, numbers).find((e) => e.kind === 'goal')?.text.replace(/^GOAL! /, '') ?? '') : '';
+    const lastTurn = turns.length ? turns[turns.length - 1] : undefined;
+    useEffect(() => {
+        if (summaryTurn === null) return;
+        const t = setTimeout(() => setSummaryTurn(null), SUMMARY_MS);
+        return () => clearTimeout(t);
+    }, [summaryTurn]);
+    const pitch = game && board && numbers ? (
+        <MatchPitch
+            board={board}
+            origin={showPlan ? game.board : undefined}
+            kits={kits}
+            theme={pitchTheme}
+            view={view}
+            numbers={numbers}
+            planned={pbView ? pbView.mine : showPlan ? planned : []}
+            opponentMoves={pbView?.theirs}
+            trail={trailStyle}
+            podiums={podiums}
+            selected={planning.selected && mySide ? { side: mySide, id: planning.selected.id } : null}
+            selectedAct={planning.selected?.act}
+            targets={planning.targets}
+            targetAct={planning.selected?.act}
+            interactive={canPlan}
+            inspectable={canPlan}
+            offBalance={offBalance}
+            fouled={(s, id) => fouls.some((f) => f.side === s && f.players.includes(id))}
+            popup={planning.popup}
+            flashUndo={planning.flashUndo}
+            animate={!!pbView?.animate}
+            onPlayerTap={tapPlayer}
+            onOpponentTap={planning.tapOpponent}
+            onTargetTap={planning.tapTarget}
+            onBackgroundTap={planning.tapBackground}
+            onUndo={planning.undo}
+            onPopupTap={(id) => planning.setDetail({ opponent: true, id })}
+            overlay={pbView && numbers ? (ctx) => <TurnOverlay ctx={ctx} view={pbView} mine={side} numbers={numbers} goalText={goalText} /> : undefined}
+            idPrefix="match"
+        />
+    ) : null;
+    const cards = game && numbers && mySide ? (
+        <PlayerCards
+            board={game.board}
+            side={mySide}
+            numbers={numbers[mySide]}
+            kit={kits[mySide]}
+            planned={showPlan ? planned : []}
+            selected={planning.selected}
+            usable={planning.usable}
+            holderId={holder && holder.side === mySide ? holder.id : undefined}
+            desktop={desktop}
+            onSelect={(id) => { if (canPlan) tapPlayer(id); }}
+            onInfo={(id) => planning.setDetail({ opponent: false, id })}
+        />
+    ) : null;
+
+    const strip = mode === 'replay' ? (
+        <ReplayBar pb={pb} height={44} />
+    ) : (
+        <ActionStrip
+            availability={canPlan ? planning.availability : null}
+            current={planning.selected?.act}
+            role={selRole}
+            offBalance={selectedOff}
+            saveLabel={!!game?.board.penalty && selRole === Role.Goalkeeper}
+            height={44}
+            onPick={onStripPick}
+        />
+    );
+
+    const tipEl = tips.tip && mode === 'planning' ? (
+        <FloatingTip key={tips.tip.id} id={tips.tip.id} text={tips.tip.text} onDone={() => tips.tip && doneTip(tips.tip.id)} onHideAll={() => setTipsOn(false)} />
+    ) : null;
+    const showStrip = mode === 'replay' || (active && !!mySide);
+    const pitchBox = pitch ? <div style={{ position: 'relative' }}>{pitch}{tipEl}</div> : null;
+
+    // ---- the status line: one message, highest first
+    const summary = summaryTurn !== null && mode === 'planning' && numbers ? turnSummary(turns.find((t) => t.turn === summaryTurn), side, numbers) : null;
+    const oppOutOfTime = waiting && secondsLeft === 0;
+    const myTimeUp = active && !!mySide && secondsLeft === 0 && submission === GameSubmissionState.IDLE && !committedOf(side) && committedOf(oppSide);
+    const nameOf = (s: Side) => (game ? (s === Side.Team1 ? game.team1.name : game.team2.name) : '');
+    let status: { text: ReactNode; tone: StatusTone; onText?: () => void; onClose?: () => void } | null = null;
+    if (statusError) status = { text: statusError, tone: 'error', onClose: () => setStatusError(null) };
+    else if (mode === 'replay' && replaying) status = { text: <><b>Replay</b> · Turn {replaying.turn}{pbView ? ` · ${pbView.stepLabel}` : ''}</>, tone: 'replay' };
+    else if (mode === 'resolving') status = foulBanner?.kind === 'penalty' ? { text: `Penalty! ${nameOf(foulBanner.side)} lined up 3 players`, tone: 'warn' } : foulBanner?.kind === 'cancel' ? { text: 'Two teams lined up at the same time · both penalties cancel', tone: 'warn' } : null;
+    else if (penaltyTurn && canPlan) status = { text: penaltyNote ?? 'Penalty kick', tone: 'warn' };
+    else if (myTimeUp) status = { text: 'Time’s up: your opponent can claim a 3:0 win. Your move still counts until they do', tone: 'error' };
+    else if (oppOutOfTime) status = { text: `${oppTeam?.name ?? 'Your opponent'} is out of time · claim the win or keep waiting`, tone: 'warn' };
+    else if (planning.note) status = { text: planning.note, tone: 'neutral' };
+    else if (selectedOff && canPlan) status = { text: 'Off balance · this player can’t tackle this turn', tone: 'error', onText: () => planning.selected && planning.setDetail({ opponent: false, id: planning.selected.id }) };
+    else if (summary) status = { text: summary, tone: 'neutral', onText: () => { const n = summaryTurn; setSummaryTurn(null); openHistory(n); } };
+    else if (waiting) status = { text: 'Locked in · your moves are sent', tone: 'neutral' };
+    else if (penaltyTurn && active && game) status = { text: `Penalty kick for ${nameOf(penaltyShooter ?? Side.Team1)}`, tone: 'warn' };
+    else if (active && !mySide && game) status = { text: `${game.team1.name} is ${game.committed1 ? 'ready' : 'thinking'}, ${game.team2.name} is ${game.committed2 ? 'ready' : 'thinking'}`, tone: 'live' };
+    const lastChip: TurnChip | null = lastTurn ? { turn: lastTurn.turn, dots: contestsOf(lastTurn).map((c) => c.winner === side) } : null;
+    const replayIdx = replaying ? turns.findIndex((t) => t.turn === replaying.turn) : -1;
+    const statusEl = (
+        <StatusLine
+            text={status?.text}
+            tone={status?.tone}
+            onText={status?.onText}
+            onClose={status?.onClose}
+            chip={lastChip}
+            onChip={() => lastChip && openHistory(lastChip.turn)}
+            step={mode === 'replay' && replayIdx >= 0 ? {
+                turn: replaying!.turn,
+                of: turns.length,
+                onPrev: replayIdx > 0 ? () => startReplay(turns[replayIdx - 1]) : undefined,
+                onNext: replayIdx < turns.length - 1 ? () => startReplay(turns[replayIdx + 1]) : undefined,
+            } : undefined}
+        />
+    );
+
+    const primary = (label: string, testId: string, onClick: () => void, enabled = true, white = true, fill?: string) => (
+        <button
+            type="button"
+            data-testid={testId}
+            onClick={onClick}
+            disabled={!enabled}
+            style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 12, border: 0, background: enabled && fill ? fill : enabled && white ? '#fff' : '#3a3a3a', color: enabled && fill ? '#fff' : enabled && white ? '#111' : '#9a9aa3', font: '700 15px var(--mf)', padding: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+        >
+            {label}
+        </button>
+    );
+    const readyBtn = mode === 'resolving'
+        ? primary(`Playing turn ${live?.turn ?? ''}…`, 'playing', () => {}, false)
+        : mode === 'replay'
+            ? (active ? primary('Exit replay', 'replay-exit', exitReplay) : primary('Back to result', 'replay-exit', () => { exitReplay(); setResultOpen(true); }))
+            : oppOutOfTime
+                // the opponent missed the deadline: the button opens the claim sheet (or keep waiting)
+                ? primary(claiming ? 'Claiming…' : 'Claim win', 'claim-win', () => setClaimOpen(true), !claiming, true, '#ef4444')
+                : primary(!session ? 'Sign in to play' : readyLabel, 'ready', session ? handleReady : () => openSignIn(), !session || canReady);
+    const bottomRow = (
+        <div style={{ position: 'relative', height: desktop ? 52 : 46, flex: 'none', boxSizing: 'border-box', padding: '1px 0', display: 'flex', gap: 6, alignItems: 'center' }}>
+            <button type="button" data-testid="style-button" aria-label="Style" aria-expanded={styleOpen} onClick={() => setStyleOpen((o) => !o)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44 }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+            </button>
+            <button type="button" data-testid="history-button" aria-label="History of turns" aria-expanded={historyOpen} disabled={mode === 'resolving'} onClick={() => (historyOpen ? setHistoryOpen(false) : openHistory(null))} className="mp-btn" style={{ position: 'relative', flex: 'none', width: 44, height: 44, display: desktop ? 'none' : 'flex', opacity: mode === 'resolving' ? 0.5 : 1 }}>
+                {unseen > 0 && mode === 'planning' && <span data-testid="history-badge" aria-hidden="true" style={{ position: 'absolute', top: -4, right: -4, minWidth: 14, height: 14, borderRadius: 7, background: '#0052ff', border: '2px solid #111', animation: 'mp-badgepulse 1.2s ease-in-out 4' }} />}
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+            </button>
+            <button type="button" data-testid="help-button" aria-label="How to play" onClick={() => setShowTips(true)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44 }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17v.1" /></svg>
+            </button>
+            {mode !== 'planning' || (active && mySide) || (!session && active) ? readyBtn : (
+                <Link href="/play/" data-testid="play-own" style={{ flex: 1, height: 44, borderRadius: 12, border: '1px solid #3a3a42', color: '#e4e4ea', display: 'flex', alignItems: 'center', justifyContent: 'center', font: '700 15px var(--mf)', textDecoration: 'none' }}>{mySide ? 'Play again' : 'Play your own match'}</Link>
+            )}
+            {styleOpen && (
+                <StyleMenu
+                    theme={pitchTheme}
+                    onTheme={setPitchTheme}
+                    trail={trailStyle}
+                    onTrail={setTrailStyle}
+                    podiums={podiums}
+                    onPodiums={setPodiums}
+                    soundOff={soundOff}
+                    onSound={toggleSound}
+                    tipsOn={tipsOn}
+                    onTips={setTipsOn}
+                    style={desktop ? { left: 0, bottom: 54 } : { left: 0, bottom: 50 }}
+                />
+            )}
+        </div>
+    );
+
+    const historyList = numbers ? (
+        <HistoryList
+            turns={turns}
+            mine={side}
+            numbers={numbers}
+            expanded={expandedTurn}
+            onToggle={(n) => setExpandedTurn((e) => (e === n ? null : n))}
+            onReplay={startReplay}
+            replaying={replaying?.turn ?? null}
+            disabled={mode === 'resolving'}
+        />
+    ) : null;
+
+    const giveUp = active && mySide ? (
+        <button type="button" data-testid="give-up" onClick={handleSurrender} style={{ border: 0, background: 'transparent', color: '#8d8d99', font: '500 12px var(--mf)', textDecoration: 'underline', padding: 8 }}>Give up</button>
+    ) : null;
+
+    const sheet = detail && game && detailSide !== undefined && numbers ? (
+        <DetailSheet
+            open
+            opponent={detail.opponent}
+            number={numbers[detailSide][detail.id]}
+            role={toKitRole(roleOf(game.board, detailSide, detail.id))}
+            hasBall={holder?.side === detailSide && holder.id === detail.id}
+            off={isOffBalance(game.board, detailSide, detail.id)}
+            onClose={() => planning.setDetail(null)}
+            onSelect={!detail.opponent && canPlan ? () => { planning.setDetail(null); planning.pick(detail.id); } : undefined}
+        />
+    ) : null;
+
+    const headerEl = game ? (
+        <GameHeader
+            left={headerTeam(side, myStatus)}
+            right={headerTeam(oppSide, oppStatus)}
+            turnText={turnText}
+            seconds={secondsLeft}
+            fraction={secondsLeft / turnLength}
+            showClock={clockVisible}
+            desktop={desktop}
+        />
+    ) : null;
 
     return (
-        <div className="min-h-screen bg-green-100 p-2 sm:p-4">
-            {/* Game Loading Popup */}
-            {isLoading && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 animate-in fade-in duration-300">
-                    <div className="bg-white rounded-lg p-8 shadow-2xl max-w-md mx-4 animate-in zoom-in-95 duration-300">
-                        <div className="text-center">
-                            <div className="animate-spin rounded-full h-16 w-16 border-b-4 border-green-600 mx-auto mb-4"></div>
-                            <h3 className="text-xl font-semibold text-gray-800 mb-2">Loading Game</h3>
-                            <p className="text-gray-600">Loading game {gameIdText}...</p>
-                        </div>
-                    </div>
-                </div>
-            )}
+        <div className="match-page" data-testid="match-page" data-mode={mode} data-layout={desktop ? 'desktop' : 'phone'}>
+            {isLoading && <LoadingModal gameIdText={gameIdText} />}
+            {error && !game && !isLoading && <ErrorModal error={error} gameIdText={gameIdText} onRetry={() => fetchGameData()} />}
 
-            {/* Error Display */}
-            {error && !game && !isLoading && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 animate-in fade-in duration-300">
-                    <div className="bg-white rounded-lg p-8 shadow-2xl max-w-md mx-4 animate-in zoom-in-95 duration-300">
-                        <div className="text-center">
-                            <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                                <svg className="w-8 h-8 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
-                                </svg>
-                            </div>
-                            <h3 className="text-xl font-semibold text-gray-800 mb-2">
-                                {error.includes('Game not found') ? 'Game Not Found' : 'Error Loading Game'}
-                            </h3>
-                            <p className="text-gray-600 mb-6">
-                                {error.includes('Game not found')
-                                    ? `The game with ID ${gameIdText} was not found.`
-                                    : error
-                                }
-                            </p>
-                            <div className="flex gap-3 justify-center">
-                                <button
-                                    onClick={() => window.location.href = '/'}
-                                    className="px-6 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors"
-                                >
-                                    Go Back
-                                </button>
-                                <button
-                                    onClick={() => fetchGameData()}
-                                    className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                                >
-                                    Try Again
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {game && board && (
-
-                <div className="max-w-6xl mx-auto">
-                    {/* Back to Main - only show if game is not active */}
+            {game && board && numbers && (
+                <>
                     {!active && (
-                        <div className="flex justify-start mb-4">
-                            <a
-                                href="/"
-                                className="flex items-center gap-2 text-sm text-gray-600 hover:text-gray-800 underline transition-colors"
-                            >
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                                </svg>
-                                Back to Main
-                            </a>
+                        <div style={{ padding: '6px 12px' }}>
+                            <Link href="/" style={{ color: '#93b4ff', font: '500 13px var(--mf)', textDecoration: 'underline' }}>← Back to Main</Link>
                         </div>
                     )}
+                    <GameTipsModal isOpen={showTips} onClose={() => setShowTips(false)} isConnected={isConnected} mySide={mySide} />
 
-                    <h1 className="text-2xl sm:text-3xl font-bold text-center mb-4 sm:mb-6">PloyBall Game #{gameIdText}</h1>
-
-                    {/* Tips Modal */}
-                    <GameTipsModal
-                        isOpen={showTips}
-                        onClose={() => setShowTips(false)}
-                        isConnected={isConnected}
-                        mySide={mySide}
-                    />
-
-                    {/* Game Info */}
-                    <div className="mb-6">
-                        {/* Scores Row */}
-                        <ScoreCard
-                            team1={game.team1}
-                            team2={game.team2}
-                            score1={game.score1}
-                            score2={game.score2}
-                            kits={kits}
-                            mySide={mySide}
-                        />
-
-                        {/* Game Info Row */}
-                        <div className="text-center">
-                            <div className="text-sm text-gray-600 inline-block bg-white px-4 py-2 rounded-lg shadow-sm">
-                                Game ID: {gameIdText} | Status: {statusText(game.status)}
-                                {active && <> | {penaltyTurn ? 'Penalty' : <>Turn {normalTurns + 1} / {game.max_turns}</>} | <span className={secondsLeft <= 10 ? 'text-red-600 font-semibold' : ''}>{secondsLeft > 0 ? `${secondsLeft}s left` : "time's up"}</span></>}
-                                {isDebugMode && (
-                                    <span className="ml-2 px-2 py-1 bg-yellow-500 text-black text-xs font-bold rounded">
-                                        DEBUG MODE
-                                    </span>
-                                )}
-                            </div>
-                            {active && (
-                                <div className="text-xs text-gray-600 mt-2">
-                                    {game.team1.name}: {game.committed1 ? '✅ ready' : '🤔 thinking'} · {game.team2.name}: {game.committed2 ? '✅ ready' : '🤔 thinking'}
-                                    {lastClashes.length > 0 && <> · last move had {lastClashes.length} contested ball{lastClashes.length === 1 ? '' : 's'} (won by {lastClashes.map((c) => (c.winner === Side.Team1 ? game.team1.name : game.team2.name)).join(', ')})</>}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    {foulMark && (
-                        <div className="mb-4 bg-red-100 border border-red-300 rounded-lg p-3 text-center text-red-800 font-medium">
-                            Penalty! {foulMark.side === Side.Team1 ? game.team1.name : game.team2.name} lined up 3 players.
-                        </div>
-                    )}
-                    {!foulMark && penaltyTurn && (
-                        <div className="mb-4 bg-orange-100 border border-orange-300 rounded-lg p-3 text-center text-orange-800 font-medium">
-                            {penaltyNote ?? `Penalty kick for ${penaltyShooter === Side.Team1 ? game.team1.name : game.team2.name}.`}
-                        </div>
-                    )}
-                    {!latest && (
-                        <div className="mb-4 bg-yellow-100 border border-yellow-300 rounded-lg p-3 text-center">
-                            <div className="text-yellow-800 font-medium">
-                                📜 Viewing Historical State - {getHistoryDescription(currentHistoryIndex)}
-                            </div>
-                            <div className="text-sm text-yellow-600 mt-1">
-                                Use the history controls below to navigate or click &quot;Move to Latest State&quot; to return to current game
-                            </div>
-                        </div>
-                    )}
-                    {/* How to Play Button - Above Field, Aligned with Field Right Edge */}
-                    <div className="flex justify-end items-center gap-1 mb-1" style={{ maxWidth: '800px', margin: '0 auto' }}>
-                        <button
-                            onClick={toggleSound}
-                            aria-label={soundOff ? 'Unmute sounds' : 'Mute sounds'}
-                            title={soundOff ? 'Unmute sounds' : 'Mute sounds'}
-                            className="flex items-center text-xs bg-white bg-opacity-90 hover:bg-opacity-100 text-gray-700 hover:text-gray-900 px-2 py-1 rounded shadow-sm transition-all duration-200"
-                        >
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                                <path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" />
-                                {soundOff ? <path d="M23 9l-6 6M17 9l6 6" /> : <path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14" />}
-                            </svg>
-                        </button>
-                        <select
-                            aria-label="Player style"
-                            value={pitchTheme}
-                            onChange={(e) => setPitchTheme(e.target.value as PitchTheme)}
-                            className="text-xs bg-white bg-opacity-90 text-gray-700 px-1 py-1 rounded shadow-sm"
-                        >
-                            {PITCH_THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                        </select>
-                        <button
-                            onClick={() => setShowTips(!showTips)}
-                            className="flex items-center gap-1 text-xs bg-white bg-opacity-90 hover:bg-opacity-100 text-gray-700 hover:text-gray-900 px-2 py-1 rounded shadow-sm transition-all duration-200"
-                        >
-                            <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-                                <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-3a1 1 0 00-.867.5 1 1 0 11-1.731-1A3 3 0 0113 8a3.001 3.001 0 01-2 2.83V11a1 1 0 11-2 0v-1a1 1 0 011-1 1 1 0 100-2zm0 8a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
-                            </svg>
-                            How to play?
-                        </button>
-                    </div>
-
-                    <Pitch
-                        board={board}
-                        kits={kits}
-                        formation1={game.formation1}
-                        formation2={game.formation2}
-                        doneSide={mySide}
-                        doneIds={movedIds}
-                        ballDone={canPlan && ballMoved}
-                        highlighted={highlighted}
-                        highlightClass={modeClass(currentMode)}
-                        selected={selectedPos}
-                        onCellClick={onCellClick}
-                        debug={isDebugMode}
-                        theme={pitchTheme}
-                        roleFor={(side, id) => ENGINE_ROLES[roleOf(board, side, id)]}
-                        offBalance={(side, id) => isOffBalance(board, side, id)}
-                        fouled={(side, id) => foulMark?.side === side && foulMark.players.includes(id)}
-                        unbalancing={unbalancing}
-                    />
-
-                    {canPlan && (
-                        <div className="mt-2 text-center text-sm text-gray-700">
-                            {selected && currentMode
-                                ? <>
-                                    {roleOf(game.board, mySide!, selected.id)} {selected.id}: <b>{modeLabel(game.board, mySide!, selected.id, currentMode, highlighted)}</b>{modes.length > 1 && <> (tap again for {modes.filter((m) => m !== currentMode).map((m) => (m === MoveType.Tackle && roleOf(game.board, mySide!, selected.id) === 'Keeper' ? 'Save / Tackle' : m)).join(' / ')})</>}
-                                    {isOffBalance(game.board, mySide!, selected.id) && <span className="ml-2 font-semibold text-violet-700">Off balance: can tackle again next turn</span>}
-                                </>
-                                : <>{planned.length} move{planned.length === 1 ? '' : 's'} planned. Tap a player to plan a move.</>}
-                        </div>
-                    )}
-
-                    {/* Out of time: the opponent may now claim the win, but until they do this move still counts */}
-                    {active && mySide && secondsLeft === 0 && submission === GameSubmissionState.IDLE && (mySide === Side.Team1 ? !game.committed1 && game.committed2 : !game.committed2 && game.committed1) && (
-                        <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 text-center">
-                            ⏰ Time&apos;s up. Your opponent can now claim a 3:0 win. Make your move quickly: it still counts until they do.
-                        </div>
-                    )}
-
-                    {/* Ready Button or Sign in */}
-                    <div className="mt-4 flex justify-center">
-                        {!session ? (
-                            <button onClick={() => openSignIn()} className="bg-black text-white px-6 py-2 rounded-lg hover:bg-gray-800 transition-colors font-semibold">
-                                Sign in
-                            </button>
-                        ) : active && mySide ? (
-                            <button
-                                onClick={handleReady}
-                                disabled={planned.length === 0 || submission !== GameSubmissionState.IDLE || !latest}
-                                className={`px-8 py-3 font-semibold rounded-lg transition-colors shadow-lg ${planned.length === 0
-                                    ? 'bg-gray-400 text-gray-200 cursor-not-allowed'
-                                    : 'bg-green-600 text-white hover:bg-green-700'
-                                    }`}
-                            >
-                                Ready!
-                            </button>
-                        ) : active ? (
-                            <div className="text-sm text-gray-600">You are watching this game.</div>
-                        ) : null}
-                    </div>
-                    {active && mySide && (
-                        <div className="mt-2 flex justify-center">
-                            <button onClick={handleSurrender} className="text-xs text-gray-500 underline hover:text-gray-700">Give up</button>
-                        </div>
-                    )}
-
-                    {/* Move History Controls */}
-                    {history.length > 1 && (
-                        <div className="mt-6 bg-white rounded-lg shadow-lg p-4">
-                            <h3 className="text-lg font-semibold text-gray-800 mb-3 text-center">Move History</h3>
-                            <div className="flex items-center justify-center gap-4 mb-3">
-                                <button
-                                    onClick={goToPreviousState}
-                                    disabled={currentHistoryIndex === 0}
-                                    className={`px-4 py-2 rounded-lg font-medium transition-colors ${currentHistoryIndex === 0
-                                        ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                                        : 'bg-blue-600 text-white hover:bg-blue-700'
-                                        }`}
-                                >
-                                    ← Previous
-                                </button>
-
-                                <div className="text-center">
-                                    <div className="text-sm text-gray-600 mb-1">
-                                        {currentHistoryIndex + 1} of {history.length}
-                                    </div>
-                                    <div className="text-sm font-medium text-gray-800">
-                                        {getHistoryDescription(currentHistoryIndex)}
-                                    </div>
-                                    {/* Progress bar */}
-                                    <div className="w-32 h-2 bg-gray-200 rounded-full mt-2 overflow-hidden">
-                                        <div
-                                            className="h-full bg-blue-500 transition-all duration-300 ease-in-out"
-                                            style={{
-                                                width: `${(Math.min(history[currentHistoryIndex]?.turn ?? 0, game.max_turns) / game.max_turns) * 100}%`
-                                            }}
-                                        />
-                                    </div>
-                                </div>
-
-                                <button
-                                    onClick={goToNextState}
-                                    disabled={latest}
-                                    className={`px-4 py-2 rounded-lg font-medium transition-colors ${latest
-                                        ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                                        : 'bg-blue-600 text-white hover:bg-blue-700'
-                                        }`}
-                                >
-                                    Next →
-                                </button>
-                            </div>
-
-                            <div className="flex justify-center">
-                                <button
-                                    onClick={goToLatestState}
-                                    disabled={latest}
-                                    className={`px-6 py-2 rounded-lg font-medium transition-colors ${latest
-                                        ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                                        : 'bg-green-600 text-white hover:bg-green-700'
-                                        }`}
-                                >
-                                    Move to Latest State
-                                </button>
-                            </div>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* Toast Container for notifications */}
-            <ToastContainer
-                position="top-right"
-                autoClose={5000}
-                hideProgressBar={false}
-                newestOnTop={false}
-                closeOnClick
-                rtl={false}
-                pauseOnFocusLoss
-                draggable
-                pauseOnHover
-                theme="light"
-            />
-
-            {/* Game Result Modal */}
-            {resultOpen && game && (
-                <div
-                    className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 animate-in fade-in duration-300"
-                    onClick={() => setResultOpen(false)}
-                >
-                    <div
-                        className="bg-white rounded-lg p-8 shadow-2xl max-w-md mx-4 animate-in zoom-in-95 duration-300"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <div className="text-center">
-                            {/* Trophy Icon */}
-                            <div className="w-20 h-20 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-6">
-                                <svg className="w-12 h-12 text-yellow-600" fill="currentColor" viewBox="0 0 24 24">
-                                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                                </svg>
-                            </div>
-
-                            {/* Game Finished Title */}
-                            <h2 className="text-2xl font-bold text-gray-800 mb-4">Game Finished!</h2>
-
-                            {/* Winner Display */}
-                            {game.winner === undefined ? (
-                                <div className="mb-6">
-                                    <div className="text-xl font-semibold text-gray-600 mb-2">{game.status === GameStatus.Abandoned ? 'No result' : "It's a Draw!"}</div>
-                                    <div className="text-sm text-gray-500">{game.status === GameStatus.Abandoned ? 'Neither team moved in time' : 'Both teams played equally well'}</div>
-                                </div>
-                            ) : (
-                                <div className="mb-6">
-                                    <div className="text-xl font-semibold text-gray-800 mb-2">🏆 Winner:</div>
-                                    <div className={`text-2xl font-bold animate-pulse ${game.winner === Side.Team1 ? 'text-blue-600' : 'text-red-600'}`}>
-                                        {game.winner === Side.Team1 ? game.team1.name : game.team2.name}
-                                    </div>
-                                    {game.winner === mySide && (
-                                        <div className="text-sm text-green-600 font-semibold mt-2">🎉 Congratulations! You won!</div>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* Final Score */}
-                            <div className="bg-gray-50 rounded-lg p-4 mb-6">
-                                <div className="text-sm text-gray-600 mb-2">Final Score</div>
-                                <div className="flex justify-center items-center gap-4">
-                                    <div className="text-center">
-                                        <div className="text-lg font-semibold text-blue-600">{game.team1.name}</div>
-                                        <div className="text-2xl font-bold text-blue-600">{game.score1}</div>
-                                        <div className="text-xs text-gray-500">{formatRatingDelta(game.team1)}</div>
-                                    </div>
-                                    <div className="text-gray-400 text-xl">-</div>
-                                    <div className="text-center">
-                                        <div className="text-lg font-semibold text-red-600">{game.team2.name}</div>
-                                        <div className="text-2xl font-bold text-red-600">{game.score2}</div>
-                                        <div className="text-xs text-gray-500">{formatRatingDelta(game.team2)}</div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Finish Reason */}
-                            <div className="mb-6">
-                                <div className="text-sm text-gray-600 mb-1">Game ended by:</div>
-                                <div className="text-lg font-medium text-gray-800">{finishReason(game)}</div>
-                            </div>
-
-                            {/* Game Info */}
-                            <div className="text-sm text-gray-500 mb-6">
-                                Game #{gameIdText}{game.finished_at !== undefined && <> • {new Date(nsToMs(game.finished_at)).toLocaleString()}</>}
-                            </div>
-
-                            {/* Action Buttons */}
-                            <div className="flex gap-3 justify-center">
-                                <button
-                                    onClick={() => {
-                                        setResultOpen(false);
-                                        goToLatestState();
-                                    }}
-                                    className="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
-                                >
-                                    View Final State
-                                </button>
-                                <button
-                                    onClick={() => setResultOpen(false)}
-                                    className="px-6 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors"
-                                >
-                                    Close
-                                </button>
-                                <button
-                                    onClick={() => window.location.href = '/'}
-                                    className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                                >
-                                    Back to Home
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Game Submission Status Popup */}
-            {submission !== GameSubmissionState.IDLE && active && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 animate-in fade-in duration-300">
-                    <div className="bg-white rounded-lg p-8 shadow-2xl max-w-md mx-4 animate-in zoom-in-95 duration-300">
-                        <div className="text-center">
-                            {submission === GameSubmissionState.COMMITTING && (
-                                <>
-                                    <div className="animate-spin rounded-full h-16 w-16 border-b-4 border-blue-600 mx-auto mb-4"></div>
-                                    <h3 className="text-xl font-semibold text-gray-800 mb-2">Committing Your Moves</h3>
-                                    <p className="text-gray-600">Sending your moves to the game canister...</p>
-                                </>
-                            )}
-                            {submission === GameSubmissionState.WAITING_FOR_OPPONENT && (
-                                <>
-                                    <div className="animate-spin rounded-full h-16 w-16 border-b-4 border-yellow-600 mx-auto mb-4"></div>
-                                    <h3 className="text-xl font-semibold text-gray-800 mb-2">Your Moves Submitted!</h3>
-                                    <p className="text-gray-600">Your moves are locked in. Waiting for your opponent to make moves...</p>
-
-                                    {secondsLeft > 0 ? (
-                                        <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                                            <div className="text-yellow-800 font-medium mb-1">⏱️ Timeout Warning</div>
-                                            <p className="text-yellow-600 text-sm">
-                                                Opponent has {secondsLeft}s left. If they miss it, you can claim a 3:0 win.
-                                            </p>
+                    {desktop ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', height: active ? '100vh' : undefined, minHeight: 700 }}>
+                            {headerEl}
+                            <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+                                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '8px 16px' }}>
+                                    <div style={{ width: 'min(100%, 936px)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                        <div style={{ height: 28, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                            <div style={{ display: 'flex', gap: 14, alignItems: 'center', font: '500 12px/1 var(--mf)', color: '#c8c8d1' }}>
+                                                {ACT_ORDER.map((a) => (
+                                                    <span key={a} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                        <span style={{ width: 10, height: 10, borderRadius: '50%', background: ACT_COLOR[a] }} />{ACT_NAME[a]}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                            <div data-testid="key-hints" style={{ display: 'flex', gap: 12, alignItems: 'center', font: '500 11px/1 var(--mf)', color: '#8d8d99' }}>
+                                                {[['1-6', 'Select'], ['R T P S', 'Action'], ['Space', 'Cycle'], ['Enter', 'Ready'], ['Esc', 'Deselect']].map(([k, t]) => (
+                                                    <span key={k} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                                        <kbd style={{ minWidth: 16, padding: '2px 5px', boxSizing: 'border-box', borderRadius: 5, border: '1px solid #3a3a3a', background: '#1e1e1e', color: '#c8c8d1', font: '700 10px/1.2 var(--mf)', textAlign: 'center' }}>{k}</kbd>{t}
+                                                    </span>
+                                                ))}
+                                            </div>
                                         </div>
-                                    ) : (
-                                        <div className="mt-4 p-4 bg-red-50 border border-red-200 rounded-lg">
-                                            <div className="text-red-800 font-medium mb-2">⏰ Opponent out of time</div>
-                                            <p className="text-red-600 text-sm mb-3">
-                                                Your opponent missed the move deadline. You can claim a 3:0 win now, or keep waiting for their move.
-                                            </p>
-                                            <button
-                                                onClick={handleClaimTimeout}
-                                                disabled={claiming}
-                                                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors text-sm font-medium disabled:opacity-50"
-                                            >
-                                                {claiming ? 'Claiming...' : 'Claim victory'}
-                                            </button>
+                                        {pitchBox}
+                                        {cards && <div style={{ marginTop: 4, opacity: mode === 'resolving' ? 0.55 : 1 }}>{cards}</div>}
+                                    </div>
+                                </div>
+                                <div style={{ width: 352, flex: 'none', boxSizing: 'border-box', borderLeft: '1px solid #2e2e2e', background: '#111', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                                    <div style={{ margin: '12px 16px 0', padding: '12px 14px', borderRadius: 12, background: '#171717', border: '1px solid #2e2e2e', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', font: '600 13px var(--mf)' }}><span>Game #{gameIdText}</span><span style={{ color: '#c8c8d1' }}>{turnText}</span></div>
+                                        <div style={{ font: '500 12px/1.4 var(--mf)', color: '#c8c8d1' }}>
+                                            {game.team1.name}: {game.committed1 ? 'ready' : 'thinking'} · {game.team2.name}: {game.committed2 ? 'ready' : 'thinking'}
+                                            {lastTurn && lastTurn.clashes.length > 0 && <><br />Last turn: {lastTurn.clashes.length} contest{lastTurn.clashes.length === 1 ? '' : 's'}</>}
                                         </div>
-                                    )}
-                                </>
-                            )}
+                                    </div>
+                                    <div data-testid="history-panel" style={{ flex: 1, minHeight: 0, margin: '12px 16px 0', display: 'flex', flexDirection: 'column' }}>
+                                        <div style={{ flex: 'none', font: '700 14px var(--mf)', padding: '0 2px 8px' }}>History</div>
+                                        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>{historyList}</div>
+                                    </div>
+                                    <div style={{ flex: 'none', padding: '8px 16px 12px', display: 'flex', flexDirection: 'column' }}>
+                                        {showStrip && <div style={{ height: 48, boxSizing: 'border-box', padding: '1px 0', opacity: mode === 'resolving' ? 0.55 : 1 }}>{strip}</div>}
+                                        <div style={{ marginTop: showStrip ? 6 : 0 }}>{statusEl}</div>
+                                        <div style={{ marginTop: 4 }}>{bottomRow}</div>
+                                        <div style={{ textAlign: 'center' }}>{giveUp}</div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                    </div>
-                </div>
+                    ) : (
+                        <div style={{ maxWidth: 480, margin: '0 auto', display: 'flex', flexDirection: 'column' }}>
+                            {headerEl}
+                            <div style={{ padding: '6px 6px 0' }}>{pitchBox}</div>
+                            {cards && <div style={{ padding: '8px 12px 0', opacity: mode === 'resolving' ? 0.55 : 1 }}>{cards}</div>}
+                            <div style={{ padding: '0 12px' }}>
+                                {showStrip && <div style={{ height: 48, boxSizing: 'border-box', padding: '1px 0', marginTop: cards ? 2 : 8, opacity: mode === 'resolving' ? 0.55 : 1 }}>{strip}</div>}
+                                <div style={{ marginTop: showStrip ? 8 : 4 }}>{statusEl}</div>
+                                <div style={{ marginTop: 4 }}>{bottomRow}</div>
+                                <div style={{ textAlign: 'center' }}>{giveUp}</div>
+                            </div>
+                        </div>
+                    )}
+                    {sheet}
+                    {!desktop && historyOpen && <HistorySheet onClose={() => setHistoryOpen(false)}>{historyList}</HistorySheet>}
+                </>
             )}
 
+            {claimOpen && game && (
+                <ClaimSheet opponent={oppTeam?.name ?? 'Your opponent'} turn={normalTurns + 1} claiming={claiming} onCancel={() => setClaimOpen(false)} onConfirm={() => { void handleClaimTimeout(); }} />
+            )}
+
+            {resultOpen && !live && game && (
+                <ResultModal
+                    game={game}
+                    mySide={mySide}
+                    gameIdText={gameIdText}
+                    kitColors={{ [Side.Team1]: kits[Side.Team1].shirt, [Side.Team2]: kits[Side.Team2].shirt } as Record<Side, string>}
+                    onClose={() => setResultOpen(false)}
+                    onViewFinal={() => { setResultOpen(false); exitReplay(); }}
+                />
+            )}
         </div>
     );
 }

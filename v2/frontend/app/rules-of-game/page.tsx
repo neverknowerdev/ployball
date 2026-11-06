@@ -71,7 +71,7 @@ export default function RulesOfGame() {
                                 <li><strong>PASS</strong> (blue cells): If a player has the ball, pass it along a line. How far depends on the player&apos;s role.</li>
                                 <li><strong>SHOT</strong> (blue cells): If a player has the ball, shoot along a line. How far depends on the role. Only a shot can score.</li>
                                 <li><strong>TACKLE</strong> (red cells): If a player doesn’t have the ball, try to win it by moving 1 cell (defenders and the keeper sometimes 2) towards it. Forwards can&apos;t tackle.</li>
-                                <li><strong>HOLD</strong>: Stay on the current cell. A player you give no move also holds.</li>
+                                <li>A move always goes to another cell, never the one the player stands on. A player you give no move simply stays put and defends like a runner (30%).</li>
                             </ul>
                         </li>
                         <li><strong>Commit Moves</strong>: Once you've planned moves for your players, click the "Commit Moves" button. Your moves will be encrypted to ensure fairness.</li>
@@ -192,25 +192,26 @@ export default function RulesOfGame() {
                         <li><strong>Distance</strong>: 1 cell for midfielders, 1 or 2 for defenders, 1 for the keeper (2 only straight up or down along its own goal line). Forwards cannot tackle</li>
                         <li><strong>Purpose</strong>: Try to win the ball</li>
                         <li><strong>Requirements</strong>: Player must not have the ball</li>
-                        <li><strong>Off balance</strong>: A midfielder is off balance for the next turn after any tackle, and a defender after a 2-cell tackle. An off-balance player can run or hold but not tackle (shown with a violet badge)</li>
+                        <li><strong>Off balance</strong>: A midfielder is off balance for the next turn after any tackle, and a defender after a 2-cell tackle. An off-balance player can run but not tackle (shown with a red dot on the player&apos;s cell)</li>
                         <li><strong>Availability</strong>: Only when player doesn&apos;t have ball</li>
                     </ul>
 
                     <h4 className="text-lg font-medium mt-3 mb-1">4. SHOT</h4>
                     <ul className="list-disc pl-5 text-base text-gray-700">
                         <li><strong>Distance</strong>: by role (see above). The keeper cannot shoot</li>
-                        <li><strong>Purpose</strong>: Shoot the ball toward the goal</li>
+                        <li><strong>Target</strong>: Only a cell of the opponent&apos;s goal. You cannot shoot at a field cell, so a shot is available only when a goal cell is within the player&apos;s reach along a straight or diagonal line</li>
+                        <li><strong>Purpose</strong>: Shoot the ball into the goal</li>
                         <li><strong>Requirements</strong>: Player must have possession of the ball</li>
                         <li><strong>Ball Movement</strong>: Ball travels to target position, player stays in place</li>
                         <li><strong>Goal Scoring</strong>: Only a shot can score. If it reaches the goal area, the team scores</li>
                         <li><strong>Availability</strong>: Only when player has ball</li>
                     </ul>
 
-                    <h4 className="text-lg font-medium mt-3 mb-1">5. HOLD</h4>
+                    <h4 className="text-lg font-medium mt-3 mb-1">Players you don&apos;t move</h4>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li><strong>Distance</strong>: 0, the player stays on the current cell</li>
-                        <li><strong>Purpose</strong>: Guard the cell and the ball&apos;s path. A holding player defends like a tackling one (a forward like a runner)</li>
-                        <li><strong>Availability</strong>: A player with no move counts as holding</li>
+                        <li>A player with no move stays on the current cell. You can commit a turn with no moves at all and everyone stays</li>
+                        <li>A player who stays defends like a runner: 30% to win the ball (20% against a shot). Even a ball carrier who stays is no different from one who runs</li>
+                        <li>To defend with 80%, tackle (forwards cannot tackle)</li>
                     </ul>
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Movement Rules</h3>
@@ -237,7 +238,7 @@ export default function RulesOfGame() {
                         <li>Ball changes possession when:
                             <ul className="list-circle pl-5">
                                 <li>A pass reaches a teammate (PASS)</li>
-                                <li>An opponent wins the ball in a duel (TACKLE, HOLD or RUN onto the ball)</li>
+                                <li>An opponent wins the ball in a duel (TACKLE or RUN onto the ball)</li>
                                 <li>An opponent intercepts a pass or shot</li>
                             </ul>
                         </li>
@@ -250,10 +251,11 @@ export default function RulesOfGame() {
                     <h3 className="text-xl font-medium mt-4 mb-2">Ball Contests</h3>
                     <p className="text-base text-gray-700">Winning the ball is a dice roll. The same odds apply to a duel (players of both teams on the ball&apos;s cell) and to an interception (a defender standing in the path of a pass or shot).</p>
                     <ol className="list-decimal pl-5 text-base text-gray-700">
-                        <li><strong>Odds</strong>: A player who tackled or held takes the ball 80% of the time. A player who ran takes it 30%. Every player can hold, forwards included, so a forward defends by holding (forwards can&apos;t tackle)</li>
+                        <li><strong>Odds</strong>: A player who tackled takes the ball 80% of the time. A player who ran takes it 30%, and so does a player with no move (who stays put)</li>
                         <li><strong>Against a shot</strong>: 10 less, so 70% and 20%. The keeper&apos;s save is an interception too: 70% when the keeper is in the shot&apos;s path</li>
-                        <li><strong>Duel against the ball carrier</strong>: If the carrier runs, the other player rolls with those odds; if the roll fails, the carrier keeps the ball and carries on running. If the carrier holds, it counts like a loose ball: a tackle is 50/50 and a run wins only 20%</li>
-                        <li><strong>Loose ball</strong>: Two equal moves are 50/50 (a tackle against a hold counts as equal). A tackle or hold beats a run 80/20</li>
+                        <li><strong>Duel against the ball carrier</strong>: The other player rolls with those odds, whatever the carrier does (run, pass, or stay put); if the roll fails, the carrier keeps the ball</li>
+                        <li><strong>Loose ball</strong>: Two equal moves are 50/50. A tackle beats a run 80/20</li>
+                        <li><strong>The roll</strong>: Every contest is one roll from 0 to 99. The player who needs the odds (the challenger) wins when the roll is below the chance: with 70% the challenger needs a roll under 70. The roll and the chance are shown when the turn is played and in History, e.g. &quot;roll 41, needed under 70&quot;. A penalty save has no roll</li>
                         <li><strong>Missed interception</strong>: The ball carries on along its path, and the next defender in the way rolls again. If the ball would have stopped on that defender&apos;s cell, it rolls one cell further</li>
                     </ol>
 
@@ -263,7 +265,8 @@ export default function RulesOfGame() {
                         <li>Two teammates cannot move to the same cell</li>
                         <li>Move distances must match the player&apos;s role and move type</li>
                         <li>An off-balance player cannot tackle</li>
-                        <li>Each player can only make one move per turn</li>
+                        <li>A move must end on another cell (only the keeper&apos;s penalty save may stay put) and a shot must end in the opponent&apos;s goal</li>
+                        <li>Each player can only make one move per turn, and a turn with no moves is allowed</li>
                     </ul>
                 </section>
 
@@ -421,7 +424,7 @@ export default function RulesOfGame() {
 
                     <h3 className="text-xl font-medium mt-4 mb-2">Defensive Strategy</h3>
                     <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li>TACKLE or HOLD wins the ball 80% of the time, RUN only 30%. Defend by tackling or holding, not running</li>
+                        <li>TACKLE wins the ball 80% of the time, RUN only 30% (and a player you don&apos;t move counts as running). Defend by tackling, not running</li>
                         <li>Tackling leaves midfielders off balance (and defenders after a 2-cell tackle), so don&apos;t count on tackling again next turn</li>
                         <li>Stand in passing and shooting lanes to intercept</li>
                         <li>Anticipate opponent&apos;s moves</li>

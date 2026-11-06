@@ -114,7 +114,7 @@ pub fn keeper_cells(shooter: Side) -> [Pos; 3] {
 /// Moves allowed on the penalty turn: exactly one per side. The shooting side's
 /// kicker shoots at one of `penalty_targets`; the fouling side's keeper
 /// tackles to one of `keeper_cells`; staying on the centre cell is a tackle
-/// too (only on a penalty), and Hold is not allowed.
+/// too (only on a penalty: the one place a move may target the player's own cell).
 pub fn validate_penalty_moves(board: &Board, shooter: Side, side: Side, moves: &[Move]) -> Result<(), MoveError> {
     let fail = |player_id: Option<u8>, message: &str| Err(MoveError { side, player_id, message: message.into() });
     let [m] = moves else {
@@ -245,7 +245,7 @@ mod tests {
             mv(4, MoveType::Run, b.team1[4], (6, 6)),
             mv(5, MoveType::Run, b.team1[5], (6, 5)),
         ];
-        let m2 = vec![mv(0, MoveType::Hold, b.team2[0], (15, 5))];
+        let m2: Vec<Move> = vec![];
         (b, m1, m2)
     }
 
@@ -299,8 +299,9 @@ mod tests {
         for t in [(1, 4), (1, 5), (1, 6)] {
             validate_moves(&b, Side::Team1, &[mv(0, MoveType::Tackle, keeper, t)]).unwrap();
         }
-        // The keeper tackles on every cell, staying put included: no Hold.
-        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Hold, keeper, (1, 5))]).is_err());
+        // The keeper's save may stay on its own cell (only on a penalty); a run may not.
+        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Tackle, keeper, (1, 5))]).is_ok());
+        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Run, keeper, (1, 5))]).is_err());
         // Wrong player, wrong move type, wrong target, extra moves.
         assert!(validate_moves(&b, Side::Team2, &[mv(5, MoveType::Shot, kicker, (0, 4))]).is_err());
         assert!(validate_moves(&b, Side::Team2, &[mv(5, MoveType::Pass, kicker, (0, 5))]).is_err());

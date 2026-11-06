@@ -66,15 +66,20 @@ type ChainSyncOverview = record {
   failed : nat64;
   synced : nat64;
 };
-// A contest for the ball and its result, recorded so a turn can be replayed
-// under any later rules. Either a duel (players of both teams on the ball's
-// cell) or an interception (one defender in the path of a pass or shot;
-// the other side's player is `NO_PLAYER`).
+// A clash as returned by `get_turns`: the engine's `Clash` with the roll
+// and the chance as options, empty for turns stored before rolls were kept.
+// The challenger wins when `roll < chance`, otherwise the other side does.
+// A penalty save has chance 100, roll 0.
 type Clash = record {
+  // In an interception the missing side's player is `NO_PLAYER` (15).
   team2_player : nat8;
-  // Index of the resolution step (loop iteration) the clash happened in.
+  // The roll, 0..=99.
+  roll : opt nat8;
+  // Index of the resolution step the clash happened in.
   step : nat8;
   winner : Side;
+  // The chance in % the challenger needed.
+  chance : opt nat8;
   team1_player : nat8;
 };
 type CommitResult = record {
@@ -438,14 +443,7 @@ type Move = record {
   move_type : MoveType;
   from : Pos;
 };
-type MoveType = variant {
-  Run;
-  // Stay on the current cell. Defends like a tackle (a forward's like a run).
-  Hold;
-  Pass;
-  Shot;
-  Tackle;
-};
+type MoveType = variant { Run; Pass; Shot; Tackle };
 type Outcome = variant { Win; Draw; Loss };
 // The method being added already belongs to another account.
 type OwnedByOther = record {

@@ -56,9 +56,9 @@ impl Wallet {
     }
 }
 
-fn keeper_stays(side: Side) -> Vec<Move> {
-    let x = if side == Side::Team1 { 1 } else { 15 };
-    vec![Move { player_id: 0, move_type: MoveType::Hold, from: Pos::new(x, 5), to: Pos::new(x, 5) }]
+/// A turn with no moves: everyone stays put.
+fn keeper_stays(_side: Side) -> Vec<Move> {
+    Vec::new()
 }
 
 fn setup_two_teams() -> (Wallet, Wallet, TeamId, TeamId) {
@@ -938,7 +938,7 @@ fn a_typical_stored_turn_is_compact() {
     let mv = |id, t, x, y| Move { player_id: id, move_type: t, from: Pos::new(0, 0), to: Pos::new(x, y) };
     let m1: Vec<Move> = (0..5).map(|i| mv(i, MoveType::Run, 8, 5)).collect();
     let m2: Vec<Move> = (0..4).map(|i| mv(i, MoveType::Run, 9, 5)).collect();
-    let clash = ployball_engine::Clash { step: 1, team1_player: 5, team2_player: 5, winner: Side::Team2 };
+    let clash = ployball_engine::Clash { step: 1, team1_player: 5, team2_player: 5, winner: Side::Team2, roll: 41, chance: 70 };
     let t = StoredTurn {
         turn: 45,
         moves1: ployball_engine::pack::pack_moves(&m1),
@@ -978,6 +978,13 @@ fn get_turns_restores_from_cells_across_turns_with_clashes() {
         assert_eq!(&v.team2_moves, m2);
     }
     assert_eq!(all[0].clashes.len(), 1);
+    // The roll and the chance the challenger needed come with the clash: team 2
+    // ran at the carrier (30%) and wins when the roll is below it.
+    let c = &all[0].clashes[0];
+    assert_eq!(c.chance, Some(30));
+    let roll = c.roll.expect("roll recorded");
+    assert!(roll < 100);
+    assert_eq!(c.winner, if roll < 30 { Side::Team2 } else { Side::Team1 });
     assert!(all[1].clashes.is_empty());
     // Starting mid-game still restores `from` from the replayed board.
     let tail = state::with(|s| games::turns(s, game_id, 3, 50));
@@ -1635,4 +1642,62 @@ fn a_stale_leave_does_not_free_the_seat_in_another_lobby() {
     // Leave with the old code (e.g. from a stale tab): B keeps the new seat.
     state::with_mut(|s| lobbies::leave(s, b.session, T0, &old.code)).unwrap();
     assert_eq!(state::with(|s| lobbies::get(s, &new.code, T0)).unwrap().guest.map(|g| g.id), Some(tb));
+}
+
+#[test]
+fn commit_with_no_moves_is_allowed_and_everyone_stays() {
+    let (a, b, _ta, tb) = setup_two_teams();
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
+    let before = state::with(|s| s.game(game_id)).unwrap().board;
+    let r = state::with_mut(|s| commit(s, a.session, T0, game_id, 1, vec![])).unwrap();
+    assert!(r.game.committed1 && !r.resolved);
+    let r = state::with_mut(|s| commit(s, b.session, T0, game_id, 1, vec![])).unwrap();
+    assert!(r.resolved);
+    let game = state::with(|s| s.game(game_id)).unwrap();
+    assert_eq!(game.turns_played, 1);
+    assert_eq!(game.board.team1, before.team1);
+    assert_eq!(game.board.team2, before.team2);
+    let turns = state::with(|s| games::turns(s, game_id, 1, 10));
+    assert_eq!(turns.len(), 1);
+    assert!(turns[0].team1_moves.is_empty() && turns[0].team2_moves.is_empty() && turns[0].clashes.is_empty());
+}
+
+#[test]
+fn commit_rejects_hold_style_and_own_cell_moves() {
+    let (a, b, _ta, tb) = setup_two_teams();
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
+    let own = vec![Move { player_id: 1, move_type: MoveType::Run, from: Pos::new(4, 2), to: Pos::new(4, 2) }];
+    assert!(state::with_mut(|s| commit(s, a.session, T0, game_id, 1, own)).is_err());
+    // A shot must end in the net.
+    let shot = vec![Move { player_id: 5, move_type: MoveType::Shot, from: Pos::new(8, 5), to: Pos::new(13, 5) }];
+    assert!(state::with_mut(|s| commit(s, a.session, T0, game_id, 1, shot)).is_err());
+}
+
+#[test]
+fn turns_stored_before_rolls_were_kept_still_replay() {
+    let (a, b, _ta, tb) = setup_two_teams();
+    let req = state::with_mut(|s| lobby::create_request(s, a.session, T0, tb)).unwrap();
+    let game_id = state::with_mut(|s| lobby::accept_request(s, b.session, T0, req.id)).unwrap();
+    // Version 1 blobs: team 1's keeper held (move type 4, dropped now) and
+    // the forward ran; a clash without a roll that team 2 won.
+    let record = StoredTurn {
+        turn: 1,
+        moves1: vec![1, 0x04, 1, 5, 0x52, 9, 5],
+        moves2: vec![1, 0x52, 9, 5],
+        seed: vec![],
+        clashes: vec![1, 0, 0x55, 1],
+        goal: None,
+        resolved_at: T0,
+        kind: None,
+    };
+    state::with_mut(|s| s.turns.insert((game_id, 1), state::Stored(record)));
+    let turns = state::with(|s| games::turns(s, game_id, 1, 10));
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].team1_moves.len(), 1);
+    assert_eq!(turns[0].team1_moves[0].move_type, MoveType::Run);
+    assert_eq!(turns[0].clashes.len(), 1);
+    assert_eq!((turns[0].clashes[0].roll, turns[0].clashes[0].chance), (None, None));
+    assert_eq!(turns[0].clashes[0].winner, Side::Team2);
 }

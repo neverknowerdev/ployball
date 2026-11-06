@@ -8,7 +8,7 @@
 use crate::engine::*;
 
 /// Cells `player_id` may target with `move_type`, given the team's other
-/// planned moves. A run, tackle or hold may not end on a teammate who stays,
+/// planned moves. A run or tackle may not end on a teammate who stays,
 /// or on another teammate's planned destination; a pass or shot ignores
 /// players. A player who already has a planned move is re-planned (their old
 /// move is ignored), and only one pass or shot is allowed per turn.
@@ -94,13 +94,13 @@ mod tests {
     #[test]
     fn holder_can_pass_and_shoot_others_cannot() {
         let b = new_game_board();
-        assert_eq!(modes_for(&b, Side::Team1, 5), vec![MoveType::Run, MoveType::Pass, MoveType::Shot, MoveType::Hold]);
-        assert_eq!(modes_for(&b, Side::Team1, 0), vec![MoveType::Run, MoveType::Tackle, MoveType::Hold]);
+        assert_eq!(modes_for(&b, Side::Team1, 5), vec![MoveType::Run, MoveType::Pass, MoveType::Shot]);
+        assert_eq!(modes_for(&b, Side::Team1, 0), vec![MoveType::Run, MoveType::Tackle]);
         // Forwards never tackle; a keeper with the ball cannot shoot.
-        assert_eq!(modes_for(&b, Side::Team2, 5), vec![MoveType::Run, MoveType::Hold]);
+        assert_eq!(modes_for(&b, Side::Team2, 5), vec![MoveType::Run]);
         let mut k = b.clone();
         k.ball = k.team1[0];
-        assert_eq!(modes_for(&k, Side::Team1, 0), vec![MoveType::Run, MoveType::Pass, MoveType::Hold]);
+        assert_eq!(modes_for(&k, Side::Team1, 0), vec![MoveType::Run, MoveType::Pass]);
         assert!(available_cells_planned(&b, Side::Team1, 0, MoveType::Pass, &[]).is_empty());
     }
 
@@ -142,7 +142,7 @@ mod tests {
 
         let passed = plan_move(&b, Side::Team1, &[], 5, MoveType::Pass, Pos::new(5, 5)).unwrap();
         assert_eq!(preview_board(&b, Side::Team1, &passed).ball, Pos::new(5, 5));
-        assert!(plan_move(&b, Side::Team1, &passed, 5, MoveType::Shot, Pos::new(12, 5)).is_ok(), "re-planning the holder replaces the pass");
+        assert!(plan_move(&b, Side::Team1, &passed, 5, MoveType::Pass, Pos::new(8, 2)).is_ok(), "re-planning the holder replaces the pass");
     }
 
     #[test]

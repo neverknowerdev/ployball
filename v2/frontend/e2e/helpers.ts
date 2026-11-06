@@ -53,3 +53,32 @@ export async function createPublicLobby(page: Page): Promise<string> {
     await expect(page.getByTestId('host-waiting')).toBeVisible({ timeout: 30_000 });
     return new URL(page.url()).searchParams.get('code')!;
 }
+
+/** Two signed-up teams in a started game; `a` hosted the lobby. Both pages are on the match page. */
+export async function startMatch(browser: Browser, base = 'Match') {
+    const a = await newPlayer(browser);
+    const b = await newPlayer(browser);
+    await signUpWithTeam(a, uniqueName(`${base} Foxes`));
+    await signUpWithTeam(b, uniqueName(`${base} Hares`));
+    const code = await createPublicLobby(a);
+    await b.goto(`/lobby/?code=${code}`);
+    await b.getByTestId('join-lobby').click();
+    await b.getByTestId('start-game').click();
+    await expect(a.getByTestId('start-confirm')).toBeVisible({ timeout: 15_000 });
+    await a.getByTestId('confirm-start').click();
+    await expect(a).toHaveURL(/\/game\//);
+    await expect(b).toHaveURL(/\/game\//, { timeout: 15_000 });
+    await expect(a.getByTestId('pitch')).toBeVisible({ timeout: 30_000 });
+    await expect(b.getByTestId('pitch')).toBeVisible({ timeout: 30_000 });
+    return { a, b };
+}
+
+/** The slot of our player who has the ball (the only one that can pass), by selecting each card. */
+export async function findHolder(page: Page): Promise<number> {
+    // read the ball icon on the cards; clicking a card would select that player
+    await expect(page.locator('[data-testid^="card-"][data-ball="true"]')).toHaveCount(1, { timeout: 10_000 }).catch(() => {});
+    for (let id = 0; id < 6; id++) {
+        if ((await page.getByTestId(`card-${id}`).getAttribute('data-ball')) === 'true') return id;
+    }
+    throw new Error('nobody on our team has the ball');
+}
