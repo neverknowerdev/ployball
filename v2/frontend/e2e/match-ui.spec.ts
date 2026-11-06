@@ -19,11 +19,15 @@ test('tips teach once, the status line and Turn chip, claim sheet, spectator vie
     await a.getByTestId('style-button').click();
     await expect(a.getByTestId('tip')).toHaveAttribute('data-tip', 'select');
 
-    // Selecting a player is what the first tip teaches: it goes. Planning a move brings the undo tip;
-    // "Got it" marks it done. Taps reach the pitch through the tip.
+    // Selecting a player is what the first tip teaches: it goes, and the next tip (switching action)
+    // takes its place for the rest of the turn. "Got it" marks a tip done and the next one that
+    // applies shows: with a move planned, the undo tip. Taps reach the pitch through the tip.
     await a.getByTestId('card-1').click();
-    await expect(a.getByTestId('tip')).not.toHaveAttribute('data-tip', 'select');
+    await expect(a.getByTestId('tip')).toHaveAttribute('data-tip', 'cycle');
     await a.locator('[data-testid^="target-"]').first().click();
+    await expect(a.getByTestId('tip')).toHaveAttribute('data-tip', 'cycle');
+    await a.getByTestId('tip-menu').click();
+    await a.getByTestId('tip-done').click();
     await expect(a.getByTestId('tip')).toHaveAttribute('data-tip', 'undo');
     await a.getByTestId('tip-menu').click();
     await a.getByTestId('tip-done').click();
