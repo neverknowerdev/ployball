@@ -199,7 +199,8 @@ pub const RANKED_ACTIVE_DAYS: u64 = 30;
 
 pub fn is_ranked(t: &Team, now: Timestamp) -> bool {
     let active = t.rated_at.is_some_and(|at| now.saturating_sub(at) <= RANKED_ACTIVE_DAYS * 86_400 * 1_000_000_000);
-    active && t.glicko.is_some_and(|g| !g.is_provisional())
+    // RD as of now: it grows while a team is idle.
+    active && t.glicko.is_some() && !t.rating_at(now).is_provisional()
 }
 
 /// Leaderboard order: rating, then the surer rating (lower RD), then more

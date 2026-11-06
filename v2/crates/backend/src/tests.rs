@@ -1807,3 +1807,13 @@ fn a_rating_unsettled_by_a_long_break_doesnt_count_this_month() {
     let m = teams::month_stats(&state::with(|s| s.team(ta)).unwrap(), now);
     assert_eq!((m.games, m.gain), (1, 0));
 }
+
+#[test]
+fn a_rating_that_drifts_unsettled_while_idle_loses_its_place() {
+    let (_a, _b, ta, _tb) = setup_two_teams();
+    let day = 86_400 * SECOND;
+    set_glicko(ta, 1600, 109.0, T0);
+    assert_eq!(state::with(|s| teams::rank(s, T0 + day, ta)), Some(1));
+    // A few idle days push RD past 110.
+    assert_eq!(state::with(|s| teams::rank(s, T0 + 3 * day, ta)), None);
+}

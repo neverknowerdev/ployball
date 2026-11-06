@@ -133,7 +133,7 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
             note = 'All time';
         } else {
             value = formatRating(userTeam);
-            note = userTeam.provisional ? 'Unranked: rating still settling' : 'Unranked: no rated game in 30 days';
+            note = userTeam.provisional ? 'Unranked: rating still settling' : 'Unranked: play a rated game to get back on';
         }
         ownRow = line({ team: userTeam, value, valueClass, sub: note }, pos, true);
     }
