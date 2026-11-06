@@ -52,6 +52,10 @@ export interface UsePlanning {
     tapTarget: (pos: Pos) => void;
     tapBackground: () => void;
     pickAct: (act: Act) => void;
+    /** The selected player can tackle on its own cell. */
+    hereOk: boolean;
+    /** Plan a tackle on the selected player's own cell. */
+    tackleHere: () => void;
     cycle: () => void;
     select: (id: number) => void;
     /** Select from outside the pitch (keys, details sheet); reverts a planned player first. */
@@ -213,10 +217,22 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
         setSelected({ id: selected.id, act });
     }, [selected, availability, say]);
 
+    const selCell = selected && board && side !== undefined ? (side === Side.Team1 ? board.team1 : board.team2)[selected.id] : undefined;
+    const hereOk = useMemo(() => {
+        if (!enabled || !selected || !selCell || !board || side === undefined) return false;
+        if (!(usable[selected.id] ?? []).includes('tackle')) return false;
+        return availableCells(board, side, selected.id, ACT_MOVE.tackle, planned).some((c) => samePos(c, selCell));
+    }, [enabled, selected, selCell, board, side, usable, planned]);
+    const tackleHere = useCallback(() => {
+        if (!hereOk || !selected || !selCell || !board || side === undefined) return;
+        setPlanned(planMove(board, side, planned, selected.id, ACT_MOVE.tackle, selCell));
+        setSelected(null);
+    }, [hereOk, selected, selCell, board, side, planned, setPlanned]);
+
     const undo = useCallback((id: number) => revert(id), [revert]);
     const clear = useCallback(() => { setSelected(null); setPopup(null); }, []);
 
-    // Keyboard (desktop): 1-6 select the cards left to right, R/T/P/S action, Space cycle, Enter ready, Esc cancel.
+    // Keyboard (desktop): 1-6 select the cards left to right, R/T/P/S action, H tackle here, Space cycle, Enter ready, Esc cancel.
     useEffect(() => {
         if (!keys || !enabled) return;
         const onKey = (e: KeyboardEvent) => {
@@ -235,6 +251,9 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
                 e.preventDefault();
             } else if (k === 'escape') {
                 if (selected || popup !== null || detail) { clear(); setDetail(null); e.preventDefault(); }
+            } else if (k === 'h') {
+                tackleHere();
+                e.preventDefault();
             } else if (k === 'r' || k === 't' || k === 'p' || k === 's') {
                 const act = { r: 'run', t: 'tackle', p: 'pass', s: 'shot' }[k] as Act;
                 pickAct(act);
@@ -243,7 +262,7 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [keys, enabled, selected, popup, detail, pick, cycle, pickAct, clear, onReady]);
+    }, [keys, enabled, selected, popup, detail, pick, cycle, pickAct, clear, onReady, tackleHere]);
 
     // A move may have been planned for a player that later is no longer valid (a poll replaced the board).
     useEffect(() => {
@@ -253,5 +272,5 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
         }
     }, [usable, selected]);
 
-    return { selected, popup, detail, flashUndo, note, availability, targets, usable, tapPlayer, tapOpponent, tapTarget, tapBackground, pickAct, cycle, select, pick, undo, setDetail, clear, undoneByTap };
+    return { selected, popup, detail, flashUndo, note, availability, targets, usable, tapPlayer, tapOpponent, tapTarget, tapBackground, pickAct, hereOk, tackleHere, cycle, select, pick, undo, setDetail, clear, undoneByTap };
 }

@@ -31,15 +31,22 @@ export async function fillSignUp(page: Page, email = `${uniqueName('p').replace(
     return email;
 }
 
-/** Signs up on the home page and creates a team there. */
+/** Fills the team form (sign-up step 2, or the Create Team modal) and submits it. */
+export async function createTeamStep(page: Page, team: string, country = 'Brazil') {
+    const form = page.getByTestId('team-form');
+    await expect(form).toBeVisible({ timeout: 30_000 });
+    await form.locator('#teamName').fill(team);
+    await form.locator('#country').selectOption({ label: country });
+    await form.getByRole('button', { name: 'Create team', exact: true }).click();
+}
+
+/** Signs up on the home page and creates a team there (two steps in one dialog). */
 export async function signUpWithTeam(page: Page, team: string, country = 'Brazil') {
     await page.goto('/');
     await page.getByRole('button', { name: 'Sign in' }).first().click();
     await fillSignUp(page);
-    await page.getByRole('button', { name: 'Create Team' }).click();
-    await page.locator('#teamName').fill(team);
-    await page.locator('#country').selectOption({ label: country });
-    await page.locator('.modal button[type="submit"], form button[type="submit"]').last().click();
+    // The sign-in dialog continues to step 2, "Your team".
+    await createTeamStep(page, team, country);
     await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
 }
 
@@ -49,6 +56,8 @@ export async function createPublicLobby(page: Page): Promise<string> {
     await page.getByRole('link', { name: /Create game/ }).click();
     await expect(page.getByRole('heading', { name: 'Create lobby' })).toBeVisible();
     await page.waitForLoadState('networkidle');
+    // The rating filter defaults to "Near me"; these tests want any opponent.
+    await page.getByRole('radio', { name: /^Any/ }).click();
     await page.getByTestId('create-lobby').click();
     await expect(page.getByTestId('host-waiting')).toBeVisible({ timeout: 30_000 });
     return new URL(page.url()).searchParams.get('code')!;
@@ -60,6 +69,12 @@ export async function startMatch(browser: Browser, base = 'Match') {
     const b = await newPlayer(browser);
     await signUpWithTeam(a, uniqueName(`${base} Foxes`));
     await signUpWithTeam(b, uniqueName(`${base} Hares`));
+    await joinMatch(a, b);
+    return { a, b };
+}
+
+/** `a` hosts a public lobby, `b` joins and both start the game. Both pages end on the match page. */
+export async function joinMatch(a: Page, b: Page) {
     const code = await createPublicLobby(a);
     await b.goto(`/lobby/?code=${code}`);
     await b.getByTestId('join-lobby').click();
@@ -70,7 +85,6 @@ export async function startMatch(browser: Browser, base = 'Match') {
     await expect(b).toHaveURL(/\/game\//, { timeout: 15_000 });
     await expect(a.getByTestId('pitch')).toBeVisible({ timeout: 30_000 });
     await expect(b.getByTestId('pitch')).toBeVisible({ timeout: 30_000 });
-    return { a, b };
 }
 
 /** The slot of our player who has the ball (the only one that can pass), by selecting each card. */

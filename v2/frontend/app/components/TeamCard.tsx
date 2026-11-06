@@ -8,6 +8,7 @@ import { homeChainName } from '@/lib/chains';
 import { DEFAULT_TEAM_COLOR, kitFromColor, teamColorHex } from '@/lib/kits';
 import { ChainBadge } from './ChainBadge';
 import { RatingPill } from './lobby/ui';
+import { RookieBadge } from './RookieBadge';
 import { KitShirt } from '@/app/game/KitBadge';
 
 export function TeamCard({ team, onSettings }: { team: TeamView; onSettings?: () => void }) {
@@ -44,6 +45,7 @@ export function TeamCard({ team, onSettings }: { team: TeamView; onSettings?: ()
               <h2 className="text-xl font-bold text-black min-w-0 break-words">
                 {team.name}{' '}
                 <span className="text-lg align-middle cursor-default" title={countryName(team.country)}>{countryFlag(team.country)}</span>
+                {' '}<RookieBadge team={team} className="align-middle" />
               </h2>
             </div>
             <div className="flex flex-col items-end gap-1 shrink-0">

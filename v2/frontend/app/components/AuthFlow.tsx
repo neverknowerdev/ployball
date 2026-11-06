@@ -19,20 +19,24 @@ import { detectSolanaWallets, watchSolanaWallets, type SolanaWallet } from "@/li
 import { detectChip, detectedEvm, enabledChipChains, isMobileBrowser, walletConnectEnabled } from "@/lib/walletConnect";
 import { walletInfo, type ChainId } from "@/lib/wallets";
 import {
-  ConfirmItsYou, FieldsSheet, MergeBlocked, MergeSheet, PasskeyNudge, SignInModal, SignMessage, WalletConnecting, WalletPicker,
+  ConfirmItsYou, FieldsSheet, StepIndicator, MergeBlocked, MergeSheet, PasskeyNudge, SignInModal, SignMessage, WalletConnecting, WalletPicker,
   type LastUsed, type SignInStep,
 } from "./auth";
-import { Notice, PrimaryButton, Sheet, LinkButton } from "./auth/ui";
+import { Notice, PrimaryButton, Sheet, LinkButton, ModalShell } from "./auth/ui";
+import { TeamForm } from "./TeamForm";
+import { clearPracticeTeam } from "@/lib/practiceTeam";
 
 export type AddKind = "passkey" | "email" | "wallet";
 /** What finished, for the caller's toast. */
-export type FlowDone = "signin" | "signup" | "add" | "merge";
+export type FlowDone = "signin" | "signup" | "team" | "add" | "merge";
 
 interface FlowOptions {
   step?: SignInStep;
   email?: string;
   onDone?: (kind: FlowDone) => void;
   onClose?: () => void;
+  /** Continue to the "Your team" step when the account has no team (default true). The lobby's inline team form sets false. */
+  team?: boolean;
 }
 
 interface AuthFlowApi {
@@ -59,6 +63,7 @@ type WalletPurpose = "signin" | "add" | "step";
 type Flow =
   | { t: "signin"; step: SignInStep; email: string; error?: string; busy?: boolean; resendAt?: number }
   | { t: "nudge" }
+  | { t: "team"; isNew: boolean; error?: string; busy?: boolean }
   | { t: "error"; title: string; message: string }
   | { t: "wallet"; purpose: WalletPurpose; chain: ChainId; error?: string; stage?: WalletStage; walletId?: string; chainPicked?: boolean }
   | { t: "addEmail"; error?: string; busy?: boolean }
@@ -104,6 +109,8 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
   const opts = useRef<FlowOptions>({});
   const stepUpDone = useRef<((ok: boolean) => void) | null>(null);
   const attempt = useRef(0);
+  // Set when the sign-in left an account without a team: step 2 comes next.
+  const pendingTeam = useRef<{ isNew: boolean } | null>(null);
   const [last, setLast] = useState<{ si: LastSignIn | null; lw: LastWallet | null }>({ si: null, lw: null });
   const [resendIn, setResendIn] = useState(0);
   const [pk, setPk] = useState(false);
@@ -149,7 +156,21 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
     cb?.(kind);
   }, []);
 
+  // After the account step: on to "Your team" if it has none, else done.
+  const proceed = useCallback((kind: FlowDone) => {
+    const t = pendingTeam.current;
+    pendingTeam.current = null;
+    if (t) setFlow({ t: "team", isNew: t.isNew });
+    else finish(kind);
+  }, [finish]);
+
+  const accountDone = useCallback((kind: FlowDone, info: unknown) => {
+    const hasTeam = Boolean((info as { team?: unknown } | undefined)?.team);
+    pendingTeam.current = !hasTeam && opts.current.team !== false ? { isNew: kind === "signup" } : null;
+  }, []);
+
   const openSignIn = useCallback((o: FlowOptions = {}) => {
+    pendingTeam.current = null;
     const si = getLastSignIn();
     const lw = getLastWallet();
     setLast({ si, lw });
@@ -186,7 +207,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
         if (n !== attempt.current) return;
         if (kind === "nudge") {
           void r;
-          finish("signup");
+          proceed("signup");
         } else after(r, { label: "This passkey", bringing: "this passkey" });
       } catch (e) {
         if (n !== attempt.current) return;
@@ -194,7 +215,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
         setFlow({ t: "error", title: kind === "nudge" ? "Passkey not added" : "Could not add the passkey", message: passkeyErrorText(e) });
       }
     },
-    [s, after, finish, close],
+    [s, after, finish, close, proceed],
   );
 
   const firstChain = useCallback((): ChainId => detected ?? (s.settings ? enabledChipChains(s.settings.chains)[0] : undefined) ?? "base", [s.settings, detected]);
@@ -252,20 +273,23 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
   const patch = (p: Partial<Extract<Flow, { t: "signin" }>>) => setFlow((f) => (f?.t === "signin" ? { ...f, ...p } : f));
 
   const signInStep = useCallback(
-    async (task: () => Promise<unknown>, kind: FlowDone, afterOk?: () => void) => {
+    async (task: () => Promise<unknown>, kind: FlowDone, afterOk?: (info: unknown) => void) => {
       const n = ++attempt.current;
       patch({ busy: true, error: undefined });
       try {
-        await task();
+        const info = await task();
         if (n !== attempt.current) return;
-        if (afterOk) afterOk();
-        else finish(kind);
+        if (afterOk) afterOk(info);
+        else {
+          accountDone(kind, info);
+          proceed(kind);
+        }
       } catch (e) {
         if (n !== attempt.current) return;
         patch({ busy: false, error: isPasskeyCancel(e) ? "The passkey request was cancelled or timed out. No passkey yet? Enter your email to create an account." : errorText(e) });
       }
     },
-    [finish],
+    [accountDone, proceed],
   );
 
   const sendReset = useCallback(
@@ -306,8 +330,11 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
       };
       try {
         if (purpose === "signin") {
-          await s.walletSignIn(choice, onStage);
-          if (n === attempt.current) finish("signin");
+          const info = await s.walletSignIn(choice, onStage);
+          if (n === attempt.current) {
+            accountDone("signin", info);
+            proceed("signin");
+          }
         } else if (purpose === "add") {
           const r = await s.addWallet(choice, onStage);
           if (n === attempt.current) after(r, { label: `Wallet ${address.slice(0, 6)}…${address.slice(-4)}`, bringing: "this wallet", walletId, address });
@@ -320,7 +347,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
         setFlow({ t: "wallet", purpose, chain, error: isCancel(e) ? cancelledText : errorText(e) });
       }
     },
-    [s, finish, after, stepUpOk],
+    [s, finish, after, stepUpOk, accountDone, proceed],
   );
 
   const detectedFor = (chain: ChainId) => (chain === "solana" ? sol.map((w) => w.id) : evm.map((d) => d.id));
@@ -354,7 +381,11 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
         onSubmitPassword={(pw) => signInStep(() => s.signInWithEmail("login", email, pw), "signin")}
         onCreateAccount={(pw) => {
           if (pw.length < MIN_PASSWORD_LENGTH) return patch({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
-          signInStep(() => s.signInWithEmail("signup", email, pw), "signup", () => (pk ? setFlow({ t: "nudge" }) : finish("signup")));
+          signInStep(() => s.signInWithEmail("signup", email, pw), "signup", (info) => {
+            accountDone("signup", info);
+            if (pk) setFlow({ t: "nudge" });
+            else proceed("signup");
+          });
         }}
         onPasskey={() => (flow.step === "create" ? signInStep(() => s.passkeySignUp(), "signup") : signInStep(() => s.passkeySignIn({ credentialId: last.si?.method === "passkey" ? last.si.credentialId : undefined }), "signin"))}
         onOtherPasskey={() => {
@@ -373,6 +404,29 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
         onBackToSignIn={() => patch({ step: "start", error: undefined })}
       />
     );
+  } else if (flow?.t === "team") {
+    const teamFlow = flow;
+    screen = (
+      <ModalShell title="Your team" onClose={teamFlow.busy ? undefined : close}>
+        {teamFlow.isNew && <StepIndicator step={2} />}
+        <TeamForm
+          isLoading={teamFlow.busy}
+          error={teamFlow.error}
+          onSubmit={async (name, country, color, formation) => {
+            const n = ++attempt.current;
+            setFlow({ t: "team", isNew: teamFlow.isNew, busy: true });
+            try {
+              ok(await api().create_team(name, Number(country), color, formation));
+              await s.refresh();
+              clearPracticeTeam();
+              if (n === attempt.current) finish("team");
+            } catch (e) {
+              if (n === attempt.current) setFlow({ t: "team", isNew: teamFlow.isNew, error: errorText(e) });
+            }
+          }}
+        />
+      </ModalShell>
+    );
   } else if (flow?.t === "error") {
     screen = (
       <Sheet title={flow.title} onDismiss={close}>
@@ -386,7 +440,7 @@ export function AuthFlowProvider({ children }: { children: ReactNode }) {
         onAdd={() => addPasskeyNow("nudge")}
         onSkip={() => {
           s.dismissNudge().catch(() => {});
-          finish("signup");
+          proceed("signup");
         }}
       />
     );

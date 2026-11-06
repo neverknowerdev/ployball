@@ -41,7 +41,7 @@ export function FormationDiagram({ roles, color = '#ffffff', letters = true, cla
  *  diagram + name rows, two per line, and shortens the help text. */
 export function FormationPicker({ value, onChange, disabled, color, hint, compact }: { value: number; onChange: (id: number) => void; disabled?: boolean; color?: string; hint?: string; compact?: boolean }) {
     const learnMore = (
-        <a href="/rules-of-game/#formations" target="_blank" rel="noopener noreferrer" className="font-medium text-green-700 underline">Learn more</a>
+        <a href="/how-to-play/#rules" target="_blank" rel="noopener noreferrer" className="font-medium text-green-700 underline">Learn more</a>
     );
     return (
         <div className="space-y-2" data-testid="formations">

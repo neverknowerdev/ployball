@@ -4,7 +4,6 @@ import {
   useMiniKit,
   useAuthenticate,
   useAddFrame,
-  useOpenUrl,
 } from "@coinbase/onchainkit/minikit";
 import {
   Name,
@@ -21,7 +20,9 @@ import {
 } from "@coinbase/onchainkit/wallet";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { CreateTeamModal } from "./components/CreateTeamModal";
+import { clearPracticeTeam } from "@/lib/practiceTeam";
 import { OpenLobbyCard, useMyLobby } from "./components/lobby/OpenLobbyCard";
 import { PlayModal } from "./components/play/PlayModal";
 import { HUB, PlayNavProvider, pathFor, viewFromLocation, type PlayView } from "./components/play/nav";
@@ -39,6 +40,7 @@ import { gameUrl } from '@/lib/routes';
 import { useSession } from './session';
 import { SettingsModal } from './components/SettingsModal';
 import { TeamCard } from './components/TeamCard';
+import { LearnCard } from './components/LearnCard';
 import { usePitchTheme } from '@/lib/pitchTheme';
 
 export default function App() {
@@ -51,7 +53,7 @@ export default function App() {
   // A connected wallet with a team counts: Play Now asks it for the sign-in signature.
   const canPlay = Boolean(session) || Boolean(isConnected && teamInfo);
   const signInDone = useCallback((kind: FlowDone) => {
-    toast.success(kind === "signup" ? "Account created. Now create your team!" : kind === "add" ? "Added to your account." : kind === "merge" ? "Accounts joined." : "Signed in.", { position: "top-center", autoClose: 3000 });
+    toast.success(kind === "team" ? "Team created. Let's play!" : kind === "signup" ? "Account created. Now create your team!" : kind === "add" ? "Added to your account." : kind === "merge" ? "Accounts joined." : "Signed in.", { position: "top-center", autoClose: 3000 });
   }, []);
   const showSignIn = useCallback(() => openSignIn({ onDone: signInDone }), [openSignIn, signInDone]);
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
@@ -99,7 +101,6 @@ export default function App() {
   const error = sessionError;
 
   const addFrame = useAddFrame();
-  const openUrl = useOpenUrl();
 
   // Fetch username from onchain identity
   const fetchUsername = useCallback(async (walletAddress: string) => {
@@ -143,13 +144,8 @@ export default function App() {
 
   const handlePlayNow = useCallback(() => {
     if (!teamInfo) {
-      toast.error("You need to create a team first!", {
-        position: "top-center",
-        autoClose: 3000,
-        hideProgressBar: false,
-        draggable: true,
-        progress: undefined,
-      });
+      // Signed in but no team yet (closed step 2): open it again.
+      setIsCreateTeamModalOpen(true);
       return;
     }
 
@@ -193,6 +189,7 @@ export default function App() {
         draggable: true,
         progress: undefined,
       });
+      clearPracticeTeam();
       setIsCreateTeamModalOpen(false);
     } catch (error) {
       console.error("Error creating team:", error);
@@ -285,23 +282,10 @@ export default function App() {
       </div>
 
       {/* Logo - centered on page */}
-      <div className="w-full flex justify-center items-center">
+      <div className="w-full flex justify-center items-center mb-5">
         <div className="flex flex-col items-center w-[200px]">
           <img src="/logo2.png" alt="PloyBall Logo" className="h-42 w-full" />
         </div>
-      </div>
-
-      {/* How to Play link */}
-      <div className="w-full max-w-md flex justify-end mb-3">
-        <button
-          onClick={() => openUrl(`${window.location.origin}/rules-of-game/`)}
-          className="flex items-center gap-1 text-sm text-gray-300 hover:text-white underline transition-colors"
-        >
-          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-            <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-3a1 1 0 00-.867.5 1 1 0 11-1.731-1A3 3 0 0113 8a3.001 3.001 0 01-2 2.83V11a1 1 0 11-2 0v-1a1 1 0 011-1 1 1 0 100-2zm0 8a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
-          </svg>
-          How to Play?
-        </button>
       </div>
 
       {/* Main content */}
@@ -375,25 +359,18 @@ export default function App() {
             )}
           </div>
         ) : (
-          <div className="w-full max-w-md mb-6 bg-white rounded-lg shadow-sm border border-gray-200">
-            <div className="p-6 text-center">
-              <div className="mb-3">
-                <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Your Team</h3>
-              </div>
-              <div className="text-gray-500 mb-4">
-                <p className="text-sm">Sign in with a wallet or email to view your team</p>
-              </div>
-              <div className="flex flex-wrap justify-center gap-3">
-                <button
-                  onClick={() => showSignIn()}
-                  className="bg-black text-white px-6 py-2 rounded-lg hover:bg-gray-800 transition-colors font-semibold"
-                >
-                  Sign in
-                </button>
-              </div>
+          <div className="w-full max-w-md mb-6 bg-white rounded-lg shadow-sm border border-gray-200 p-4" data-testid="new-player-card">
+            <h3 className="text-base font-bold">New here? Football meets chess</h3>
+            <p className="text-sm text-gray-600 mt-0.5">Plan 6 players, reveal together, outsmart and score.</p>
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <Link href="/learn/?lesson=1" data-testid="home-learn" className="text-center bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg py-2.5 text-sm">Learn to play</Link>
+              <button type="button" onClick={showSignIn} data-testid="home-signup" className="text-center border-2 border-black text-black hover:bg-gray-50 font-bold rounded-lg py-2 text-sm">Sign up and play</button>
             </div>
           </div>
         )}
+
+        {/* Lessons for a signed-up player's first games (closable) */}
+        {signedIn && teamInfo && <LearnCard games={Number(teamInfo.games)} />}
 
         {/* The team's open lobby: waiting, opponent joined, or unlisted */}
         <OpenLobbyCard lobby={lobby} onChange={reloadLobby} />
