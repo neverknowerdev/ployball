@@ -31,11 +31,11 @@ test('tips teach once, the status line and Turn chip, claim sheet, spectator vie
     await expect(a.getByTestId('tip')).toHaveAttribute('data-tip', 'undo');
     await a.getByTestId('tip-menu').click();
     await a.getByTestId('tip-done').click();
-    await expect(a.getByTestId('tip')).not.toHaveAttribute('data-tip', 'undo');
+    await expect(a.locator('[data-testid="tip"][data-tip="undo"]')).toHaveCount(0);
     // Done tips stay done after a reload (stored on the device).
     await a.reload();
     await expect(a.getByTestId('pitch')).toBeVisible({ timeout: 30_000 });
-    await expect(a.getByTestId('tip')).not.toHaveAttribute('data-tip', 'select');
+    await expect(a.locator('[data-testid="tip"][data-tip="select"]')).toHaveCount(0);
 
     // A spectator: no cards or action buttons, a LIVE line with both teams' state.
     const gameUrl = a.url();
