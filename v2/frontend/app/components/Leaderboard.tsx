@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api, errorText, formatRating, formatRatingRange, Side, type TeamView, type MonthlyStanding } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
 import { kitFromColor, teamColorHex, DEFAULT_TEAM_COLOR } from '@/lib/kits';
@@ -50,7 +50,11 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
     const [error, setError] = useState<string | null>(null);
 
     const userTeamId = userTeam?.id;
+    // Bumped whenever the tab or team changes, so a late answer for the old one is dropped.
+    const generation = useRef(0);
     const fetchBoard = useCallback(async () => {
+        const gen = generation.current;
+        const stale = () => gen !== generation.current;
         try {
             const b = api();
             const limit = BigInt(MORE);
@@ -59,6 +63,7 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                     b.monthly_leaderboard(0n, limit),
                     userTeamId !== undefined ? b.team_month(userTeamId) : Promise.resolve(undefined),
                 ]);
+                if (stale()) return;
                 setRows(board.entries.map((e) => ({
                     team: e.team,
                     value: gainText(e.gain),
@@ -74,17 +79,20 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                     b.ranked_teams(),
                     userTeamId !== undefined ? b.team_rank(userTeamId) : Promise.resolve(undefined),
                 ]);
+                if (stale()) return;
                 setRows(teams.map((t) => ({ team: t, value: formatRating(t) })));
                 setTotal(Number(count));
                 setMine({ rank: rank ?? undefined });
             }
             setError(null);
         } catch (err) {
+            if (stale()) return;
             setError(`Failed to fetch leaderboard: ${errorText(err)}`);
         }
     }, [tab, userTeamId]);
 
     useEffect(() => {
+        generation.current += 1;
         fetchBoard();
         const t = setInterval(fetchBoard, 30_000);
         return () => clearInterval(t);
