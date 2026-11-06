@@ -21,7 +21,16 @@ export function CreateLobby() {
     // The range is a canister setting, so a rating rescale needs no deploy.
     const NEAR = settings?.lobby_near_rating ?? DEFAULT_NEAR;
     const [isPublic, setIsPublic] = useState(true);
-    const [elo, setElo] = useState<EloFilter>('any');
+    // Default to opponents near your rating once you have a team; 'any' otherwise.
+    const [elo, setElo] = useState<EloFilter>(team ? 'near' : 'any');
+    const eloTouched = useRef(false);
+    useEffect(() => {
+        if (team && !eloTouched.current) setElo('near');
+    }, [team]);
+    const pickElo = (v: EloFilter) => {
+        eloTouched.current = true;
+        setElo(v);
+    };
     const [min, setMin] = useState('');
     const [max, setMax] = useState('');
     const [invited, setInvited] = useState<TeamView | null>(null);
@@ -84,9 +93,9 @@ export function CreateLobby() {
                 <Card className="mb-4">
                     <Label>Opponent rating</Label>
                     <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Rating filter">
-                        <Choice selected={elo === 'any'} onClick={() => setElo('any')} title="Any" />
-                        <Choice selected={elo === 'near'} onClick={() => setElo('near')} title="Near me" text={team ? `±${formatRatingValue(NEAR)}` : undefined} />
-                        <Choice selected={elo === 'custom'} onClick={() => setElo('custom')} title="Custom" />
+                        <Choice selected={elo === 'any'} onClick={() => pickElo('any')} title="Any" />
+                        <Choice selected={elo === 'near'} onClick={() => pickElo('near')} title="Near me" text={team ? `±${formatRatingValue(NEAR)}` : undefined} />
+                        <Choice selected={elo === 'custom'} onClick={() => pickElo('custom')} title="Custom" />
                     </div>
                     {elo === 'near' && team && (
                         <p className="mt-2 text-xs text-ink-3">

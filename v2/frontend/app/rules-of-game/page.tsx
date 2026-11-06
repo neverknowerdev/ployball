@@ -52,11 +52,14 @@ export default function RulesOfGame() {
 
                 <section className="mb-8" id="how-to-play">
                     <h1 className="text-3xl font-semibold mb-4">How to Play</h1>
+                    <p className="text-base text-gray-700 mb-4">
+                        New here? <a href="/how-to-play/" className="text-blue-600 hover:text-blue-800 underline">Try the interactive lessons and a practice match</a>, no sign-up needed.
+                    </p>
 
                     <h3 className="text-xl font-medium mt-4 mb-2" id="getting-started">Getting Started</h3>
                     <ol className="list-decimal pl-5 text-base text-gray-700">
-                        <li><strong>Create or Join a Team</strong>: Register or log in to the PloyBall platform. You need crypto wallet to start, but you can create it in few clicks if you need.</li>
-                        <li><strong>Find a Match</strong>: Navigate to the game lobby to find an opponent. Click "Play" and you will be matched with another player automatically, once another player is available.</li>
+                        <li><strong>Create or Join a Team</strong>: Register or log in to the PloyBall platform. Sign in with email, a passkey or a wallet, whichever you prefer.</li>
+                        <li><strong>Find a Match</strong>: Click &quot;Play&quot; and choose Quick match (get paired with an opponent automatically), Browse lobbies (join an open game) or Create lobby (set your own game and wait for an opponent).</li>
                         <li><strong>Invite friends</strong>: Share game into your feed, send a link to your friends, to always have someone to play with.</li>
                         <li><strong>Start the Game</strong>: Once both teams accept the match, the game begins. Team 1 starts with possession of the ball.</li>
                     </ol>
@@ -110,7 +113,7 @@ export default function RulesOfGame() {
                                 <li>Team 2 goal: x=16, y=3-7 (right side)</li>
                             </ul>
                         </li>
-                        <li><strong>Field Coordinates</strong>: x=1-15, y=0-10</li>
+                        <li><strong>Field Coordinates</strong>: players move on x=1-15, y=0-10. The goals sit just outside the pitch on the goal lines x=0 and x=16 (y=3-7)</li>
                     </ul>
 
                     <h3 className="text-xl font-medium mt-4 mb-2 scroll-mt-4" id="formations">Team Formation</h3>
@@ -383,34 +386,6 @@ export default function RulesOfGame() {
                     </ul>
                 </section>
 
-                <section className="mb-8">
-                    <h2 className="text-2xl font-semibold mb-4">Technical Rules</h2>
-
-                    <h3 className="text-xl font-medium mt-4 mb-2">Move Encryption</h3>
-                    <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li>All moves are encrypted before commitment</li>
-                        <li>Encryption key is generated at game start</li>
-                        <li>Moves are decrypted only during processing</li>
-                        <li>Ensures fair play and prevents cheating</li>
-                    </ul>
-
-                    <h3 className="text-xl font-medium mt-4 mb-2">Move Serialization</h3>
-                    <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li>Moves are serialized as 10-digit sequences</li>
-                        <li>Format: PlayerID + MoveType + OldX + OldY + NewX + NewY</li>
-                        <li>Maximum 6 moves per team per turn</li>
-                        <li>All moves must be valid before processing</li>
-                    </ul>
-
-                    <h3 className="text-xl font-medium mt-4 mb-2">Error Handling</h3>
-                    <ul className="list-disc pl-5 text-base text-gray-700">
-                        <li>Invalid moves result in team penalty</li>
-                        <li>Move validation errors skip the offending team&apos;s turn</li>
-                        <li>Game continues with valid moves only</li>
-                        <li>Error details are logged for debugging</li>
-                    </ul>
-                </section>
-
                 <section className="mb-8" id="strategy-tips">
                     <h2 className="text-2xl font-semibold mb-4">Strategy Tips</h2>
 
@@ -438,6 +413,34 @@ export default function RulesOfGame() {
                         <li>Shots for direct goal attempts</li>
                     </ul>
                 </section>
+
+                <details className="mb-8">
+                    <summary className="text-2xl font-semibold mb-4 cursor-pointer">For the curious: how moves are kept secret</summary>
+
+                    <h3 className="text-xl font-medium mt-4 mb-2">Move Encryption</h3>
+                    <ul className="list-disc pl-5 text-base text-gray-700">
+                        <li>All moves are encrypted before commitment</li>
+                        <li>Encryption key is generated at game start</li>
+                        <li>Moves are decrypted only during processing</li>
+                        <li>Ensures fair play and prevents cheating</li>
+                    </ul>
+
+                    <h3 className="text-xl font-medium mt-4 mb-2">Move Serialization</h3>
+                    <ul className="list-disc pl-5 text-base text-gray-700">
+                        <li>Moves are serialized as 10-digit sequences</li>
+                        <li>Format: PlayerID + MoveType + OldX + OldY + NewX + NewY</li>
+                        <li>Maximum 6 moves per team per turn</li>
+                        <li>All moves must be valid before processing</li>
+                    </ul>
+
+                    <h3 className="text-xl font-medium mt-4 mb-2">Error Handling</h3>
+                    <ul className="list-disc pl-5 text-base text-gray-700">
+                        <li>Invalid moves result in team penalty</li>
+                        <li>Move validation errors skip the offending team&apos;s turn</li>
+                        <li>Game continues with valid moves only</li>
+                        <li>Error details are logged for debugging</li>
+                    </ul>
+                </details>
 
                 <p className="text-base text-gray-700 mt-6">This comprehensive rule set covers all the mechanics of PloyBall, providing players with a complete understanding of how to play strategically and effectively.</p>
             </div>

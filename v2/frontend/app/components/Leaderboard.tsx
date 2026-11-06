@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { api, errorText, formatRating, formatRatingRange, Outcome, type TeamView } from '@/lib/backend';
 import { countryFlag, countryName } from '@/lib/countries';
 import { ChainBadge } from './ChainBadge';
+import { RookieBadge } from './RookieBadge';
 
 interface LeaderboardProps {
     limit?: number;
@@ -62,6 +63,7 @@ export function Leaderboard({ limit = 50, userTeam }: LeaderboardProps) {
             <td className="py-2 pr-2">{pos}</td>
             <td className="py-2 pr-2">
                 <span className="font-medium mr-1">{team.name}</span>
+                <RookieBadge team={team} className="mr-1 align-middle" />
                 <span className="text-base cursor-help mr-1" title={countryName(team.country)}>
                     {countryFlag(team.country)}
                 </span>
