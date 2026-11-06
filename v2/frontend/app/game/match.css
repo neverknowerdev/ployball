@@ -271,3 +271,42 @@
 @media (prefers-reduced-motion: reduce) {
     .mp .mp-here { animation: none; }
 }
+
+/* "Stay and tackle": a pill above the topmost tackle target, in tackle mode. */
+.mp .mp-stay {
+    position: absolute;
+    z-index: 9;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1.5px solid #fff;
+    border-radius: 13px;
+    background: #ef4444;
+    color: #fff;
+    font: 700 12px/1 var(--mf, system-ui), sans-serif;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+    animation: mp-here-in 0.18s ease-out;
+}
+.mp .mp-stay::before {
+    content: '';
+    position: absolute;
+    inset: -8px -4px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .mp .mp-stay { animation: none; }
+}
+
+/* "Stay and tackle" line under the strip: slides in where the status line was. */
+.stay-line {
+    animation: stay-line-in 0.2s ease-out;
+}
+@keyframes stay-line-in {
+    from { opacity: 0; transform: translateY(-6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .stay-line { animation: none; }
+}
