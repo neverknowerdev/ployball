@@ -6,7 +6,8 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Side, type Board, type Move } from '@/lib/backend';
 import { isOffBalance, roleOf as engineRoleOf } from '@/lib/engine';
-import { Role } from '@/lib/kits';
+import { Role, type TeamKit } from '@/lib/kits';
+import { PlayerFigure } from './PlayerFigure';
 import { PITCH_THEMES, PitchTheme } from '@/lib/pitchTheme';
 import {
     ACT_COLOR, ACT_ICON, ACT_NAME, ACT_ORDER, OFF_BALANCE_COLOR, REACH, ROLE_FULL, TRAIL_STYLES, TrailStyle,
@@ -28,6 +29,8 @@ export interface CardsProps {
     usable: Act[][];
     holderId?: number;
     desktop: boolean;
+    /** Our kit: on desktop each card shows the player's figure on its left. */
+    kit?: TeamKit;
     onSelect: (id: number) => void;
     onInfo: (id: number) => void;
 }
@@ -47,8 +50,9 @@ function Dot({ act, role, usable, off, ringed }: { act: Act; role: Role; usable:
     return <span style={{ width: 6, height: 6, margin: 0.5, boxSizing: 'border-box', borderRadius: '50%', flex: 'none', border: `1.5px solid ${dimColor(act)}`, background: 'transparent' }} />;
 }
 
-export function PlayerCards({ board, side, numbers, planned, selected, usable, holderId, desktop, onSelect, onInfo }: CardsProps) {
+export function PlayerCards({ board, side, numbers, planned, selected, usable, holderId, desktop, kit, onSelect, onInfo }: CardsProps) {
     const h = desktop ? 56 : 42;
+    const figure = desktop && !!kit;
     return (
         <div data-testid="cards" style={{ height: desktop ? 84 : 57, flex: 'none', boxSizing: 'border-box', display: 'flex', alignItems: 'flex-start', gap: desktop ? 10 : 4 }}>
             {numbers.map((num, id) => {
@@ -86,8 +90,12 @@ export function PlayerCards({ board, side, numbers, planned, selected, usable, h
                             aria-label={`#${num} ${ROLE_FULL[role]}${holderId === id ? ' with ball' : ''}${off ? ', off balance' : ''}${planAct ? `, planned ${ACT_NAME[planAct]}` : ''}`}
                             aria-pressed={sel}
                             onClick={() => onSelect(id)}
-                            style={cardStyle}
+                            style={figure ? { ...cardStyle, flexDirection: 'row', gap: 10, padding: '4px 10px 4px 6px' } : cardStyle}
                         >
+                            {figure && (
+                                <PlayerFigure uid={`card-fig-${id}`} role={role} kit={kit!} facing="right" noBase style={{ height: h - 10, width: 'auto', flex: 'none' }} />
+                            )}
+                            <span style={{ display: 'flex', flexDirection: 'column', alignItems: figure ? 'flex-start' : 'center', gap: desktop ? 6 : 3 }}>
                             <span style={{ display: 'flex', alignItems: 'baseline', gap: 3 }}>
                                 <span style={{ font: `800 ${desktop ? 22 : 16}px/1 var(--mf)`, color: '#fff' }}>{num}</span>
                                 <span style={{ font: `700 ${desktop ? 11 : 9}px/1 var(--mf)`, color: '#c8c8d1' }}>{role}</span>
@@ -101,6 +109,7 @@ export function PlayerCards({ board, side, numbers, planned, selected, usable, h
                                 {ACT_ORDER.map((a) => (
                                     <Dot key={a} act={a} role={role} usable={(usable[id] ?? []).includes(a)} off={off} ringed={ringAct === a} />
                                 ))}
+                            </span>
                             </span>
                             {done && (
                                 <svg width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="Planned" style={{ position: 'absolute', top: -4, left: -4 }}>

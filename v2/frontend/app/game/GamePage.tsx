@@ -500,6 +500,7 @@ export default function GamePage() {
             board={game.board}
             side={mySide}
             numbers={numbers[mySide]}
+            kit={kits[mySide]}
             planned={showPlan ? planned : []}
             selected={planning.selected}
             usable={planning.usable}

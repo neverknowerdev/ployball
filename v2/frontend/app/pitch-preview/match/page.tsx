@@ -222,7 +222,7 @@ function Inner() {
         </div>
     );
     const cards = (
-        <PlayerCards board={base} side={side} numbers={numbers[side]} planned={planned} selected={sel} usable={planning.usable} holderId={holder?.side === side ? holder.id : undefined} desktop={desktop} onSelect={planning.tapPlayer} onInfo={(id) => planning.setDetail({ opponent: false, id })} />
+        <PlayerCards board={base} side={side} numbers={numbers[side]} kit={kits[side]} planned={planned} selected={sel} usable={planning.usable} holderId={holder?.side === side ? holder.id : undefined} desktop={desktop} onSelect={planning.tapPlayer} onInfo={(id) => planning.setDetail({ opponent: false, id })} />
     );
     const controls = (
         <>
