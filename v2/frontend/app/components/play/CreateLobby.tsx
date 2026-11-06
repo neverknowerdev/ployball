@@ -17,14 +17,23 @@ const DEFAULT_NEAR = 150n;
 
 /** `invite`: a team id to start a private lobby for (from a team card). */
 export function CreateLobby({ invite }: { invite?: string } = {}) {
-    const { team, session, isConnected, settings, ensureSignedIn } = useSession();
+    const { team, session, isConnected, settings, ensureSignedIn, ready } = useSession();
     const { go } = usePlayNav();
     // The range is a canister setting, so a rating rescale needs no deploy.
     const NEAR = settings?.lobby_near_rating ?? DEFAULT_NEAR;
     // Opened from a team card: start private, and hold Create until the team is loaded.
     const [isPublic, setIsPublic] = useState(!invite);
     const [prefilling, setPrefilling] = useState(Boolean(invite));
-    const [elo, setElo] = useState<EloFilter>('any');
+    // Default to opponents near your rating once you have a team; 'any' otherwise.
+    const [elo, setElo] = useState<EloFilter>(team ? 'near' : 'any');
+    const eloTouched = useRef(false);
+    useEffect(() => {
+        if (team && !eloTouched.current) setElo('near');
+    }, [team]);
+    const pickElo = (v: EloFilter) => {
+        eloTouched.current = true;
+        setElo(v);
+    };
     const [min, setMin] = useState('');
     const [max, setMax] = useState('');
     const [invited, setInvited] = useState<TeamView | null>(null);
@@ -112,9 +121,9 @@ export function CreateLobby({ invite }: { invite?: string } = {}) {
                 <Card className="mb-4">
                     <Label>Opponent rating</Label>
                     <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Rating filter">
-                        <Choice selected={elo === 'any'} onClick={() => setElo('any')} title="Any" />
-                        <Choice selected={elo === 'near'} onClick={() => setElo('near')} title="Near me" text={team ? `±${formatRatingValue(NEAR)}` : undefined} />
-                        <Choice selected={elo === 'custom'} onClick={() => setElo('custom')} title="Custom" />
+                        <Choice selected={elo === 'any'} onClick={() => pickElo('any')} title="Any" />
+                        <Choice selected={elo === 'near'} onClick={() => pickElo('near')} title="Near me" text={team ? `±${formatRatingValue(NEAR)}` : undefined} />
+                        <Choice selected={elo === 'custom'} onClick={() => pickElo('custom')} title="Custom" />
                     </div>
                     {elo === 'near' && team && (
                         <p className="mt-2 text-xs text-ink-3">
@@ -131,7 +140,7 @@ export function CreateLobby({ invite }: { invite?: string } = {}) {
             )}
 
             {error && <p className="mb-3 text-sm text-bad" role="alert">{error}</p>}
-            <Button className="w-full" onClick={create} disabled={busy || prefilling || (signedIn && !team)} data-testid="create-lobby">
+            <Button className="w-full" onClick={create} disabled={busy || !ready || prefilling || (signedIn && !team)} data-testid="create-lobby">
                 {busy ? 'Creating…' : isPublic ? 'Create public lobby' : 'Create private lobby'}
             </Button>
             {signedIn && !team && <p className="mt-2 text-center text-xs text-ink-3">Create your team on the home page first.</p>}

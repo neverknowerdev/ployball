@@ -244,3 +244,35 @@
     0%, 100% { box-shadow: 0 0 0 0 rgba(0, 82, 255, 0.7); transform: scale(1); }
     50% { box-shadow: 0 0 0 6px rgba(0, 82, 255, 0); transform: scale(1.12); }
 }
+
+/* "Stay and tackle": a pill above the topmost tackle target, in tackle mode. */
+.mp .mp-stay {
+    position: absolute;
+    z-index: 9;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1.5px solid #fff;
+    border-radius: 13px;
+    background: #ef4444;
+    color: #fff;
+    font: 700 12px/1 var(--mf, system-ui), sans-serif;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+    animation: mp-stay-in 0.18s ease-out;
+}
+.mp .mp-stay::before {
+    content: '';
+    position: absolute;
+    inset: -8px -4px;
+}
+@keyframes mp-stay-in {
+    from { transform: scale(0.7); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .mp .mp-stay { animation: none; }
+}
+

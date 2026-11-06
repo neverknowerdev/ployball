@@ -5,6 +5,7 @@ import { shortAddress } from "@/lib/wallets";
 import {
   BlackButton, Divider, Field, KeyIcon, LinkButton, MailIcon, ModalShell, Notice, OutlineButton, Pill, PrimaryButton, TeamAvatar, WalletGlyph, WalletIcon, cx,
 } from "./ui";
+import { StepIndicator } from "./StepIndicator";
 
 export type SignInStep = "start" | "password" | "create" | "forgot" | "sent";
 
@@ -84,6 +85,7 @@ export function SignInModal(p: SignInModalProps) {
     const mismatch = pw2.length > 0 && pw !== pw2;
     return shell("Create your account", (
       <>
+        <StepIndicator step={1} />
         {emailChip}
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); p.onCreateAccount?.(pw); }}>
           <Field label="Create a password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} hint="At least 8 characters." />

@@ -339,7 +339,7 @@ export function DetailSheet({ open, opponent, number, role, hasBall, off, onClos
                         ))}
                     </tbody>
                 </table>
-                <div style={{ font: '500 12px/1.4 var(--mf)', color: '#c8c8d1', marginTop: 10 }}>{RULE[role]} Players you don’t move stay put and defend like a run.</div>
+                <div style={{ font: '500 12px/1.4 var(--mf)', color: '#c8c8d1', marginTop: 10 }}>{RULE[role]} Players you don’t move stay put and defend like a run; Stay and tackle defends like a tackle.</div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
                     {!opponent && onSelect && (
                         <button type="button" data-testid="detail-select" onClick={onSelect} style={{ flex: 1, height: 44, borderRadius: 12, border: 0, background: '#fff', color: '#111', font: '700 14px var(--mf)' }}>Select on pitch</button>
