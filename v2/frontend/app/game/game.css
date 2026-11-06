@@ -682,3 +682,12 @@ field lines
     background-color: rgba(255, 255, 0, 0.3) !important;
     cursor: pointer;
 }
+/* Team settings preview: a fixed-size pitch that the modal crops and zooms.
+   Keep the desktop size so the phone breakpoints above don't shrink it. */
+.settings-preview .field {
+    width: 800px;
+    max-width: none;
+    height: 600px;
+    overflow: hidden;
+    box-shadow: none;
+}

@@ -24,6 +24,10 @@ const PREVIEW: Board = {
     ball_owner: Side.Team1,
 };
 
+/** The crop of the 800x600 preview pitch: the duel's centre (x, px), the top
+ *  edge (px) and the zoom, so figures show at about match size (~58px cells). */
+const PREVIEW_CROP = { centerX: 467, top: 164, scale: 1.3, height: 236 };
+
 export interface SettingsModalProps {
     isOpen: boolean;
     onClose: () => void;
@@ -167,9 +171,23 @@ export function SettingsModal({ isOpen, onClose, teamName, teamColor, teamFormat
                         <p className="mt-1 text-xs text-gray-500">Only changes how the pitch looks to you, on this device.</p>
                     </div>
 
-                    {/* live preview: a crop of the pitch around a duel */}
-                    <div className="settings-preview rounded-lg overflow-hidden relative" style={{ height: 170 }}>
-                        <div className="absolute" style={{ width: 800, height: 600, left: -300, top: -172, pointerEvents: 'none' }}>
+                    {/* live preview: a zoomed crop of the pitch around the duel. The
+                        pitch keeps its full desktop size here (see .settings-preview in
+                        game.css) so phone breakpoints can't squash it out of the crop. */}
+                    <div className="settings-preview rounded-lg overflow-hidden relative" style={{ height: PREVIEW_CROP.height }}>
+                        <div
+                            className="absolute"
+                            style={{
+                                width: 800,
+                                height: 600,
+                                left: '50%',
+                                marginLeft: -PREVIEW_CROP.centerX * PREVIEW_CROP.scale,
+                                top: -PREVIEW_CROP.top * PREVIEW_CROP.scale,
+                                transform: `scale(${PREVIEW_CROP.scale})`,
+                                transformOrigin: '0 0',
+                                pointerEvents: 'none',
+                            }}
+                        >
                             <Pitch board={PREVIEW} kits={kits} theme={theme} idPrefix="settings" />
                         </div>
                     </div>
