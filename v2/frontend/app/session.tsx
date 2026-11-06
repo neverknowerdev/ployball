@@ -21,7 +21,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAccount, useSignMessage } from 'wagmi';
 import {
-  announceSessionChange, api, errorText, ok, onSessionKeyChange, PasskeyPurpose, resetSessionKey,
+  announceSessionChange, api, errorText, isWalletInvalidParams, ok, onSessionKeyChange, PasskeyPurpose, resetSessionKey,
   type AddResult, type EmailStatus, type MergePreview, type OwnedByOther, type SessionInfo, type Settings, type TeamView,
 } from '@/lib/backend';
 import { loadEngine } from '@/lib/engine';
@@ -237,7 +237,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       });
       // Cancelled while the challenge was on its way: don't open the wallet.
       if (stale()) throw cancelled();
-      const signature = await signMessageAsync({ message: prepared.message });
+      let signature: string;
+      try {
+        signature = await signMessageAsync({ message: prepared.message });
+      } catch (err) {
+        // The wallet rejected the request as malformed: usually a connection
+        // restored from an earlier visit that the wallet itself no longer has
+        // (seen with smart wallets on phones). Drop it so the next try opens
+        // the wallet picker and connects fresh.
+        if (isWalletInvalidParams(err)) await disconnectWallets();
+        throw err;
+      }
       const info = await serializeAuth(async () => {
         if (stale()) throw cancelled();
         const info = ok(await api().auth_login(signature));

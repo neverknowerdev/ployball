@@ -433,7 +433,11 @@ export function MatchPitch(props: MatchPitchProps) {
                         data-planned={mineHere && plannedBy.has(o.id) ? plannedBy.get(o.id)?.move_type.toLowerCase() : undefined}
                         data-off-balance={offBalance?.(o.side, o.id) ? 'true' : undefined}
                         className="mp-hit"
-                        style={{ left, top: row * S + S / 2 - 22, width: w, height: 44 }}
+                        // ours above the opponents' hit areas (shared cells, small cells), but
+                        // under the target cells (8) so moves onto a teammate's cell still work.
+                        // An open opponent popup (8) clears the selection, so there are no
+                        // targets then: lift ours above it, so it never swallows a tap on our player.
+                        style={{ left, top: row * S + S / 2 - 22, width: w, height: 44, zIndex: mineHere ? (popup !== null ? 9 : 7) : 6 }}
                         onClick={(e) => {
                             e.stopPropagation();
                             if (mineHere) onPlayerTap?.(o.id); else onOpponentTap?.(o.id);
@@ -537,7 +541,10 @@ export function MatchPitch(props: MatchPitchProps) {
             const { col, row } = cellOf(view, p);
             const X = (col + 0.5) * S;
             const Y = (row + 0.5) * S;
-            const minTop = -endNet + 2;
+            // Room above the field: the far net on a vertical pitch, none on a
+            // horizontal one (its nets are left and right), where a popup for a
+            // top-row player would be cut off by the pitch edge.
+            const minTop = v ? -endNet + 2 : 2;
             let top = Y - 24 - h;
             let below = false;
             if (top < minTop) { top = Y + 24; below = true; }

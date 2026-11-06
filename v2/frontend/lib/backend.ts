@@ -115,7 +115,21 @@ const WALLET_CODES: Record<number, string> = {
   [-32002]: 'Your wallet already has a request open. Open the wallet extension to finish or reject it, then try again.',
   4100: 'The wallet has not authorized this site yet. Open it and connect.',
   4902: 'This network is not added to your wallet yet.',
+  [-32602]: "Your wallet couldn't sign the sign-in message. Sign in again and reconnect your wallet.",
+  [-32603]: 'Your wallet ran into an error. Sign in again and reconnect your wallet.',
 };
+
+/** The wallet rejected the request as malformed (JSON-RPC -32602), e.g. a stale connection. */
+export function isWalletInvalidParams(e: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let cur: unknown = e; cur && typeof cur === 'object' && !seen.has(cur); ) {
+    seen.add(cur);
+    const o = cur as { code?: unknown; message?: unknown; cause?: unknown; error?: unknown; data?: unknown };
+    if (o.code === -32602 || (typeof o.message === 'string' && /missing or invalid parameters/i.test(o.message))) return true;
+    cur = o.cause ?? o.error ?? o.data;
+  }
+  return false;
+}
 
 /**
  * A readable one-line message for anything thrown: `Error`s, viem/wagmi
@@ -137,6 +151,7 @@ export function errorText(e: unknown): string {
     }
     cur = o.cause ?? o.error ?? o.data;
   }
+  if (code === undefined && isWalletInvalidParams(e)) code = -32602;
   if (code !== undefined) return WALLET_CODES[code];
   if (typeof e === 'string') text = e;
   if (!text) {
