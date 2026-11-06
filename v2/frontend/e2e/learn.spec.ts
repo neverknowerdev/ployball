@@ -38,6 +38,13 @@ test('a guest finds the lessons and the practice match on the home page and in H
     await expect(page.getByTestId('lessons-progress')).toHaveText('0 / 5 done');
     for (let i = 1; i <= 5; i++) await expect(page.getByTestId(`lesson-${i}`)).toBeVisible();
     await expect(page.getByTestId('start-practice')).toHaveAttribute('href', /\/practice\//);
+    // Five clips of the real pitch; the text rules are folded away until asked for.
+    await expect(page.locator('[data-testid^="clip-"]')).toHaveCount(5);
+    await expect(page.getByTestId('all-rules')).not.toHaveAttribute('open', '');
+    // The old rules page now opens them on How to play.
+    await page.goto('/rules-of-game/');
+    await expect(page).toHaveURL(/\/how-to-play\/#rules$/);
+    await expect(page.getByTestId('all-rules')).toHaveAttribute('open', '');
 });
 
 test('the five lessons can be completed in order, and a miss offers a retry', async ({ page }) => {

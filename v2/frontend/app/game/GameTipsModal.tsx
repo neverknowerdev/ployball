@@ -86,7 +86,7 @@ export default function GameTipsModal({ isOpen, onClose, isConnected, mySide }: 
 
                 <div className="mt-6 pt-4 border-t border-gray-200">
                     <button
-                        onClick={() => openUrl(`${window.location.origin}/rules-of-game/`)}
+                        onClick={() => openUrl(`${window.location.origin}/how-to-play/`)}
                         className="flex items-center gap-2 text-blue-600 hover:text-blue-800 underline transition-colors"
                     >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

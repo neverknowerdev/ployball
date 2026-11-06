@@ -129,7 +129,7 @@ export const LESSONS: Lesson[] = [
         rolls: [0, 0, 0],
         check: (r) => (ours(r.board) ? { kind: 'success' } : { kind: 'fail', why: 'Tackle the cell their forward runs to, so your defender meets it there.' }),
         what: 'You tackled where their forward was going and won the duel.',
-        rule: 'Every duel is a dice roll: a player who tackles or holds wins the ball 80% of the time, a player who runs 30%. Here you won; 1 time in 5 the roll goes the other way. Forwards can’t tackle, but they can hold.',
+        rule: 'Every duel is a dice roll: a player who tackles wins the ball 80% of the time; one who runs or stays put, 30%. Here you won; 1 time in 5 the roll goes the other way. Forwards can’t tackle.',
     },
     {
         id: 4,
@@ -154,7 +154,7 @@ export const LESSONS: Lesson[] = [
         rolls: [0, 0, 0],
         check: (r) => (ours(r.board) ? { kind: 'success' } : { kind: 'fail', why: 'They passed into the lane you left open. Cover both lanes: one defender on each side.' }),
         what: 'Both coaches planned at the same time, and your defenders were already in the way.',
-        rule: 'Moves are revealed together, so you don’t react, you predict. Up to 6 players move each turn; a player with no order holds its cell and guards the ball’s path.',
+        rule: 'Moves are revealed together, so you don’t react, you predict. Up to 6 players move each turn; a player with no order stays put and still blocks the ball’s path.',
     },
     {
         id: 5,

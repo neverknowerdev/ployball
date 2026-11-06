@@ -24,7 +24,7 @@ import { Banner, Overlay, button } from '@/app/learn/ui';
 type GoalId = 'goal' | 'tackle' | 'pass';
 const GOALS: { id: GoalId; label: string; done: string }[] = [
     { id: 'pass', label: 'Complete a pass', done: 'Nice pass! Passing moves the ball faster than running and past defenders.' },
-    { id: 'tackle', label: 'Win the ball back', done: 'Ball won! Tackle or hold where the carrier is going: that wins 80% of duels.' },
+    { id: 'tackle', label: 'Win the ball back', done: 'Ball won! Tackle the cell the carrier is going to: a tackle wins 80% of duels.' },
     { id: 'goal', label: 'Score a goal', done: 'Goal! Only a shot scores. Get within shot reach, with no defender in the line.' },
 ];
 

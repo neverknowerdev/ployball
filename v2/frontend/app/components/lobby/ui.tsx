@@ -326,8 +326,8 @@ export function HowToPlay() {
                     <li>When both have committed, the turn plays out: runs, passes, tackles and shots.</li>
                     <li>Commit within a minute each turn. A match is a fixed number of turns; most goals wins and moves your rating.</li>
                 </ul>
-                <LinkButton href="/rules-of-game/" kind="secondary" className="w-full">
-                    Full rules
+                <LinkButton href="/how-to-play/" kind="secondary" className="w-full">
+                    How to play
                 </LinkButton>
             </Sheet>
         </>

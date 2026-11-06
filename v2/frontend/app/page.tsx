@@ -371,27 +371,12 @@ export default function App() {
             )}
           </div>
         ) : (
-          <div className="w-full max-w-md mb-6 bg-white rounded-lg shadow-sm border border-gray-200" data-testid="new-player-card">
-            <div className="p-5">
-              <span className="inline-block text-xs font-bold tracking-wide text-green-700 bg-green-100 rounded-full px-2 py-0.5">NEW HERE?</span>
-              <h3 className="text-xl font-bold mt-2">Football meets chess</h3>
-              <p className="text-sm text-gray-600 mt-1">Both coaches plan their 6 players at the same time. Moves are revealed together. Outsmart, then score.</p>
-              <div className="grid grid-cols-3 gap-2 mt-3 text-center text-xs text-slate-700">
-                <div className="bg-slate-100 rounded-lg py-2"><b className="block text-lg">1</b>Plan moves</div>
-                <div className="bg-slate-100 rounded-lg py-2"><b className="block text-lg">2</b>Reveal together</div>
-                <div className="bg-slate-100 rounded-lg py-2"><b className="block text-lg">3</b>Win the clash</div>
-              </div>
-              <Link href="/learn/?lesson=1" data-testid="home-learn" className="mt-4 block text-center bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg py-3">Learn to play · 5 short lessons</Link>
-              <Link href="/practice/" data-testid="home-practice" className="mt-2 block text-center border-2 border-black text-black hover:bg-gray-50 font-bold rounded-lg py-2.5">Practice vs bot · no sign-up</Link>
-              <div className="mt-4 pt-4 border-t border-gray-100 text-center">
-                <p className="text-sm text-gray-600 mb-2">Ready for real opponents?</p>
-                <button
-                  onClick={() => showSignIn()}
-                  className="bg-black text-white px-6 py-2 rounded-lg hover:bg-gray-800 transition-colors font-semibold"
-                >
-                  Sign in
-                </button>
-              </div>
+          <div className="w-full max-w-md mb-6 bg-white rounded-lg shadow-sm border border-gray-200 p-4" data-testid="new-player-card">
+            <h3 className="text-base font-bold">New here? Football meets chess</h3>
+            <p className="text-sm text-gray-600 mt-0.5">Plan 6 players, reveal together, outsmart and score.</p>
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <Link href="/learn/?lesson=1" data-testid="home-learn" className="text-center bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg py-2.5 text-sm">Learn to play</Link>
+              <Link href="/practice/" data-testid="home-practice" className="text-center border-2 border-black text-black hover:bg-gray-50 font-bold rounded-lg py-2 text-sm">Practice vs bot</Link>
             </div>
           </div>
         )}
