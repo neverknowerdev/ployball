@@ -317,7 +317,7 @@ export default function GamePage({ local }: { local?: LocalMatch } = {}) {
             const all = turnsRef.current;
             const next = all[all.findIndex((x) => x.turn === t.turn) + 1];
             if (next) setReplaying(next);
-            else setMatchReplay(false);
+            // Last turn: stay in the match replay (label, "of N") until Exit.
             return;
         }
         if (liveQueue.current.length) { startNextLive(); return; }
