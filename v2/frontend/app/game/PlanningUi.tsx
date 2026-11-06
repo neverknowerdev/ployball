@@ -147,14 +147,19 @@ export interface StripProps {
     saveLabel: boolean;
     height: number;
     onPick: (act: Act) => void;
+    /** Tackle on the own cell from the strip: 'slot' a fifth HOLD button, 'split' a HERE pill inside the active Tackle button. */
+    here?: { variant: 'slot' | 'split'; ok: boolean; onHere: () => void };
 }
 
-export function ActionStrip({ availability, current, role, offBalance, saveLabel, height, onPick }: StripProps) {
+
+
+export function ActionStrip({ availability, current, role, offBalance, saveLabel, height, onPick, here }: StripProps) {
     const idx = current ? ACT_ORDER.indexOf(current) : -1;
+    const slots = here?.variant === 'slot' ? 5 : 4;
     return (
         <div data-testid="strip" style={{ position: 'relative', display: 'flex', height, borderRadius: 10, background: '#1e1e1e', border: '1px solid #2e2e2e', boxSizing: 'content-box', margin: -1 }}>
             {idx >= 0 && (
-                <div aria-hidden="true" style={{ position: 'absolute', top: 0, bottom: 0, borderRadius: 10, pointerEvents: 'none', transition: 'left .18s ease-out, background-color .18s ease-out', left: `${(idx * 100) / 4}%`, width: '25%', backgroundColor: ACT_COLOR[current!] }} />
+                <div aria-hidden="true" style={{ position: 'absolute', top: 0, bottom: 0, borderRadius: 10, pointerEvents: 'none', transition: 'left .18s ease-out, background-color .18s ease-out', left: `${(idx * 100) / slots}%`, width: `${100 / slots}%`, backgroundColor: ACT_COLOR[current!] }} />
             )}
             {ACT_ORDER.map((act) => {
                 const a = availability?.[act];
@@ -180,15 +185,50 @@ export function ActionStrip({ availability, current, role, offBalance, saveLabel
                             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={on ? '#111' : ok ? ACT_COLOR[act] : '#9a9aa3'} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ACT_ICON[act]} /></svg>
                             {label}
                         </span>
+                        {here?.variant === 'split' && act === 'tackle' && on && here.ok ? (
+                            <span
+                                role="button"
+                                tabIndex={0}
+                                data-testid="strip-here"
+                                aria-label="Tackle here, on the player's own cell"
+                                onClick={(e) => { e.stopPropagation(); here.onHere(); }}
+                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); here.onHere(); } }}
+                                style={{ font: '800 10.5px/1 var(--mf)', letterSpacing: '0.05em', height: 17, padding: '0 9px', borderRadius: 9, background: '#fff', color: ACT_COLOR.tackle, display: 'flex', alignItems: 'center', gap: 3, cursor: 'pointer', boxShadow: '0 1px 2px rgba(0,0,0,.35)' }}
+                            >
+                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8" strokeDasharray="4 3" /><circle cx="12" cy="12" r="2" fill="currentColor" /></svg>
+                                HERE
+                            </span>
+                        ) : (
                         <span style={{ font: '600 11.5px/1 var(--mf)', height: 12, display: sub || locked ? 'flex' : 'none', alignItems: 'center', gap: 3, color: on ? '#111' : ok ? '#c8c8d1' : '#9a9aa3' }}>
                             {sub}
                             {locked && (
                                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-label="Off balance"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></svg>
                             )}
                         </span>
+                        )}
                     </button>
                 );
             })}
+            {here?.variant === 'slot' && (() => {
+                const ok = here.ok;
+                const col = ok ? '#fff' : '#9a9aa3';
+                return (
+                    <button
+                        type="button"
+                        data-testid="strip-here"
+                        aria-label={`Hold: tackle on the player's own cell${ok ? '' : ' (not available)'}`}
+                        aria-disabled={!ok}
+                        onClick={() => ok && here.onHere()}
+                        style={{ position: 'relative', zIndex: 1, flex: '1 1 0', minWidth: 0, height, padding: 0, border: 0, borderLeft: '1px solid #2e2e2e', background: 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, color: col, opacity: availability ? (ok ? 1 : 0.85) : 0.6 }}
+                    >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 5, font: '700 14px/1 var(--mf)' }}>
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={ok ? ACT_COLOR.tackle : '#9a9aa3'} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" strokeDasharray="4 3" /><circle cx="12" cy="12" r="2.5" fill={ok ? ACT_COLOR.tackle : '#9a9aa3'} /></svg>
+                            HOLD
+                        </span>
+                        <span style={{ font: '600 11.5px/1 var(--mf)', height: 12, color: ok ? '#c8c8d1' : '#9a9aa3' }}>tackle here</span>
+                    </button>
+                );
+            })()}
         </div>
     );
 }

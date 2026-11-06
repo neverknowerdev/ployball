@@ -63,6 +63,8 @@ export interface MatchPitchProps {
     /** Cells our selected player can act on, and their action. */
     targets?: Pos[];
     targetAct?: Act;
+    /** Tackle mode shows a HERE chip on the player's own cell; off: the own cell is not offered on the pitch. */
+    hereChip?: boolean;
     /** Taps on our players and targets work. */
     interactive?: boolean;
     /** Taps on opponents open the info popup. */
@@ -292,7 +294,7 @@ function Net({ view, size, outer, children, testId }: { view: View; size: number
 
 export function MatchPitch(props: MatchPitchProps) {
     const {
-        board, origin = board, kits, theme, view, numbers, planned = [], opponentMoves = [], trail, selected, selectedAct, targets = [], targetAct,
+        board, origin = board, kits, theme, view, numbers, planned = [], opponentMoves = [], trail, selected, selectedAct, targets = [], targetAct, hereChip = true,
         interactive = false, inspectable = false, offBalance, fouled, popup = null, flashUndo = null, animate = false, threatened,
         onPlayerTap, onOpponentTap, onTargetTap, onBackgroundTap, onUndo, onPopupTap, overlay, idPrefix = 'mp',
     } = props;
@@ -460,6 +462,7 @@ export function MatchPitch(props: MatchPitchProps) {
         for (const t of targets) {
             const { col, row } = cellOf(view, t);
             if (targetAct === 'tackle' && selPos && samePosXY(t, selPos) && !board.penalty) {
+                if (!hereChip) continue;
                 // tackle here: the player's own cell stays tappable for cycling, a chip on its corner plans the tackle
                 const shared = (cells.get(key(t)) ?? []).length > 1;
                 // on the last row (the own goal line, or the near sideline) the chip goes on the cell's top edge, clear of the net and the tip

@@ -178,6 +178,8 @@ function Inner() {
     const view: View = useMemo(() => ({ vertical: !desktop, mine: side }), [desktop, side]);
     const numbers = useMemo(() => base && ({ [Side.Team1]: shirtNumbers(rolesOf(base, Side.Team1)), [Side.Team2]: shirtNumbers(rolesOf(base, Side.Team2)) } as Record<Side, number[]>), [base]);
 
+    // How a tackle on the own cell is offered: chip on the pitch, a fifth strip slot, a pill in the Tackle button, or a line under the strip.
+    const hereMode = (['slot', 'split', 'line'].includes(q.get('here') ?? '') ? q.get('here') : 'chip') as 'chip' | 'slot' | 'split' | 'line';
     const planning = usePlanning({ board: base ?? undefined, side, enabled: true, planned, setPlanned, keys: desktop, onReady: () => {} });
     const [tipsOn, setTipsOn] = useTipsOn();
     const tipCtx = useMemo(() => (base && numbers && tipsOn ? { board: base, side, numbers, planned, selected: planning.selected, usable: planning.usable, waiting: false, contestSeen: false, buttonSwitches: 0 } : null), [base, numbers, tipsOn, side, planned, planning.selected, planning.usable]);
@@ -225,7 +227,7 @@ function Inner() {
         <div style={{ position: 'relative' }}>
         <MatchPitch
             board={preview} origin={base} kits={kits} theme={theme} view={view} numbers={numbers} planned={planned} trail={trail} podiums={podiums}
-            selected={sel ? { side, id: sel.id } : null} selectedAct={sel?.act} targets={planning.targets} targetAct={sel?.act}
+            selected={sel ? { side, id: sel.id } : null} selectedAct={sel?.act} targets={planning.targets} targetAct={sel?.act} hereChip={hereMode === 'chip'}
             interactive inspectable offBalance={(s, id) => isOffBalance(preview, s, id)} popup={planning.popup} flashUndo={planning.flashUndo}
             onPlayerTap={planning.tapPlayer} onOpponentTap={planning.tapOpponent} onTargetTap={planning.tapTarget} onBackgroundTap={planning.tapBackground}
             onUndo={planning.undo} onPopupTap={(id) => planning.setDetail({ opponent: true, id })} idPrefix="pv"
@@ -239,14 +241,23 @@ function Inner() {
     const controls = (
         <>
             <div style={{ height: 48, padding: '1px 0', marginTop: 2, boxSizing: 'border-box' }}>
-                <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={44} onPick={planning.pickAct} />
+                <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={44} onPick={planning.pickAct}
+                    here={hereMode === 'slot' || hereMode === 'split' ? { variant: hereMode, ok: planning.hereOk, onHere: planning.tackleHere } : undefined} />
             </div>
             <div style={{ marginTop: 8 }}>
+                {hereMode === 'line' && planning.hereOk && !planning.note ? (
+                    <button type="button" data-testid="strip-here" onClick={planning.tackleHere}
+                        style={{ width: '100%', height: 32, boxSizing: 'border-box', borderRadius: 16, border: '1.5px solid #ef4444', background: 'rgba(239,68,68,.12)', color: '#fecaca', font: '700 13px/1 var(--mf)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, cursor: 'pointer' }}>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" strokeDasharray="4 3" /><circle cx="12" cy="12" r="2.5" fill="#ef4444" /></svg>
+                        Stay and tackle on this cell
+                    </button>
+                ) : (
                 <StatusLine
                     text={planning.note || (selOff ? 'Off balance · this player can’t tackle this turn' : undefined)}
                     tone={!planning.note && selOff ? 'error' : 'neutral'}
                     onText={!planning.note && selOff && sel ? () => planning.setDetail({ opponent: false, id: sel.id }) : undefined}
                 />
+                )}
             </div>
             <div style={{ position: 'relative', height: 46, marginTop: 4, display: 'flex', gap: 6, alignItems: 'center' }}>
                 <button type="button" className="mp-btn" style={{ width: 44, height: 44 }} onClick={() => setStyleOpen((o) => !o)} data-testid="style-button">⚙</button>
