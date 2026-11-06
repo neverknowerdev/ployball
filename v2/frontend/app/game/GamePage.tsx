@@ -599,7 +599,7 @@ export default function GamePage() {
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17v.1" /></svg>
             </button>
             {mode !== 'planning' || (active && mySide) || (!session && active) ? readyBtn : (
-                <Link href="/play/" data-testid="play-own" style={{ flex: 1, height: 44, borderRadius: 12, border: '1px solid #3a3a42', color: '#e4e4ea', display: 'flex', alignItems: 'center', justifyContent: 'center', font: '700 15px var(--mf)', textDecoration: 'none' }}>Play your own match</Link>
+                <Link href="/play/" data-testid="play-own" style={{ flex: 1, height: 44, borderRadius: 12, border: '1px solid #3a3a42', color: '#e4e4ea', display: 'flex', alignItems: 'center', justifyContent: 'center', font: '700 15px var(--mf)', textDecoration: 'none' }}>{mySide ? 'Play again' : 'Play your own match'}</Link>
             )}
             {styleOpen && (
                 <StyleMenu
