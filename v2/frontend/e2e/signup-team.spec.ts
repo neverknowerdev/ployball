@@ -56,3 +56,21 @@ test('closing step 2 keeps the account; Play Now opens the team step again', asy
     await page.getByTestId('team-form').getByRole('button', { name: 'Create team', exact: true }).click();
     await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
 });
+
+test('after a practice match, Save your team signs up, creates the team from the practice and goes home', async ({ browser }) => {
+    const page = await newPlayer(browser);
+    await page.goto('/practice/');
+    await expect(page.getByTestId('player-me-0')).toBeVisible();
+    page.once('dialog', (d) => d.accept());
+    await page.getByTestId('give-up').click();
+    await page.getByTestId('save-team').click();
+    await fillSignUp(page);
+    await expect(page.getByTestId('team-form')).toBeVisible({ timeout: 30_000 });
+    const team = uniqueName('Practice FC');
+    await page.locator('#teamName').fill(team);
+    await page.getByTestId('team-form').getByRole('button', { name: 'Create team', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/, { timeout: 60_000 });
+    await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
+    // The practice team is used up once the real team exists.
+    expect(await page.evaluate(() => localStorage.getItem('ployball.practiceTeam'))).toBeNull();
+});

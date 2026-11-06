@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import GamePage, { type LocalMatch } from '@/app/game/GamePage';
 import { useSession } from '@/app/session';
 import { useAuthFlow } from '@/app/components/AuthFlow';
@@ -61,6 +62,7 @@ export default function PracticeMatch() {
 
 function PracticeRun({ me, guest, hasTeam, onAgain }: { me: LocalTeam; guest: boolean; hasTeam: boolean; onAgain: () => void }) {
     const { openSignIn } = useAuthFlow();
+    const router = useRouter();
     const game = useMemo(() => new LocalGame({
         me,
         bot: { name: 'Rookie Bot', color: botColor(me.color ?? 0), formation: 0 },
@@ -101,7 +103,8 @@ function PracticeRun({ me, guest, hasTeam, onAgain }: { me: LocalTeam; guest: bo
 
     const saveTeam = () => {
         writePracticeTeam({ ...readPracticeTeam(), color: me.color, formation: me.formation });
-        openSignIn();
+        // Once the team exists (or the account already had one), go home to play for real.
+        openSignIn({ onDone: (kind) => { if (kind === 'team' || kind === 'signin') router.push('/'); } });
     };
 
     const result = (g: GameView, close: () => void) => {
