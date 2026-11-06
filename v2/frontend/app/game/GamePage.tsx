@@ -435,7 +435,7 @@ export default function GamePage({ local }: { local?: LocalMatch } = {}) {
     };
 
     const handleSurrender = async () => {
-        if (!game || !confirm(local ? 'End this practice match?' : 'Give up this game? It counts as a 0:3 loss.')) return;
+        if (!game || !confirm(local ? 'End this practice match?' : game.turns_played === 0 ? 'Give up this game? No turn has been played yet, so it is not rated.' : 'Give up this game? It counts as a 0:3 loss.')) return;
         try {
             if (!local) await ensureSignedIn();
             ok(await source().surrender(game.id));
@@ -776,6 +776,7 @@ export default function GamePage({ local }: { local?: LocalMatch } = {}) {
                                                     </span>
                                                 ))}
                                             </div>
+                                            {mySide && (
                                             <div data-testid="key-hints" style={{ display: 'flex', gap: 12, alignItems: 'center', font: '500 11px/1 var(--mf)', color: '#8d8d99' }}>
                                                 {[['1-6', 'Select'], ['R T P S', 'Action'], ['Space', 'Cycle'], ['Enter', 'Ready'], ['Esc', 'Deselect']].map(([k, t]) => (
                                                     <span key={k} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -783,6 +784,7 @@ export default function GamePage({ local }: { local?: LocalMatch } = {}) {
                                                     </span>
                                                 ))}
                                             </div>
+                                            )}
                                         </div>
                                         {bannerEl}
                                         {pitchBox}
