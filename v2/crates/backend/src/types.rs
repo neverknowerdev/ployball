@@ -607,6 +607,88 @@ pub struct Team {
     /// Formation id (`0..FORMATIONS`: 2-2-1, 3-1-1, 1-3-1, 2-1-2) the team
     /// lines up in at kick-off; `None` means 0 (2-2-1).
     pub formation: Option<u8>,
+    /// Rated games and rating gained in the current calendar month, for the
+    /// monthly leaderboard. `None` (or an older month) means none yet.
+    pub month: Option<MonthStats>,
+}
+
+/// One team's rated games in a calendar month (UTC).
+#[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct MonthStats {
+    /// Year and month as `yyyymm`, e.g. 202611.
+    pub month: u32,
+    /// Rated games played this month, and how they ended.
+    pub games: u32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    /// Rating gained this month, counting only games the team started with
+    /// a settled rating (a new team finding its level doesn't count).
+    pub gain: i64,
+}
+
+/// Which teams the all-time board lists. The default lists every team.
+#[derive(CandidType, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct BoardFilter {
+    /// Only teams whose rating has settled (RD ≤ 110 as of now).
+    pub settled_only: bool,
+    /// Only teams with a rated game in the last 30 days.
+    pub active_only: bool,
+}
+
+/// A row of the all-time board.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct BoardEntry {
+    pub team: TeamView,
+    /// 1-based place in the filtered list.
+    pub rank: u64,
+    /// Rating settled as of now (RD ≤ 110 after idle growth).
+    pub settled: bool,
+    /// A rated game in the last 30 days.
+    pub active: bool,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct TeamBoard {
+    /// Teams that pass the filter.
+    pub total: u64,
+    pub entries: Vec<BoardEntry>,
+}
+
+/// A row of the monthly leaderboard.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct MonthlyEntry {
+    pub team: TeamView,
+    pub games: u32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    pub gain: i64,
+}
+
+/// The monthly leaderboard page: teams with enough rated games this month,
+/// by rating gained.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct MonthlyBoard {
+    /// `yyyymm` of the month shown.
+    pub month: u32,
+    /// Rated games a team needs this month to be listed.
+    pub min_games: u32,
+    /// Teams on the whole board (not just this page).
+    pub total: u64,
+    pub entries: Vec<MonthlyEntry>,
+}
+
+/// A team's place on the monthly leaderboard.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub struct MonthlyStanding {
+    /// `None` until the team has `min_games` rated games this month.
+    pub rank: Option<u64>,
+    pub games: u32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    pub gain: i64,
 }
 
 impl Team {

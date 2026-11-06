@@ -24,7 +24,7 @@ test('public lobby: browse, join, ask to start, confirm, watch live', async ({ b
     await guest.evaluate(() => ((window as unknown as { stayed?: boolean }).stayed = true));
     await guest.getByRole('link', { name: /Browse lobbies/ }).click();
     await expect(guest).toHaveURL(/\/lobbies\/$/);
-    await guest.getByRole('tab', { name: 'All' }).click();
+    await guest.getByRole('tab', { name: 'All', exact: true }).click();
     const item = guest.getByTestId('lobby-item').filter({ hasText: hostTeam });
     await expect(item).toContainText('Created just now');
     await item.getByRole('button', { name: 'Join' }).click();
@@ -164,7 +164,7 @@ test('private lobby with an invited team found by search', async ({ browser }) =
 
     // Not in the public list; the stranger is turned away at the link.
     await stranger.goto('/lobbies/');
-    await stranger.getByRole('tab', { name: 'All' }).click();
+    await stranger.getByRole('tab', { name: 'All', exact: true }).click();
     await expect(stranger.getByTestId('lobby-list')).not.toContainText(hostTeam);
     await stranger.goto(`/lobby/?code=${code}`);
     await expect(stranger.getByText(`This lobby is an invite for ${friendTeam}`)).toBeVisible();

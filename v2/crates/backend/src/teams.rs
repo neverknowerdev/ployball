@@ -74,6 +74,7 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
         rated_at: None,
         color,
         formation,
+        month: None,
     };
     s.put_team(team);
     s.team_names.insert(key, id);
@@ -190,26 +191,164 @@ pub fn team_view(s: &Store, id: TeamId) -> Option<TeamView> {
     s.team(id).map(|t| view_of(s, &t))
 }
 
-/// Teams ordered by rating (then fewer games, then older). A full scan is fine
-/// for a PoC; a sorted index can replace it when the pool grows.
-pub fn leaderboard(s: &Store, offset: u64, limit: u64) -> Vec<TeamView> {
-    let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).collect();
-    teams.sort_by(|a, b| b.rating.cmp(&a.rating).then(b.wins.cmp(&a.wins)).then(a.id.cmp(&b.id)));
-    teams.iter().skip(offset as usize).take(limit.min(100) as usize).map(|t| view_of(s, t)).collect()
+/// A team is ranked once its rating has settled (no "?", RD at most 110)
+/// and it played a rated game in the last `RANKED_ACTIVE_DAYS`. Unplayed,
+/// still-settling and idle teams keep their rating but get no place, so one
+/// lucky win, never playing or stopping playing can't hold a spot.
+pub const RANKED_ACTIVE_DAYS: u64 = 30;
+
+pub fn is_ranked(t: &Team, now: Timestamp) -> bool {
+    is_settled(t, now) && is_active(t, now)
 }
 
-/// 1-based place on the leaderboard (same order as `leaderboard`).
-pub fn rank(s: &Store, team_id: TeamId) -> Option<u64> {
+/// Rating settled as of now: RD grows while a team is idle.
+pub fn is_settled(t: &Team, now: Timestamp) -> bool {
+    t.glicko.is_some() && !t.rating_at(now).is_provisional()
+}
+
+/// A rated game in the last `RANKED_ACTIVE_DAYS`.
+pub fn is_active(t: &Team, now: Timestamp) -> bool {
+    t.rated_at.is_some_and(|at| now.saturating_sub(at) <= RANKED_ACTIVE_DAYS * 86_400 * 1_000_000_000)
+}
+
+/// Settled and active only: the strict board.
+pub const RANKED: BoardFilter = BoardFilter { settled_only: true, active_only: true };
+
+fn passes(t: &Team, now: Timestamp, f: BoardFilter) -> bool {
+    (!f.settled_only || is_settled(t, now)) && (!f.active_only || is_active(t, now))
+}
+
+type BoardKey = (bool, std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, u64, u64, TeamId);
+
+/// Board order: teams that have played come first, then rating, then the
+/// record (more wins, more draws, fewer losses), then the surer rating
+/// (lower RD as of now), then the older team.
+fn board_key(t: &Team, now: Timestamp) -> BoardKey {
+    use std::cmp::Reverse;
+    (t.games == 0, Reverse(t.rating), Reverse(t.wins), Reverse(t.draws), t.losses, t.rating_at(now).deviation_display(), t.id)
+}
+
+/// The all-time board: teams that pass `filter`, in board order, each
+/// marked settled/active. A full scan is fine for a PoC; a sorted index can
+/// replace it when the pool grows.
+pub fn leaderboard(s: &Store, now: Timestamp, filter: BoardFilter, offset: u64, limit: u64) -> TeamBoard {
+    let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).filter(|t| passes(t, now, filter)).collect();
+    teams.sort_by_key(|t| board_key(t, now));
+    let entries = teams
+        .iter()
+        .enumerate()
+        .skip(offset as usize)
+        .take(limit.min(100) as usize)
+        .map(|(i, t)| BoardEntry { team: view_of(s, t), rank: i as u64 + 1, settled: is_settled(t, now), active: is_active(t, now) })
+        .collect();
+    TeamBoard { total: teams.len() as u64, entries }
+}
+
+/// 1-based place on the board with `filter` (same order as `leaderboard`);
+/// `None` for an unknown team or one the filter leaves out.
+pub fn rank(s: &Store, now: Timestamp, filter: BoardFilter, team_id: TeamId) -> Option<u64> {
     let me = s.team(team_id)?;
-    let ahead = s
+    if !passes(&me, now, filter) {
+        return None;
+    }
+    let key = board_key(&me, now);
+    let ahead = s.teams.values().filter(|t| passes(&t.0, now, filter) && board_key(&t.0, now) < key).count() as u64;
+    Some(ahead + 1)
+}
+
+/// Rated games a team needs in a month to appear on the monthly board.
+pub const MONTHLY_MIN_GAMES: u32 = 5;
+
+/// `yyyymm` of a timestamp (UTC).
+pub fn month_of(now: Timestamp) -> u32 {
+    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
+    let z = (now / (86_400 * 1_000_000_000)) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    (y * 100 + m) as u32
+}
+
+/// This month's stats of a team (zero if it hasn't played a rated game yet).
+pub fn month_stats(t: &Team, now: Timestamp) -> MonthStats {
+    let month = month_of(now);
+    t.month.filter(|m| m.month == month).unwrap_or(MonthStats { month, ..Default::default() })
+}
+
+/// Adds one rated game to the team's month. `settled` is whether the team's
+/// rating had settled before the game; only then does the change count.
+pub fn record_month(t: &mut Team, now: Timestamp, outcome: Outcome, settled: bool, before: u64, after: u64) {
+    let mut m = month_stats(t, now);
+    m.games += 1;
+    match outcome {
+        Outcome::Win => m.wins += 1,
+        Outcome::Draw => m.draws += 1,
+        Outcome::Loss => m.losses += 1,
+    }
+    if settled {
+        m.gain += after as i64 - before as i64;
+    }
+    t.month = Some(m);
+}
+
+type MonthKey = (std::cmp::Reverse<i64>, std::cmp::Reverse<u32>, std::cmp::Reverse<u32>, u32, std::cmp::Reverse<u32>, std::cmp::Reverse<u64>, TeamId);
+
+/// Monthly order: rating gained, then this month's record (more wins, more
+/// draws, fewer losses), then more games, then rating, then older team.
+fn month_key(t: &Team, m: &MonthStats) -> MonthKey {
+    use std::cmp::Reverse;
+    (Reverse(m.gain), Reverse(m.wins), Reverse(m.draws), m.losses, Reverse(m.games), Reverse(t.rating), t.id)
+}
+
+fn monthly_rows(s: &Store, now: Timestamp) -> Vec<(Team, MonthStats)> {
+    let mut rows: Vec<(Team, MonthStats)> = s
         .teams
         .values()
-        .filter(|t| {
-            let t = &t.0;
-            (t.rating, t.wins, std::cmp::Reverse(t.id)) > (me.rating, me.wins, std::cmp::Reverse(me.id))
+        .map(|t| {
+            let m = month_stats(&t.0, now);
+            (t.0, m)
         })
-        .count() as u64;
-    Some(ahead + 1)
+        .filter(|(_, m)| m.games >= MONTHLY_MIN_GAMES)
+        .collect();
+    rows.sort_by_key(|(t, m)| month_key(t, m));
+    rows
+}
+
+pub fn monthly_leaderboard(s: &Store, now: Timestamp, offset: u64, limit: u64) -> MonthlyBoard {
+    let rows = monthly_rows(s, now);
+    MonthlyBoard {
+        month: month_of(now),
+        min_games: MONTHLY_MIN_GAMES,
+        total: rows.len() as u64,
+        entries: rows
+            .iter()
+            .skip(offset as usize)
+            .take(limit.min(100) as usize)
+            .map(|(t, m)| MonthlyEntry { team: view_of(s, t), games: m.games, wins: m.wins, draws: m.draws, losses: m.losses, gain: m.gain })
+            .collect(),
+    }
+}
+
+pub fn monthly_standing(s: &Store, now: Timestamp, team_id: TeamId) -> Option<MonthlyStanding> {
+    let me = s.team(team_id)?;
+    let m = month_stats(&me, now);
+    let rank = (m.games >= MONTHLY_MIN_GAMES).then(|| {
+        let key = month_key(&me, &m);
+        let ahead = s
+            .teams
+            .values()
+            .filter(|t| {
+                let o = month_stats(&t.0, now);
+                o.games >= MONTHLY_MIN_GAMES && month_key(&t.0, &o) < key
+            })
+            .count() as u64;
+        ahead + 1
+    });
+    Some(MonthlyStanding { rank, games: m.games, wins: m.wins, draws: m.draws, losses: m.losses, gain: m.gain })
 }
 
 /// Whether a team name can be used, for the live check in the name fields.
@@ -232,7 +371,10 @@ pub fn search(s: &Store, query: &str, limit: u64) -> Vec<TeamView> {
     let q = query.trim().to_lowercase();
     let limit = limit.min(50) as usize;
     if q.is_empty() {
-        return leaderboard(s, 0, limit as u64);
+        // No query: every team (ranked or not) by rating, for the invite picker.
+        let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).collect();
+        teams.sort_by_key(|t| board_key(t, 0)); // order only; RD as of the last game is fine here
+        return teams.iter().take(limit).map(|t| view_of(s, t)).collect();
     }
     let mut hits: Vec<TeamView> = s
         .team_names
