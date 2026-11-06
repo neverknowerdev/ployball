@@ -368,12 +368,15 @@ pub fn goal_line_x(side: Side) -> u8 {
 }
 
 /// Whether a tackle from `from` may end on `to` (a straight or diagonal line
-/// is assumed). A keeper's 2-cell tackle only runs along its own goal line.
+/// is assumed). `to == from` is a "tackle here": the player stays and contests
+/// the cell with tackle odds. A keeper's 2-cell tackle only runs along its own
+/// goal line.
 pub fn tackle_reaches(role: Role, side: Side, from: Pos, to: Pos) -> bool {
     let dx = to.x as i32 - from.x as i32;
     let dy = to.y as i32 - from.y as i32;
     let steps = dx.abs().max(dy.abs());
-    if steps < 1 || steps > reach(role, MoveType::Tackle) {
+    let max = reach(role, MoveType::Tackle);
+    if max < 1 || steps > max {
         return false;
     }
     if role == Role::Keeper && steps == 2 {
@@ -383,10 +386,11 @@ pub fn tackle_reaches(role: Role, side: Side, from: Pos, to: Pos) -> bool {
     true
 }
 
-/// A midfielder is off balance after any tackle, a defender after a 2-cell one.
+/// A midfielder is off balance after any moving tackle, a defender after a
+/// 2-cell one. A tackle here (0 steps) never unbalances.
 pub fn tackle_unbalances(role: Role, steps: i32) -> bool {
     match role {
-        Role::Midfielder => steps >= 1,
+        Role::Midfielder => steps >= 1, // a tackle here (0) does not
         Role::Defender => steps >= 2,
         _ => false,
     }
@@ -465,9 +469,10 @@ pub(crate) fn path_to(from: Pos, tx: i32, ty: i32, move_type: MoveType) -> Vec<P
 }
 
 /// Every cell a player could end a move of this type on, ignoring other
-/// players: reach by role, the keeper's goal-line rule, field edges. Never
-/// the player's own cell (except the penalty keeper's save), and a shot only
-/// ends in the opponent's net.
+/// players: reach by role, the keeper's goal-line rule, field edges. The
+/// player's own cell is a target only for a tackle (a "tackle here", for roles
+/// that can tackle) and for the penalty keeper's save; a shot only ends in the
+/// opponent's net.
 pub fn move_targets(board: &Board, side: Side, player_id: u8, move_type: MoveType) -> Vec<Pos> {
     let team = team_of(board, side);
     let Some(&current) = team.get(player_id as usize) else {
@@ -480,6 +485,9 @@ pub fn move_targets(board: &Board, side: Side, player_id: u8, move_type: MoveTyp
     let role = role_of(board, side, player_id);
     let d = reach(role, move_type);
     let mut cells = Vec::new();
+    if move_type == MoveType::Tackle && tackle_reaches(role, side, current, current) {
+        cells.push(current);
+    }
     for (sx, sy) in [(0, -1), (1, 0), (0, 1), (-1, 0), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
         for cell in path_to(current, current.x as i32 + sx * d, current.y as i32 + sy * d, move_type) {
             if move_type == MoveType::Tackle && !tackle_reaches(role, side, current, cell) {
@@ -600,10 +608,17 @@ pub fn validate_moves(board: &Board, side: Side, moves: &[Move]) -> Result<(), M
             return Err(err(side, pid, "moves must be straight or diagonal"));
         }
         let max = reach(role_of(board, side, id), m.move_type);
-        if steps < 1 || steps > max {
-            return Err(err(side, pid, format!("{:?} distance must be 1..={} (a move cannot target the player's own cell)", m.move_type, max)));
+        let min = if m.move_type == MoveType::Tackle { 0 } else { 1 };
+        if steps < min || steps > max {
+            let why = if m.move_type == MoveType::Tackle {
+                format!("Tackle distance must be 0..={} (0 tackles in place)", max)
+            } else {
+                format!("{:?} distance must be 1..={} (only a tackle may target the player's own cell)", m.move_type, max)
+            };
+            return Err(err(side, pid, why));
         }
-        if path(m.from, m.to, m.move_type).last() != Some(&m.to) {
+        // A tackle here has an empty path and stays on its own (in-field) cell.
+        if steps > 0 && path(m.from, m.to, m.move_type).last() != Some(&m.to) {
             return Err(err(side, pid, "target is outside the field"));
         }
         if m.move_type == MoveType::Tackle && !tackle_reaches(role_of(board, side, id), side, m.from, m.to) {
@@ -1008,8 +1023,11 @@ mod tests {
         assert!(validate_moves(&b, Side::Team1, &[mv(4, MoveType::Run, (6, 7), (8, 5))]).is_err());
         // Two players to one cell.
         assert!(validate_moves(&b, Side::Team1, &[mv(3, MoveType::Run, (6, 3), (6, 5)), mv(4, MoveType::Run, (6, 7), (6, 5))]).is_err());
-        // No move may target the player's own cell: a tackle or a run must move.
-        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Tackle, (1, 5), (1, 5))]).is_err());
+        // Only a tackle may target the player's own cell (tackle here); a run must move.
+        assert!(validate_moves(&b, Side::Team1, &[mv(0, MoveType::Tackle, (1, 5), (1, 5))]).is_ok());
+        assert!(validate_moves(&b, Side::Team1, &[mv(1, MoveType::Tackle, (4, 2), (4, 2))]).is_ok());
+        assert!(validate_moves(&b, Side::Team1, &[mv(3, MoveType::Tackle, (6, 3), (6, 3))]).is_ok());
+        assert!(validate_moves(&b, Side::Team2, &[mv(5, MoveType::Tackle, (10, 5), (10, 5))]).is_err());
         assert!(validate_moves(&b, Side::Team1, &[mv(1, MoveType::Run, (4, 2), (4, 2))]).is_err());
         assert!(validate_moves(&b, Side::Team1, &[mv(5, MoveType::Pass, (8, 5), (8, 5))]).is_err());
         assert!(validate_moves(&b, Side::Team1, &[mv(5, MoveType::Shot, (8, 5), (8, 5))]).is_err());
@@ -1319,10 +1337,11 @@ mod tests {
         assert!(!cells.iter().any(|c| c.x == 0));
         let mut keeper = move_targets(&b, Side::Team1, 0, MoveType::Tackle);
         keeper.sort_by_key(|p| (p.x, p.y));
-        let expect = [(1, 3), (1, 4), (1, 6), (1, 7), (2, 4), (2, 5), (2, 6)];
+        // Keeper tackles also include its own cell (tackle here).
+        let expect = [(1, 3), (1, 4), (1, 5), (1, 6), (1, 7), (2, 4), (2, 5), (2, 6)];
         assert_eq!(keeper, expect.iter().map(|&(x, y)| Pos::new(x, y)).collect::<Vec<_>>());
         assert!(move_targets(&b, Side::Team1, 5, MoveType::Tackle).is_empty());
-        assert_eq!(move_targets(&b, Side::Team1, 1, MoveType::Tackle).len(), 16);
+        assert_eq!(move_targets(&b, Side::Team1, 1, MoveType::Tackle).len(), 17);
     }
 
     #[test]
@@ -1453,19 +1472,89 @@ mod tests {
     }
 
     #[test]
-    fn no_move_targets_the_players_own_cell() {
+    fn only_a_tackle_may_target_the_players_own_cell() {
         for f in 0..FORMATIONS {
             let b = start_positions_for(Side::Team1, f, f);
             for side in [Side::Team1, Side::Team2] {
                 for id in 0..PLAYERS_PER_TEAM as u8 {
                     let at = team_of(&b, side)[id as usize];
+                    let can_tackle = reach(role_of(&b, side, id), MoveType::Tackle) > 0;
                     for t in [MoveType::Run, MoveType::Tackle, MoveType::Pass, MoveType::Shot] {
-                        assert!(!move_targets(&b, side, id, t).contains(&at), "{side:?} {id} {t:?}");
-                        assert!(validate_moves(&b, side, &[Move { player_id: id, move_type: t, from: at, to: at }]).is_err(), "{side:?} {id} {t:?}");
+                        let own = t == MoveType::Tackle && can_tackle;
+                        assert_eq!(move_targets(&b, side, id, t).contains(&at), own, "{side:?} {id} {t:?}");
+                        let here = Move { player_id: id, move_type: t, from: at, to: at };
+                        // The ball holder has no tackle; everyone else may tackle here if the role can.
+                        assert_eq!(validate_moves(&b, side, &[here]).is_ok(), own && modes_for(&b, side, id).contains(&t), "{side:?} {id} {t:?}");
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn off_balance_players_cannot_tackle_here() {
+        let b = new_game_board();
+        let t2 = [mv(3, MoveType::Tackle, (11, 3), (10, 3))];
+        let n = resolve_turn(&b, &[], &t2, live(&mut no_rolls())).board;
+        assert!(is_off_balance(&n, Side::Team2, 3));
+        assert!(validate_moves(&n, Side::Team2, &[mv(3, MoveType::Tackle, (10, 3), (10, 3))]).is_err());
+    }
+
+    #[test]
+    fn tackle_here_beats_a_carrier_running_into_the_cell_at_80() {
+        let mut b = new_game_board();
+        b.team2[3] = Pos::new(9, 5);
+        let run = [mv(5, MoveType::Run, (8, 5), (9, 5))];
+        let here = [mv(3, MoveType::Tackle, (9, 5), (9, 5))];
+        let out = resolve_turn(&b, &run, &here, live(&mut || 79));
+        assert_eq!((out.clashes[0].roll, out.clashes[0].chance, out.clashes[0].winner), (79, 80, Side::Team2));
+        assert_eq!(out.board.ball_owner, Some(Side::Team2));
+        let out = resolve_turn(&b, &run, &here, live(&mut || 80));
+        assert_eq!((out.clashes[0].chance, out.clashes[0].winner), (80, Side::Team1));
+        assert_eq!(out.board.team2[3], Pos::new(9, 5));
+        // Tackling here never unbalances, win or lose.
+        assert_eq!(out.board.off_balance, None);
+        // Idle, the same defender only has 30%.
+        let out = resolve_turn(&b, &run, &[], live(&mut || 30));
+        assert_eq!(out.clashes[0].chance, 30);
+        assert_eq!(out.clashes[0].winner, Side::Team1);
+    }
+
+    #[test]
+    fn tackle_here_intercepts_a_pass_through_its_cell() {
+        let mut b = new_game_board();
+        b.team2[3] = Pos::new(9, 5);
+        let pass = [mv(5, MoveType::Pass, (8, 5), (11, 5))];
+        let here = [mv(3, MoveType::Tackle, (9, 5), (9, 5))];
+        let out = resolve_turn(&b, &pass, &here, live(&mut || 79));
+        assert_eq!(out.board.ball, Pos::new(9, 5));
+        assert_eq!(out.board.ball_owner, Some(Side::Team2));
+        assert_eq!((out.clashes[0].chance, out.clashes[0].winner), (80, Side::Team2));
+        let out = resolve_turn(&b, &pass, &here, live(&mut || 80));
+        assert_eq!(out.board.ball, Pos::new(11, 5));
+        // A shot has the usual -10 on top.
+        let mut s = new_game_board();
+        s.team1[5] = Pos::new(12, 5);
+        s.ball = Pos::new(12, 5);
+        s.team2[4] = Pos::new(14, 5);
+        let shot = [mv(5, MoveType::Shot, (12, 5), (16, 5))];
+        let here = [mv(4, MoveType::Tackle, (14, 5), (14, 5))];
+        let out = resolve_turn(&s, &shot, &here, live(&mut || 0));
+        assert_eq!(out.clashes[0].chance, ODDS_TACKLE - SHOT_MALUS);
+    }
+
+    #[test]
+    fn tackle_here_with_nobody_arriving_changes_nothing() {
+        let b = new_game_board();
+        let here = [mv(3, MoveType::Tackle, (11, 3), (11, 3)), mv(1, MoveType::Tackle, (13, 2), (13, 2)), mv(0, MoveType::Tackle, (15, 5), (15, 5))];
+        let out = resolve_turn(&b, &[], &here, live(&mut no_rolls()));
+        assert_eq!(out.board, b);
+        assert!(out.clashes.is_empty());
+        assert_eq!(out.board.off_balance, None);
+        // A teammate cannot run onto a cell where a teammate tackles here.
+        let clash = [mv(3, MoveType::Tackle, (11, 3), (11, 3)), mv(4, MoveType::Run, (11, 7), (11, 3))];
+        assert!(validate_moves(&b, Side::Team2, &clash).is_err());
+        assert!(!tackle_unbalances(Role::Midfielder, 0) && !tackle_unbalances(Role::Defender, 0));
     }
 
     #[test]

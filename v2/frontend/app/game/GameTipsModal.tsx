@@ -60,7 +60,7 @@ export default function GameTipsModal({ isOpen, onClose, isConnected, mySide }: 
                     </div>
                     <div className="flex items-start gap-2">
                         <span className="font-semibold text-blue-600">4.</span>
-                        <span><span className="font-semibold text-orange-600">Run</span> is for every player; players you do not move stay put. <span className="font-semibold text-red-600">Tackle</span> is for players without the ball (not forwards, and not while <span className="font-semibold text-violet-600">off balance</span>). <span className="font-semibold text-blue-600">Pass/Shot</span> is for the player with the ball. Reach depends on the role, and only a shot can score.</span>
+                        <span><span className="font-semibold text-orange-600">Run</span> is for every player; players you do not move stay put. <span className="font-semibold text-red-600">Tackle</span> is for players without the ball (not forwards, and not while <span className="font-semibold text-violet-600">off balance</span>); in Tackle mode, <span className="font-semibold text-red-600">Stay and tackle</span> tackles on the player&apos;s own cell. <span className="font-semibold text-blue-600">Pass/Shot</span> is for the player with the ball. Reach depends on the role, and only a shot can score.</span>
                     </div>
                     <div className="flex items-start gap-2">
                         <span className="font-semibold text-blue-600">4a.</span>
