@@ -203,18 +203,18 @@ pub fn is_ranked(t: &Team, now: Timestamp) -> bool {
     active && t.glicko.is_some() && !t.rating_at(now).is_provisional()
 }
 
-/// Leaderboard order: rating, then the surer rating (lower RD), then more
-/// games, then the older team.
-fn board_key(t: &Team) -> (std::cmp::Reverse<u64>, u64, std::cmp::Reverse<u64>, TeamId) {
+/// Leaderboard order: rating, then the surer rating (lower RD as of now),
+/// then more games, then the older team.
+fn board_key(t: &Team, now: Timestamp) -> (std::cmp::Reverse<u64>, u64, std::cmp::Reverse<u64>, TeamId) {
     use std::cmp::Reverse;
-    (Reverse(t.rating), t.glicko.unwrap_or_default().deviation_display(), Reverse(t.games), t.id)
+    (Reverse(t.rating), t.rating_at(now).deviation_display(), Reverse(t.games), t.id)
 }
 
 /// Ranked teams in leaderboard order. A full scan is fine for a PoC; a
 /// sorted index can replace it when the pool grows.
 pub fn leaderboard(s: &Store, now: Timestamp, offset: u64, limit: u64) -> Vec<TeamView> {
     let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).filter(|t| is_ranked(t, now)).collect();
-    teams.sort_by_key(board_key);
+    teams.sort_by_key(|t| board_key(t, now));
     teams.iter().skip(offset as usize).take(limit.min(100) as usize).map(|t| view_of(s, t)).collect()
 }
 
@@ -230,8 +230,8 @@ pub fn rank(s: &Store, now: Timestamp, team_id: TeamId) -> Option<u64> {
     if !is_ranked(&me, now) {
         return None;
     }
-    let key = board_key(&me);
-    let ahead = s.teams.values().filter(|t| is_ranked(&t.0, now) && board_key(&t.0) < key).count() as u64;
+    let key = board_key(&me, now);
+    let ahead = s.teams.values().filter(|t| is_ranked(&t.0, now) && board_key(&t.0, now) < key).count() as u64;
     Some(ahead + 1)
 }
 
@@ -344,7 +344,7 @@ pub fn search(s: &Store, query: &str, limit: u64) -> Vec<TeamView> {
     if q.is_empty() {
         // No query: every team (ranked or not) by rating, for the invite picker.
         let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).collect();
-        teams.sort_by_key(board_key);
+        teams.sort_by_key(|t| board_key(t, 0)); // order only; RD as of the last game is fine here
         return teams.iter().take(limit).map(|t| view_of(s, t)).collect();
     }
     let mut hits: Vec<TeamView> = s

@@ -1817,3 +1817,15 @@ fn a_rating_that_drifts_unsettled_while_idle_loses_its_place() {
     // A few idle days push RD past 110.
     assert_eq!(state::with(|s| teams::rank(s, T0 + 3 * day, ta)), None);
 }
+
+#[test]
+fn the_rd_tie_break_counts_idle_time() {
+    let (_a, _b, ta, tb) = setup_two_teams();
+    let day = 86_400 * SECOND;
+    // ta last played 29 days ago with RD 60 (about 82 now); tb just played with RD 70.
+    set_glicko(ta, 1600, 60.0, T0);
+    set_glicko(tb, 1600, 70.0, T0 + 29 * day);
+    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0 + 29 * day, 0, 10)).iter().map(|t| t.id).collect();
+    assert_eq!(board, vec![tb, ta]);
+    assert_eq!(state::with(|s| teams::rank(s, T0 + 29 * day, tb)), Some(1));
+}
