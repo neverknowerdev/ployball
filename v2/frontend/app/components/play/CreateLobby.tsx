@@ -16,7 +16,7 @@ type EloFilter = 'any' | 'near' | 'custom';
 const DEFAULT_NEAR = 150n;
 
 export function CreateLobby() {
-    const { team, session, isConnected, settings, ensureSignedIn } = useSession();
+    const { team, session, isConnected, settings, ensureSignedIn, ready } = useSession();
     const { go } = usePlayNav();
     // The range is a canister setting, so a rating rescale needs no deploy.
     const NEAR = settings?.lobby_near_rating ?? DEFAULT_NEAR;
@@ -112,7 +112,7 @@ export function CreateLobby() {
             )}
 
             {error && <p className="mb-3 text-sm text-bad" role="alert">{error}</p>}
-            <Button className="w-full" onClick={create} disabled={busy || (signedIn && !team)} data-testid="create-lobby">
+            <Button className="w-full" onClick={create} disabled={busy || !ready || (signedIn && !team)} data-testid="create-lobby">
                 {busy ? 'Creating…' : isPublic ? 'Create public lobby' : 'Create private lobby'}
             </Button>
             {signedIn && !team && <p className="mt-2 text-center text-xs text-ink-3">Create your team on the home page first.</p>}
