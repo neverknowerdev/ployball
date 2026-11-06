@@ -449,13 +449,23 @@ type MonthlyBoard = record {
   min_games : nat32;
 };
 // A row of the monthly leaderboard.
-type MonthlyEntry = record { gain : int64; team : TeamView; games : nat32 };
+type MonthlyEntry = record {
+  gain : int64;
+  team : TeamView;
+  wins : nat32;
+  losses : nat32;
+  games : nat32;
+  draws : nat32;
+};
 // A team's place on the monthly leaderboard.
 type MonthlyStanding = record {
   gain : int64;
   // `None` until the team has `min_games` rated games this month.
   rank : opt nat64;
+  wins : nat32;
+  losses : nat32;
   games : nat32;
+  draws : nat32;
 };
 type Move = record {
   to : Pos;

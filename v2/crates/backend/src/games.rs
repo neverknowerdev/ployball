@@ -319,10 +319,15 @@ fn is_rated(s: &Store, game: &Game, now: Timestamp, status: GameStatus) -> bool 
 
 fn apply_ratings(game: &mut Game, t1: &mut Team, t2: &mut Team, now: Timestamp) {
     let (r1, r2) = rating::rate_game(t1.rating_at(now), t2.rating_at(now), game.score1, game.score2);
-    for (t, r) in [(&mut *t1, r1), (&mut *t2, r2)] {
+    for (t, r, side) in [(&mut *t1, r1, Side::Team1), (&mut *t2, r2, Side::Team2)] {
+        let outcome = match game.winner {
+            None => Outcome::Draw,
+            Some(w) if w == side => Outcome::Win,
+            Some(_) => Outcome::Loss,
+        };
         // Settled as of now: a long break can make a settled rating provisional again.
         let settled = t.glicko.is_some() && !t.rating_at(now).is_provisional();
-        crate::teams::record_month(t, now, settled, t.rating, r.display());
+        crate::teams::record_month(t, now, outcome, settled, t.rating, r.display());
         t.glicko = Some(r);
         t.rated_at = Some(now);
         t.rating = r.display();

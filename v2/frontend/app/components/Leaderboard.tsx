@@ -13,8 +13,20 @@ type Tab = 'month' | 'all';
 interface Row {
     team: TeamView;
     value: string;
+    /** Wins, draws, losses (this month on the monthly board). */
+    wdl?: [number, number, number];
     sub?: string;
     valueClass?: string;
+}
+
+/** "12W 2D 1L" in green, grey and red. */
+function Record({ wdl }: { wdl: [number, number, number] }) {
+    const [w, d, l] = wdl;
+    return (
+        <span className="tabular-nums" title={`${w} won, ${d} drawn, ${l} lost`}>
+            <span className="text-green-700">{w}W</span> <span>{d}D</span> <span className="text-red-600">{l}L</span>
+        </span>
+    );
 }
 
 interface LeaderboardProps {
@@ -32,10 +44,6 @@ function gainText(gain: bigint | number): string {
 function gainClass(gain: bigint | number): string {
     const g = Number(gain);
     return g > 0 ? 'text-green-700' : g < 0 ? 'text-red-600' : 'text-gray-500';
-}
-
-function plural(n: number, word: string): string {
-    return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
 // The home page board: a few lines, this month by default, all-time next to it.
@@ -68,7 +76,8 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                     team: e.team,
                     value: gainText(e.gain),
                     valueClass: gainClass(e.gain),
-                    sub: plural(e.games, 'game'),
+                    wdl: [e.wins, e.draws, e.losses],
+                    sub: 'this month',
                 })));
                 setTotal(Number(board.total));
                 setMinGames(board.min_games);
@@ -80,7 +89,7 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                     userTeamId !== undefined ? b.team_rank(userTeamId) : Promise.resolve(undefined),
                 ]);
                 if (stale()) return;
-                setRows(teams.map((t) => ({ team: t, value: formatRating(t) })));
+                setRows(teams.map((t) => ({ team: t, value: formatRating(t), wdl: [Number(t.wins), Number(t.draws), Number(t.losses)] })));
                 setTotal(Number(count));
                 setMine({ rank: rank ?? undefined });
             }
@@ -116,6 +125,7 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
         let value = '';
         let valueClass = '';
         let note: string;
+        let wdl: [number, number, number] | undefined;
         if (tab === 'month') {
             const m = mine.month;
             const games = m?.games ?? 0;
@@ -123,19 +133,21 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                 pos = String(mine.rank);
                 value = gainText(m.gain);
                 valueClass = gainClass(m.gain);
-                note = plural(games, 'game');
+                wdl = [m.wins, m.draws, m.losses];
+                note = 'this month';
             } else {
                 note = `${games} of ${minGames} games this month`;
             }
         } else if (mine.rank !== undefined) {
             pos = String(mine.rank);
             value = formatRating(userTeam);
-            note = 'All time';
+            wdl = [Number(userTeam.wins), Number(userTeam.draws), Number(userTeam.losses)];
+            note = '';
         } else {
             value = formatRating(userTeam);
             note = userTeam.provisional ? 'Unranked: rating still settling' : 'Unranked: play a rated game to get back on';
         }
-        ownRow = line({ team: userTeam, value, valueClass, sub: note }, pos, true);
+        ownRow = line({ team: userTeam, value, valueClass, wdl, sub: note }, pos, true);
     }
 
     function line(row: Row, pos: string, own: boolean) {
@@ -156,7 +168,13 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                         <span className="shrink-0 cursor-help text-sm" title={countryName(team.country)}>{countryFlag(team.country)}</span>
                         <ChainBadge chain={team.home_chain} className="shrink-0" />
                     </span>
-                    {row.sub && <span className="block text-[11px] leading-tight text-gray-500">{row.sub}</span>}
+                    {(row.wdl || row.sub) && (
+                        <span className="block text-[11px] leading-tight text-gray-500">
+                            {row.wdl && <Record wdl={row.wdl} />}
+                            {row.wdl && row.sub ? ' · ' : ''}
+                            {row.sub}
+                        </span>
+                    )}
                 </span>
                 {row.value && (
                     <span className={`shrink-0 text-sm font-semibold tabular-nums ${row.valueClass ?? ''}`} title={tab === 'all' ? formatRatingRange(team) : undefined}>

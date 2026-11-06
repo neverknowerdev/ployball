@@ -203,11 +203,13 @@ pub fn is_ranked(t: &Team, now: Timestamp) -> bool {
     active && t.glicko.is_some() && !t.rating_at(now).is_provisional()
 }
 
-/// Leaderboard order: rating, then the surer rating (lower RD as of now),
-/// then more games, then the older team.
-fn board_key(t: &Team, now: Timestamp) -> (std::cmp::Reverse<u64>, u64, std::cmp::Reverse<u64>, TeamId) {
+type BoardKey = (std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, u64, u64, TeamId);
+
+/// Leaderboard order: rating, then the record (more wins, more draws, fewer
+/// losses), then the surer rating (lower RD as of now), then the older team.
+fn board_key(t: &Team, now: Timestamp) -> BoardKey {
     use std::cmp::Reverse;
-    (Reverse(t.rating), t.rating_at(now).deviation_display(), Reverse(t.games), t.id)
+    (Reverse(t.rating), Reverse(t.wins), Reverse(t.draws), t.losses, t.rating_at(now).deviation_display(), t.id)
 }
 
 /// Ranked teams in leaderboard order. A full scan is fine for a PoC; a
@@ -260,19 +262,27 @@ pub fn month_stats(t: &Team, now: Timestamp) -> MonthStats {
 
 /// Adds one rated game to the team's month. `settled` is whether the team's
 /// rating had settled before the game; only then does the change count.
-pub fn record_month(t: &mut Team, now: Timestamp, settled: bool, before: u64, after: u64) {
+pub fn record_month(t: &mut Team, now: Timestamp, outcome: Outcome, settled: bool, before: u64, after: u64) {
     let mut m = month_stats(t, now);
     m.games += 1;
+    match outcome {
+        Outcome::Win => m.wins += 1,
+        Outcome::Draw => m.draws += 1,
+        Outcome::Loss => m.losses += 1,
+    }
     if settled {
         m.gain += after as i64 - before as i64;
     }
     t.month = Some(m);
 }
 
-/// Monthly order: rating gained, then more games, then rating, then older team.
-fn month_key(t: &Team, m: &MonthStats) -> (std::cmp::Reverse<i64>, std::cmp::Reverse<u32>, std::cmp::Reverse<u64>, TeamId) {
+type MonthKey = (std::cmp::Reverse<i64>, std::cmp::Reverse<u32>, std::cmp::Reverse<u32>, u32, std::cmp::Reverse<u32>, std::cmp::Reverse<u64>, TeamId);
+
+/// Monthly order: rating gained, then this month's record (more wins, more
+/// draws, fewer losses), then more games, then rating, then older team.
+fn month_key(t: &Team, m: &MonthStats) -> MonthKey {
     use std::cmp::Reverse;
-    (Reverse(m.gain), Reverse(m.games), Reverse(t.rating), t.id)
+    (Reverse(m.gain), Reverse(m.wins), Reverse(m.draws), m.losses, Reverse(m.games), Reverse(t.rating), t.id)
 }
 
 fn monthly_rows(s: &Store, now: Timestamp) -> Vec<(Team, MonthStats)> {
@@ -299,7 +309,7 @@ pub fn monthly_leaderboard(s: &Store, now: Timestamp, offset: u64, limit: u64) -
             .iter()
             .skip(offset as usize)
             .take(limit.min(100) as usize)
-            .map(|(t, m)| MonthlyEntry { team: view_of(s, t), games: m.games, gain: m.gain })
+            .map(|(t, m)| MonthlyEntry { team: view_of(s, t), games: m.games, wins: m.wins, draws: m.draws, losses: m.losses, gain: m.gain })
             .collect(),
     }
 }
@@ -319,7 +329,7 @@ pub fn monthly_standing(s: &Store, now: Timestamp, team_id: TeamId) -> Option<Mo
             .count() as u64;
         ahead + 1
     });
-    Some(MonthlyStanding { rank, games: m.games, gain: m.gain })
+    Some(MonthlyStanding { rank, games: m.games, wins: m.wins, draws: m.draws, losses: m.losses, gain: m.gain })
 }
 
 /// Whether a team name can be used, for the live check in the name fields.

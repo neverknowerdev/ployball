@@ -1776,6 +1776,7 @@ fn monthly_board_counts_settled_gains_after_five_games() {
     let m1 = teams::month_stats(&t1, T0 + 3 * day);
     let m2 = teams::month_stats(&t2, T0 + 3 * day);
     assert_eq!((m1.games, m1.gain), (5, t1.rating as i64 - start as i64));
+    assert_eq!((m1.wins, m1.draws, m1.losses, m2.wins, m2.losses), (5, 0, 0, 0, 5));
     assert!(m1.gain > 0);
     assert_eq!(m2.games, 5);
     // tb was still settling for at least its first games, so it lost less
@@ -1828,4 +1829,26 @@ fn the_rd_tie_break_counts_idle_time() {
     let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0 + 29 * day, 0, 10)).iter().map(|t| t.id).collect();
     assert_eq!(board, vec![tb, ta]);
     assert_eq!(state::with(|s| teams::rank(s, T0 + 29 * day, tb)), Some(1));
+}
+
+#[test]
+fn equal_ratings_rank_the_better_record_first() {
+    let (_a, _b, ta, tb) = setup_two_teams();
+    let (_c, tc) = third_team(11, "Green Owls");
+    for t in [ta, tb, tc] {
+        set_glicko(t, 1600, 80.0, T0);
+    }
+    let record = |team: TeamId, w: u64, d: u64, l: u64| {
+        state::with_mut(|s| {
+            let mut t = s.team(team).unwrap();
+            (t.wins, t.draws, t.losses) = (w, d, l);
+            s.put_team(t);
+        })
+    };
+    record(ta, 6, 1, 3); // same wins as tb, but more losses
+    record(tb, 6, 1, 1);
+    record(tc, 7, 0, 5);
+    let board: Vec<TeamId> = state::with(|s| teams::leaderboard(s, T0, 0, 10)).iter().map(|t| t.id).collect();
+    assert_eq!(board, vec![tc, tb, ta]);
+    assert_eq!(state::with(|s| teams::rank(s, T0, ta)), Some(3));
 }

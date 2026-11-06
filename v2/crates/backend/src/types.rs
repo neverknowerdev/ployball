@@ -617,8 +617,11 @@ pub struct Team {
 pub struct MonthStats {
     /// Year and month as `yyyymm`, e.g. 202611.
     pub month: u32,
-    /// Rated games played this month.
+    /// Rated games played this month, and how they ended.
     pub games: u32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
     /// Rating gained this month, counting only games the team started with
     /// a settled rating (a new team finding its level doesn't count).
     pub gain: i64,
@@ -629,6 +632,9 @@ pub struct MonthStats {
 pub struct MonthlyEntry {
     pub team: TeamView,
     pub games: u32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
     pub gain: i64,
 }
 
@@ -651,6 +657,9 @@ pub struct MonthlyStanding {
     /// `None` until the team has `min_games` rated games this month.
     pub rank: Option<u64>,
     pub games: u32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
     pub gain: i64,
 }
 
