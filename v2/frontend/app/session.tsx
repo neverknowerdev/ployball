@@ -131,6 +131,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // never acts on a lookup that belongs to a previous wallet.
   const teamFor = useRef<string | undefined>(undefined);
   const autoSignInTried = useRef(false);
+  // The session check in flight (whoami). An action right after a page load
+  // waits for it instead of failing with "Sign in first" while it's out.
+  const sessionCheck = useRef<Promise<SessionInfo | null | undefined> | null>(null);
 
   useEffect(() => {
     loadEngine().catch((e) => setError(`Game engine failed to load: ${errorText(e)}`));
@@ -144,8 +147,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const epoch = ++sessionEpoch.current;
     setTeamLoading(true);
+    // Async, so a throw from api() (no canister configured) lands in the catch below.
+    const who$ = Promise.resolve().then(() => api().whoami());
+    const check = who$.then((w) => (epoch === sessionEpoch.current ? w : undefined), () => undefined);
+    sessionCheck.current = check;
+    check.finally(() => {
+      if (sessionCheck.current === check) sessionCheck.current = null;
+    });
     try {
-      const [who, byWallet] = await Promise.all([api().whoami(), address ? api().team_by_wallet(address) : null]);
+      const [who, byWallet] = await Promise.all([who$, address ? api().team_by_wallet(address) : null]);
       if (epoch !== sessionEpoch.current) return;
       setSession(who);
       setTeam(who ? (who.team ?? null) : byWallet ? (ok(byWallet) ?? null) : null);
@@ -210,6 +220,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const ensureSignedIn = useCallback(async (): Promise<SessionInfo> => {
     if (session && !isExpired(session)) return session;
+    const checked = sessionCheck.current && (await sessionCheck.current);
+    if (checked && !isExpired(checked)) return checked;
     if (!address) throw new Error('Sign in first');
     if (signingIn.current) return signingIn.current;
 
@@ -398,7 +410,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const addPasskey = useCallback(async (): Promise<AddOutcome> => {
     const options = ok(await api().passkey_begin(PasskeyPurpose.Add));
     const registration = await createPasskey(options, team?.name ?? emailOf(session) ?? 'PloyBall player');
-    const r = ok(await api().passkey_add(registration, deviceLabel()));
+    const r = ok(await api().passkey_add(registration, `${deviceLabel()} passkey`));
     if (r.__kind__ === 'Added') await refresh();
     return addOutcome(r);
   }, [team, session, refresh]);

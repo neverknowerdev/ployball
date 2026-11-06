@@ -30,7 +30,7 @@ function ago(ns: bigint): string {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : days < 30 ? `${days} days ago` : dateText(ns);
 }
 
-const isStepUp = (e: unknown) => /step_up_required/.test(errorText(e));
+const isStepUp = (e: unknown) => /step_up_required/i.test(errorText(e));
 const fail = (e: unknown) => toast.error(errorText(e), { position: "top-center", autoClose: 5000 });
 const KIND_LABEL: Record<MethodKind, string> = { [MethodKind.Email]: "email", [MethodKind.Passkey]: "a passkey", [MethodKind.Wallet]: "a wallet" };
 
@@ -178,16 +178,23 @@ export default function AccountRoute() {
         if (!email) return;
         ok(await api().auth_change_password(await passwordKey(email, v.old), await passwordKey(email, v.pw)));
         setPrompt(null);
+        setView({ name: "list" });
         await afterChange("Password changed.");
       } else if (prompt === "setPw") {
         if (!email) return;
         const key = await passwordKey(email, v.pw);
         setPrompt(null);
-        if (await guarded("set a new password", async () => ok(await api().set_password_after_step_up(key)))) await afterChange("Password changed.");
+        if (await guarded("set a new password", async () => ok(await api().set_password_after_step_up(key)))) {
+          setView({ name: "list" });
+          await afterChange("Password changed.");
+        }
       } else if (prompt === "changeEmail") {
         const creds = { email: normalizeEmail(v.email), password_key: await passwordKey(v.email, v.pw) };
         setPrompt(null);
-        if (await guarded("change your email", async () => ok(await api().change_email(creds)))) await afterChange("Email changed.");
+        if (await guarded("change your email", async () => ok(await api().change_email(creds)))) {
+          setView({ name: "list" });
+          await afterChange("Email changed.");
+        }
       }
     } catch (e) {
       setPromptError(errorText(e));
