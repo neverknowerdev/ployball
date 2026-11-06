@@ -256,6 +256,9 @@ export default function GamePage({ local }: { local?: LocalMatch } = {}) {
         setLive(null);
         setReplaying(null);
         setMatchReplay(false);
+        // The reload below brings the turns back: let `?replay=1` start again then
+        // (the session restoring on first load lands here too).
+        autoReplayDone.current = false;
         setTurns([]);
         setSummaryTurn(null);
         setExpandedTurn(null);
