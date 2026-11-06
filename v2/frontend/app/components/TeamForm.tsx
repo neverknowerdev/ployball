@@ -11,6 +11,7 @@ import { FormationPicker } from "./FormationPicker";
 import { TeamNameHint, useTeamNameCheck } from "./TeamNameCheck";
 import { detectCountryIndex } from "@/lib/detectCountry";
 import { readPracticeTeam } from "@/lib/practiceTeam";
+import { cleanTeamName, teamNameProblem } from "@/lib/teamName";
 
 interface Country {
     index: number;
@@ -62,13 +63,8 @@ export function TeamForm({ onSubmit, isLoading = false, defaultTeamName, seconda
 
     const validateForm = () => {
         const newErrors: { teamName?: string; country?: string } = {};
-        if (!teamName.trim()) {
-            newErrors.teamName = "Team name is required";
-        } else if (teamName.trim().length < 2) {
-            newErrors.teamName = "Team name must be at least 2 characters";
-        } else if (teamName.trim().length > 30) {
-            newErrors.teamName = "Team name must be less than 30 characters";
-        }
+        const nameProblem = teamNameProblem(teamName);
+        if (nameProblem) newErrors.teamName = nameProblem;
         if (!selectedCountry || parseInt(selectedCountry) <= 0) {
             newErrors.country = "Please select a country";
         }
@@ -78,7 +74,7 @@ export function TeamForm({ onSubmit, isLoading = false, defaultTeamName, seconda
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        if (validateForm()) onSubmit(teamName.trim(), selectedCountry.toString(), colorId, formation);
+        if (validateForm()) onSubmit(cleanTeamName(teamName), selectedCountry.toString(), colorId, formation);
     };
 
     return (

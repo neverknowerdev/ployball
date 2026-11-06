@@ -398,7 +398,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const addPasskey = useCallback(async (): Promise<AddOutcome> => {
     const options = ok(await api().passkey_begin(PasskeyPurpose.Add));
     const registration = await createPasskey(options, team?.name ?? emailOf(session) ?? 'PloyBall player');
-    const r = ok(await api().passkey_add(registration, deviceLabel()));
+    const r = ok(await api().passkey_add(registration, `${deviceLabel()} passkey`));
     if (r.__kind__ === 'Added') await refresh();
     return addOutcome(r);
   }, [team, session, refresh]);

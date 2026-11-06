@@ -178,16 +178,23 @@ export default function AccountRoute() {
         if (!email) return;
         ok(await api().auth_change_password(await passwordKey(email, v.old), await passwordKey(email, v.pw)));
         setPrompt(null);
+        setView({ name: "list" });
         await afterChange("Password changed.");
       } else if (prompt === "setPw") {
         if (!email) return;
         const key = await passwordKey(email, v.pw);
         setPrompt(null);
-        if (await guarded("set a new password", async () => ok(await api().set_password_after_step_up(key)))) await afterChange("Password changed.");
+        if (await guarded("set a new password", async () => ok(await api().set_password_after_step_up(key)))) {
+          setView({ name: "list" });
+          await afterChange("Password changed.");
+        }
       } else if (prompt === "changeEmail") {
         const creds = { email: normalizeEmail(v.email), password_key: await passwordKey(v.email, v.pw) };
         setPrompt(null);
-        if (await guarded("change your email", async () => ok(await api().change_email(creds)))) await afterChange("Email changed.");
+        if (await guarded("change your email", async () => ok(await api().change_email(creds)))) {
+          setView({ name: "list" });
+          await afterChange("Email changed.");
+        }
       }
     } catch (e) {
       setPromptError(errorText(e));

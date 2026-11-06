@@ -2,7 +2,7 @@
 
 // Small shared pieces for the sign-in and account screens. Presentational only.
 
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { chainInfo, walletInfo, type ChainId } from "@/lib/wallets";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
@@ -186,6 +186,13 @@ export function ModalShell({
   overlay?: string;
   label?: string;
 }) {
+  // Escape closes the dialog, like its Close button.
+  useEffect(() => {
+    if (!onClose) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
     <div className={cx(overlay, "flex items-start sm:items-center justify-center bg-gray-900/60 p-4 pt-14 sm:pt-4 overflow-y-auto")}>
       <div role="dialog" aria-label={label ?? title} className="modal w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden text-gray-900">

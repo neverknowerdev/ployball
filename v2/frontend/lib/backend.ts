@@ -146,8 +146,10 @@ export function errorText(e: unknown): string {
       text = String(e);
     }
   }
-  // Agent errors carry long replica details; keep the first line.
-  return (text ?? 'Something went wrong').split('\n')[0];
+  // Agent errors carry long replica details; keep the first line. Canister
+  // errors are lowercase ("wrong email or password"); show them as sentences.
+  const line = (text ?? 'Something went wrong').split('\n')[0];
+  return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
 /** IC time (nanoseconds) to JS milliseconds. */
