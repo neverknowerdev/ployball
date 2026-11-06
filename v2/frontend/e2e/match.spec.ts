@@ -66,4 +66,12 @@ test('plan by tap, cycle, revert; Ready with 0 moves; resolution returns to plan
     // The plan made before the replay is still there.
     await expect(a.getByTestId('ready')).toContainText('1 planned');
     await expect(a.getByTestId(`player-me-${other}`)).toHaveAttribute('data-planned', 'run');
+
+    // B gives up. The finished game offers a match replay, which a team card links to with ?replay=1.
+    b.once('dialog', (d) => d.accept());
+    await b.getByRole('button', { name: 'Give up' }).click();
+    await expect(b.getByTestId('replay-match')).toBeVisible({ timeout: 30_000 });
+    await b.goto(`${b.url()}&replay=1`);
+    await expect(b.getByTestId('status-line')).toContainText('Match replay · Turn 1 of 1', { timeout: 30_000 });
+    await expect(b.getByTestId('match-page')).toHaveAttribute('data-mode', 'replay');
 });

@@ -52,6 +52,8 @@ export default function GamePage() {
     const params = useSearchParams();
     const gameIdText = params.get('id') ?? '';
     const gameId = /^\d+$/.test(gameIdText) ? BigInt(gameIdText) : null;
+    // `?replay=1` (from a team card): play a finished match from turn 1.
+    const autoReplay = params.get('replay') === '1';
 
     const { isConnected: walletConnected, session, ensureSignedIn } = useSession();
     // Signed in with email, or a wallet is connected (it signs in on first move).
@@ -62,6 +64,12 @@ export default function GamePage() {
     // Playing the turn that just resolved (live) or a past turn (replay).
     const [live, setLive] = useState<PlayedTurn | null>(null);
     const [replaying, setReplaying] = useState<PlayedTurn | null>(null);
+    // Replaying the whole match: each turn's end starts the next one.
+    const [matchReplay, setMatchReplay] = useState(false);
+    const autoReplayDone = useRef(false);
+    const matchReplayRef = useRef(false);
+    matchReplayRef.current = matchReplay;
+    const turnsRef = useRef<PlayedTurn[]>([]);
     // The turn whose summary is in the status line, and the History turn that is open.
     const [summaryTurn, setSummaryTurn] = useState<number | null>(null);
     const [expandedTurn, setExpandedTurn] = useState<number | null>(null);
@@ -211,6 +219,7 @@ export default function GamePage() {
         liveNow.current = null;
         setLive(null);
         setReplaying(null);
+        setMatchReplay(false);
         setTurns([]);
         setSummaryTurn(null);
         setExpandedTurn(null);
@@ -263,7 +272,15 @@ export default function GamePage() {
     // `planning` draws the live board with our plan applied; `resolving` plays the
     // turn that just resolved and `replay` a past one, both beat by beat.
     const onPlaybackEnd = useCallback((t: PlayedTurn) => {
-        if (liveNow.current !== t) return; // the end of a replay
+        if (liveNow.current !== t) {
+            // The end of a replay: in a match replay, go on to the next turn.
+            if (!matchReplayRef.current) return;
+            const all = turnsRef.current;
+            const next = all[all.findIndex((x) => x.turn === t.turn) + 1];
+            if (next) setReplaying(next);
+            else setMatchReplay(false);
+            return;
+        }
         if (liveQueue.current.length) { startNextLive(); return; }
         liveNow.current = null;
         setLive(null);
@@ -271,6 +288,7 @@ export default function GamePage() {
         setUnseen(1);
     }, [startNextLive]);
     const pb = useTurnPlayback(live ?? replaying, side, onPlaybackEnd);
+    turnsRef.current = turns;
     const pbView = pb.view;
     const board: Board | null = useMemo(() => {
         if (!game) return null;
@@ -413,9 +431,26 @@ export default function GamePage() {
         planning.setDetail(null);
         setSummaryTurn(null);
         setHistoryOpen(false);
+        setMatchReplay(false);
         setReplaying(t);
     };
-    const exitReplay = () => setReplaying(null);
+    const exitReplay = () => {
+        setMatchReplay(false);
+        setReplaying(null);
+    };
+    const startMatchReplay = () => {
+        if (!turns.length) return;
+        startReplay(turns[0]);
+        setResultOpen(false);
+        setMatchReplay(true);
+    };
+    // Opened with `?replay=1`: start once the finished game and its turns are in.
+    useEffect(() => {
+        if (!autoReplay || autoReplayDone.current || !game || game.status === GameStatus.Active || !turns.length) return;
+        autoReplayDone.current = true;
+        startMatchReplay();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [autoReplay, game, turns]);
     const openHistory = (turn: number | null) => {
         doneTip('history');
         setExpandedTurn(turn);
@@ -540,7 +575,7 @@ export default function GamePage() {
     const nameOf = (s: Side) => (game ? (s === Side.Team1 ? game.team1.name : game.team2.name) : '');
     let status: { text: ReactNode; tone: StatusTone; onText?: () => void; onClose?: () => void } | null = null;
     if (statusError) status = { text: statusError, tone: 'error', onClose: () => setStatusError(null) };
-    else if (mode === 'replay' && replaying) status = { text: <><b>Replay</b> · Turn {replaying.turn}{pbView ? ` · ${pbView.stepLabel}` : ''}</>, tone: 'replay' };
+    else if (mode === 'replay' && replaying) status = { text: <><b>{matchReplay ? 'Match replay' : 'Replay'}</b> · Turn {replaying.turn}{matchReplay ? ` of ${turns.length}` : ''}{pbView ? ` · ${pbView.stepLabel}` : ''}</>, tone: 'replay' };
     else if (mode === 'resolving') status = foulBanner?.kind === 'penalty' ? { text: `Penalty! ${nameOf(foulBanner.side)} lined up 3 players`, tone: 'warn' } : foulBanner?.kind === 'cancel' ? { text: 'Two teams lined up at the same time · both penalties cancel', tone: 'warn' } : null;
     else if (penaltyTurn && canPlan) status = { text: penaltyNote ?? 'Penalty kick', tone: 'warn' };
     else if (myTimeUp) status = { text: 'Time’s up: your opponent can claim a 3:0 win. Your move still counts until they do', tone: 'error' };
@@ -588,7 +623,10 @@ export default function GamePage() {
             : oppOutOfTime
                 // the opponent missed the deadline: the button opens the claim sheet (or keep waiting)
                 ? primary(claiming ? 'Claiming…' : 'Claim win', 'claim-win', () => setClaimOpen(true), !claiming, true, '#ef4444')
-                : primary(!session ? 'Sign in to play' : readyLabel, 'ready', session ? handleReady : () => openSignIn(), !session || canReady);
+                : game && !active && turns.length
+                    // A finished game: watch it again from the kick-off.
+                    ? primary('▶ Replay match', 'replay-match', startMatchReplay, true, true)
+                    : primary(!session ? 'Sign in to play' : readyLabel, 'ready', session ? handleReady : () => openSignIn(), !session || canReady);
     const bottomRow = (
         <div style={{ position: 'relative', height: desktop ? 52 : 46, flex: 'none', boxSizing: 'border-box', padding: '1px 0', display: 'flex', gap: 6, alignItems: 'center' }}>
             <button type="button" data-testid="style-button" aria-label="Style" aria-expanded={styleOpen} onClick={() => setStyleOpen((o) => !o)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44 }}>

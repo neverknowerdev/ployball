@@ -138,6 +138,8 @@ export function TeamSheet({ team, myTeam, onClose }: TeamSheetProps) {
     const [rank, setRank] = useState<bigint | null | undefined>(undefined);
     const [month, setMonth] = useState<MonthlyStanding | null>(null);
     const [h2h, setH2h] = useState<HeadToHead | null>(null);
+    // The recent game that is open, showing its Replay / Open buttons.
+    const [picked, setPicked] = useState<bigint | null>(null);
     const own = myTeam?.id === team.id;
 
     useEffect(() => {
@@ -256,7 +258,13 @@ export function TeamSheet({ team, myTeam, onClose }: TeamSheetProps) {
                                     const delta = formatRatingDelta(g.me);
                                     return (
                                         <li key={String(g.id)}>
-                                            <a href={gameUrl(g.id)} className="flex items-center gap-2 py-1.5 hover:bg-gray-50" data-testid="team-sheet-game">
+                                            <button
+                                                type="button"
+                                                onClick={() => setPicked(picked === g.id ? null : g.id)}
+                                                aria-expanded={picked === g.id}
+                                                className={`flex w-full items-center gap-2 rounded-md px-1 py-1.5 text-left ${picked === g.id ? 'bg-gray-50' : 'hover:bg-gray-50'}`}
+                                                data-testid="team-sheet-game"
+                                            >
                                                 <ResultChip outcome={g.outcome} />
                                                 <span className="min-w-0 flex-1 truncate text-sm">
                                                     <span className="text-gray-500">vs</span> {g.them.name} <span title={countryName(g.them.country)}>{countryFlag(g.them.country)}</span>
@@ -267,7 +275,28 @@ export function TeamSheet({ team, myTeam, onClose }: TeamSheetProps) {
                                                 <span className={`w-10 text-right text-xs tabular-nums ${delta.startsWith('+') ? 'text-green-700' : delta.startsWith('-') ? 'text-red-600' : 'text-gray-400'}`}>
                                                     {delta ? delta.replace('-', '−') : 'unrated'}
                                                 </span>
-                                            </a>
+                                                <svg className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${picked === g.id ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                                    <path fillRule="evenodd" d="M5.2 7.2a.75.75 0 0 1 1.06 0L10 10.94l3.74-3.74a.75.75 0 1 1 1.06 1.06l-4.27 4.27a.75.75 0 0 1-1.06 0L5.2 8.26a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                                                </svg>
+                                            </button>
+                                            {picked === g.id && (
+                                                <div className="flex gap-2 px-1 pb-2 pt-1" data-testid="team-sheet-game-actions">
+                                                    <a
+                                                        href={`${gameUrl(g.id)}&replay=1`}
+                                                        className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-semibold text-white hover:bg-gray-800"
+                                                        data-testid="team-sheet-replay"
+                                                    >
+                                                        <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.3 2.84A1.5 1.5 0 0 0 4 4.11v11.78a1.5 1.5 0 0 0 2.3 1.27l9.34-5.89a1.5 1.5 0 0 0 0-2.54L6.3 2.84Z" /></svg>
+                                                        Replay match
+                                                    </a>
+                                                    <a
+                                                        href={gameUrl(g.id)}
+                                                        className="flex flex-1 items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-50"
+                                                    >
+                                                        Final board &amp; turns
+                                                    </a>
+                                                </div>
+                                            )}
                                         </li>
                                     );
                                 })}
