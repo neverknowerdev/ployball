@@ -17,7 +17,12 @@ test('email sign-up continues to step 2 with a preselected country; Create team 
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByLabel('Repeat password')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('signup-steps')).toHaveText('1 Account · 2 Team');
-    await fillSignUp(page, email);
+    await page.getByLabel('Create a password').fill('correct horse battery');
+    await page.getByLabel('Repeat password').fill('correct horse battery');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    // A new account is offered a passkey once; say "Not now".
+    const notNow = page.getByRole('button', { name: 'Not now' });
+    if (await notNow.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await notNow.click();
 
     // Step 2: same dialog, indicator, country guessed from the browser, colour and formation preset.
     await expect(page.getByRole('dialog', { name: 'Your team' })).toBeVisible({ timeout: 30_000 });
