@@ -3,7 +3,8 @@
 # Started by hand, two ways:
 #   - comment `/staging` on a PR (people with write access only), or
 #   - Actions -> Staging -> Run workflow with the PR number (also what Claude
-#     uses, through the workflow_dispatch API).
+#     uses, through the workflow_dispatch API), or with no PR number to stage
+#     the branch the run is started on (e.g. main).
 #
 # The job starts a local ICP network (PocketIC, no mainnet canisters, no
 # cycles), deploys both canisters, runs the bot smoke test, and serves the app
@@ -22,15 +23,15 @@
 # 👀 and a "starting" note when the run begins, 🚀 and the link when staging is
 # up, 😕 if it fails, and the link struck through once staging stops.
 name: Staging
-run-name: "Staging PR #${{ inputs.pr || github.event.issue.number || github.event.pull_request.number }}"
+run-name: "${{ (github.event_name == 'workflow_dispatch' && !inputs.pr) && format('Staging {0}', github.ref_name) || format('Staging PR #{0}', inputs.pr || github.event.issue.number || github.event.pull_request.number) }}"
 
 on:
   workflow_dispatch:
     inputs:
       pr:
-        description: Pull request number
-        required: true
-        type: number
+        description: Pull request number (empty = stage the branch picked above)
+        required: false
+        default: ''
       hours:
         description: Hours to keep staging up
         required: false
@@ -80,6 +81,13 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
+            if (context.eventName === 'workflow_dispatch' && !process.env.PR_INPUT) {
+              // No PR: stage the commit the run was started on (e.g. main).
+              core.exportVariable('PR', '');
+              core.exportVariable('HEAD_SHA', context.sha);
+              core.exportVariable('STAGING_COMMENT_ID', '');
+              return;
+            }
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(process.env.PR_INPUT) });
             if (pr.state !== 'open') throw new Error(`PR #${pr.number} is ${pr.state}.`);
             // Only branches of this repo: a fork's code would get a public URL.
@@ -104,6 +112,7 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: Show that staging is starting
+        if: env.PR != ''
         uses: actions/github-script@v7
         with:
           script: |
@@ -113,9 +122,14 @@ jobs:
       - name: Version
         id: version
         run: |
-          v=$(./scripts/version.sh --pr "$PR" --sha "$HEAD_SHA")
+          if [[ -n "$PR" ]]; then
+            v=$(./scripts/version.sh --pr "$PR" --sha "$HEAD_SHA")
+            echo "Version: $v (PR #$PR)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            v="$(date -u +%Y.%m.%d)-${GITHUB_REF_NAME//\//-}+sha.${HEAD_SHA:0:7}"
+            echo "Version: $v ($GITHUB_REF_NAME)" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "Version: $v (PR #$PR)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: ./.github/actions/setup-v2
 
@@ -186,6 +200,7 @@ jobs:
               environment_url: `https://${process.env.STAGING_HOST}`, auto_inactive: true,
             });
             core.exportVariable('DEPLOYMENT_ID', String(dep.data.id));
+            if (!process.env.PR) return;
             const staging = require(`${process.env.GITHUB_WORKSPACE}/.staging-ci/.github/scripts/staging-comment.js`);
             await staging.update({ github, context, core }, 'ready', {
               url: `https://${process.env.STAGING_HOST}`,
