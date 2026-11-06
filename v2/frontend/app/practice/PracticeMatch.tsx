@@ -5,7 +5,7 @@
 // pitch tick off as the player reaches them. At full time a guest is asked to
 // save the team (sign up + create team, prefilled from this match).
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import GamePage, { type LocalMatch } from '@/app/game/GamePage';
@@ -42,20 +42,26 @@ function botColor(mine: number): number {
 }
 
 export default function PracticeMatch() {
-    const { team, session } = useSession();
-    const [ready, setReady] = useState(false);
-    useEffect(() => { loadEngine().then(() => setReady(true)); }, []);
+    const { team, session, ready: sessionReady } = useSession();
+    const [engineReady, setEngineReady] = useState(false);
+    useEffect(() => { loadEngine().then(() => setEngineReady(true)); }, []);
     const [round, setRound] = useState(0);
-    // The player's side of the match: their real team when signed in, else the practice team.
-    const me: LocalTeam | null = useMemo(() => {
-        if (!ready) return null;
-        if (team) return { name: team.name, color: team.color, formation: team.formation ?? 0 };
+    // The player's side: their real team when signed in, else the practice team.
+    // Chosen once per round, after the first session read, so a later session
+    // refresh (another tab, a slow lookup) never restarts a match in progress.
+    const [me, setMe] = useState<LocalTeam | null>(null);
+    const teamRef = useRef(team);
+    teamRef.current = team;
+    useEffect(() => {
+        if (!engineReady || !sessionReady) return;
+        const t = teamRef.current;
+        if (t) return setMe({ name: t.name, color: t.color, formation: t.formation ?? 0 });
         const saved = readPracticeTeam();
-        const t = { name: saved?.name ?? 'Your team', color: saved?.color ?? randomTeamColor(), formation: saved?.formation ?? 0 };
+        const mine = { name: saved?.name ?? 'Your team', color: saved?.color ?? randomTeamColor(), formation: saved?.formation ?? 0 };
         // Remembered so "Save your team" creates this same team.
-        writePracticeTeam({ ...saved, color: t.color, formation: t.formation });
-        return t;
-    }, [ready, team]);
+        writePracticeTeam({ ...saved, color: mine.color, formation: mine.formation });
+        setMe(mine);
+    }, [engineReady, sessionReady, round]);
     if (!me) return <div className="match-page" />;
     return <PracticeRun key={round} me={me} guest={!session} hasTeam={!!team} onAgain={() => setRound((n) => n + 1)} />;
 }
