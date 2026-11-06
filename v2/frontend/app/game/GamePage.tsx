@@ -18,6 +18,7 @@ import {
 } from '@/lib/backend';
 import { ballHolder, isOffBalance, loadEngine, newGameBoardFor, previewBoard, replayTurn, roleOf } from '@/lib/engine';
 import { useSession } from '@/app/session';
+import { LEARN_CARD_GAMES, closeLearnPrompt, learnPromptClosed, nextLessonHref } from '@/app/components/LearnCard';
 import { isMuted, playSound, setMuted } from '@/lib/sounds';
 import { contestsOf, eventsOf, turnSummary, type PlayedTurn } from '@/lib/turns';
 import GameTipsModal from './GameTipsModal';
@@ -36,6 +37,7 @@ import { useTurnPlayback } from './useTurnPlayback';
 import { usePlanning } from './usePlanning';
 import { useTeachingTips, useTipsOn, type TipContext } from './tips';
 import { ClaimSheet, ErrorModal, LoadingModal, ResultModal } from './GameModals';
+import type { GameSource } from '@/lib/practice/localGame';
 
 // Game submission state enum
 enum GameSubmissionState {
@@ -48,12 +50,46 @@ const POLL_MS = 1500;
 /** How long the last-turn summary stays in the status line. */
 const SUMMARY_MS = 6000;
 
-export default function GamePage() {
-    const params = useSearchParams();
-    const gameIdText = params.get('id') ?? '';
-    const gameId = /^\d+$/.test(gameIdText) ? BigInt(gameIdText) : null;
+/**
+ * A match played in this browser only (practice against the bot, lessons):
+ * the page calls `source` instead of the canister, needs no sign-in and has
+ * no turn timer.
+ */
+export interface LocalMatch {
+    source: GameSource & { id: bigint };
+    /** The board turn 1 starts from (lessons); the kick-off board by default. */
+    startBoard?: Board;
+    /** Shown above the pitch (the lesson goal, the practice goals). */
+    banner?: ReactNode;
+    /** The bot's intended moves, drawn while planning (lessons that show what the opponent will do). */
+    hintMoves?: Move[];
+    /** Called when a turn has finished playing on the pitch. */
+    onTurnPlayed?: (t: PlayedTurn) => void;
+    /** Shown instead of the result modal when the game ends. */
+    renderResult?: (game: GameView, close: () => void) => ReactNode;
+    /** Name in the desktop side panel instead of "Game #id". */
+    label: string;
+    /** Where the bottom button goes once the game is over. */
+    exit: { href: string; label: string };
+    hideGiveUp?: boolean;
+    /** No teach-once tips (lessons have their own hints). */
+    noTips?: boolean;
+}
 
-    const { isConnected: walletConnected, session, ensureSignedIn } = useSession();
+export default function GamePage({ local }: { local?: LocalMatch } = {}) {
+    const params = useSearchParams();
+    const gameIdText = local ? local.label : params.get('id') ?? '';
+    const gameId = local ? local.source.id : /^\d+$/.test(gameIdText) ? BigInt(gameIdText) : null;
+    // The canister, or the local practice game.
+    const localSource = local?.source;
+    const source = useCallback((): GameSource => localSource ?? api(), [localSource]);
+    const onTurnPlayedRef = useRef(local?.onTurnPlayed);
+    onTurnPlayedRef.current = local?.onTurnPlayed;
+
+    const { isConnected: walletConnected, session, ensureSignedIn, team: sessionTeam } = useSession();
+    // "Learn how to play" in the status line for a team's first games, until closed.
+    const [learnClosed, setLearnClosed] = useState(true);
+    useEffect(() => setLearnClosed(learnPromptClosed()), []);
     // Signed in with email, or a wallet is connected (it signs in on first move).
     const isConnected = walletConnected || Boolean(session);
     const { openSignIn } = useAuthFlow();
@@ -109,7 +145,7 @@ export default function GamePage() {
         const generation = pollGeneration.current;
         try {
             await loadEngine();
-            const g = await api().get_game(gameId);
+            const g = await source().get_game(gameId);
             if (generation !== pollGeneration.current) return;
             if (!g) throw new Error('Game not found');
             if (g.version === version.current) return;
@@ -125,13 +161,13 @@ export default function GamePage() {
                 // Stop at this snapshot's turn: a turn resolved since get_game
                 // is picked up by the next poll, together with its new version.
                 const remaining = g.turns_played - from - fetched.length;
-                const page = await api().get_turns(gameId, from + fetched.length + 1, Math.min(50, remaining));
+                const page = await source().get_turns(gameId, from + fetched.length + 1, Math.min(50, remaining));
                 if (page.length === 0) break;
                 fetched.push(...page.filter((t) => t.turn <= g.turns_played));
             }
             if (generation !== pollGeneration.current) return;
             // Replay in order: each turn starts from the board the previous one ended on.
-            let board = fullLoad ? newGameBoardFor(g.formation1, g.formation2) : replayBoard.current!;
+            let board = fullLoad ? local?.startBoard ?? newGameBoardFor(g.formation1, g.formation2) : replayBoard.current!;
             const played: PlayedTurn[] = fetched.map((t) => {
                 const start = board;
                 const r = replayTurn(board, t.team1_moves, t.team2_moves, t.clashes, g.formation1, g.formation2);
@@ -182,7 +218,7 @@ export default function GamePage() {
         } finally {
             setIsLoading(false);
         }
-    }, [gameId, enqueueLive]);
+    }, [gameId, enqueueLive, source, local?.startBoard]);
 
     // One poll at a time: the interval and the move handlers all call this,
     // and a call made while one runs queues a single re-run after it.
@@ -269,6 +305,7 @@ export default function GamePage() {
         setLive(null);
         setSummaryTurn(t.turn);
         setUnseen(1);
+        onTurnPlayedRef.current?.(t);
     }, [startNextLive]);
     const pb = useTurnPlayback(live ?? replaying, side, onPlaybackEnd);
     const pbView = pb.view;
@@ -339,9 +376,9 @@ export default function GamePage() {
         setStatusError(null);
         setSubmission(GameSubmissionState.COMMITTING);
         try {
-            await ensureSignedIn();
+            if (!local) await ensureSignedIn();
             const turn = game.turns_played + 1;
-            const r = ok(await api().commit_moves(game.id, turn, planned));
+            const r = ok(await source().commit_moves(game.id, turn, planned));
             playSound('move');
             planning.clear();
             // A poll may have loaded this turn's result while the call was in
@@ -364,8 +401,8 @@ export default function GamePage() {
         setClaiming(true);
         setStatusError(null);
         try {
-            await ensureSignedIn();
-            ok(await api().claim_timeout_win(game.id));
+            if (!local) await ensureSignedIn();
+            ok(await source().claim_timeout_win(game.id));
             setClaimOpen(false);
             await fetchGameData();
         } catch (err) {
@@ -377,10 +414,10 @@ export default function GamePage() {
     };
 
     const handleSurrender = async () => {
-        if (!game || !confirm('Give up this game? It counts as a 0:3 loss.')) return;
+        if (!game || !confirm(local ? 'End this practice match?' : 'Give up this game? It counts as a 0:3 loss.')) return;
         try {
-            await ensureSignedIn();
-            ok(await api().surrender(game.id));
+            if (!local) await ensureSignedIn();
+            ok(await source().surrender(game.id));
             await fetchGameData();
         } catch (err) {
             setStatusError(`Could not give up: ${errorText(err)}`);
@@ -391,10 +428,10 @@ export default function GamePage() {
     const [tipsOn, setTipsOn] = useTipsOn();
     const isWaiting = submission === GameSubmissionState.WAITING_FOR_OPPONENT;
     const tipContext: TipContext | null = useMemo(() => (
-        tipsOn && game && mySide && numbers && active && mode === 'planning' && (canPlan || isWaiting)
+        tipsOn && !local?.noTips && game && mySide && numbers && active && mode === 'planning' && (canPlan || isWaiting)
             ? { board: game.board, side: mySide, numbers, planned, selected: planning.selected, usable: planning.usable, waiting: isWaiting, contestSeen: turns.some((t) => t.clashes.length > 0), buttonSwitches }
             : null
-    ), [tipsOn, game, mySide, numbers, active, mode, canPlan, isWaiting, planned, planning.selected, planning.usable, turns, buttonSwitches]);
+    ), [tipsOn, local?.noTips, game, mySide, numbers, active, mode, canPlan, isWaiting, planned, planning.selected, planning.usable, turns, buttonSwitches]);
     const tips = useTeachingTips(game ? game.turns_played : null, tipContext);
     const doneTip = tips.done;
     // What the tips teach, done once the player does it.
@@ -449,8 +486,10 @@ export default function GamePage() {
     const nPlanned = planned.length;
     const penaltyReady = !penaltyTurn || planned.length === 1;
     const readyLabel = waiting ? `Waiting for ${oppTeam?.name ?? 'opponent'} · ${secondsLeft}s` : committing ? 'Sending…' : penaltyTurn ? (penaltyReady ? 'Ready' : 'Plan your penalty move') : nPlanned ? `Ready · ${nPlanned} planned` : 'Ready';
-    const canReady = canPlan && !!session && penaltyReady;
-    const clockVisible = !!active;
+    // A local game needs no sign-in and has no clock.
+    const signedIn = !!session || !!local;
+    const canReady = canPlan && signedIn && penaltyReady;
+    const clockVisible = !!active && !local;
     const turnText = !game ? '' : !active ? statusText(game.status).toLowerCase().replace(/_/g, ' ') : penaltyTurn ? 'Penalty' : `Turn ${normalTurns + 1} / ${game.max_turns}`;
 
     // ---- pieces shared by both layouts
@@ -473,7 +512,7 @@ export default function GamePage() {
             view={view}
             numbers={numbers}
             planned={pbView ? pbView.mine : showPlan ? planned : []}
-            opponentMoves={pbView?.theirs}
+            opponentMoves={pbView?.theirs ?? (showPlan ? local?.hintMoves : undefined)}
             trail={trailStyle}
             podiums={podiums}
             selected={planning.selected && mySide ? { side: mySide, id: planning.selected.id } : null}
@@ -532,6 +571,7 @@ export default function GamePage() {
     ) : null;
     const showStrip = mode === 'replay' || (active && !!mySide);
     const pitchBox = pitch ? <div style={{ position: 'relative' }}>{pitch}{tipEl}</div> : null;
+    const bannerEl = local?.banner ? <div data-testid="local-banner">{local.banner}</div> : null;
 
     // ---- the status line: one message, highest first
     const summary = summaryTurn !== null && mode === 'planning' && numbers ? turnSummary(turns.find((t) => t.turn === summaryTurn), side, numbers) : null;
@@ -550,6 +590,7 @@ export default function GamePage() {
     else if (summary) status = { text: summary, tone: 'neutral', onText: () => { const n = summaryTurn; setSummaryTurn(null); openHistory(n); } };
     else if (waiting) status = { text: 'Locked in · your moves are sent', tone: 'neutral' };
     else if (penaltyTurn && active && game) status = { text: `Penalty kick for ${nameOf(penaltyShooter ?? Side.Team1)}`, tone: 'warn' };
+    else if (active && mySide && !local && sessionTeam && Number(sessionTeam.games) < LEARN_CARD_GAMES && !learnClosed && mode === 'planning') status = { text: <>New here? <b>Learn how to play</b> →</>, tone: 'neutral', onText: () => window.open(nextLessonHref(), '_blank', 'noopener'), onClose: () => { closeLearnPrompt(); setLearnClosed(true); } };
     else if (active && !mySide && game) status = { text: `${game.team1.name} is ${game.committed1 ? 'ready' : 'thinking'}, ${game.team2.name} is ${game.committed2 ? 'ready' : 'thinking'}`, tone: 'live' };
     const lastChip: TurnChip | null = lastTurn ? { turn: lastTurn.turn, dots: contestsOf(lastTurn).map((c) => c.winner === side) } : null;
     const replayIdx = replaying ? turns.findIndex((t) => t.turn === replaying.turn) : -1;
@@ -588,7 +629,7 @@ export default function GamePage() {
             : oppOutOfTime
                 // the opponent missed the deadline: the button opens the claim sheet (or keep waiting)
                 ? primary(claiming ? 'Claiming…' : 'Claim win', 'claim-win', () => setClaimOpen(true), !claiming, true, '#ef4444')
-                : primary(!session ? 'Sign in to play' : readyLabel, 'ready', session ? handleReady : () => openSignIn(), !session || canReady);
+                : primary(!signedIn ? 'Sign in to play' : readyLabel, 'ready', signedIn ? handleReady : () => openSignIn(), !signedIn || canReady);
     const bottomRow = (
         <div style={{ position: 'relative', height: desktop ? 52 : 46, flex: 'none', boxSizing: 'border-box', padding: '1px 0', display: 'flex', gap: 6, alignItems: 'center' }}>
             <button type="button" data-testid="style-button" aria-label="Style" aria-expanded={styleOpen} onClick={() => setStyleOpen((o) => !o)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44 }}>
@@ -601,7 +642,9 @@ export default function GamePage() {
             <button type="button" data-testid="help-button" aria-label="How to play" onClick={() => setShowTips(true)} className="mp-btn" style={{ flex: 'none', width: 44, height: 44 }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17v.1" /></svg>
             </button>
-            {mode !== 'planning' || (active && mySide) || (!session && active) ? readyBtn : (
+            {mode !== 'planning' || (active && mySide) || (!signedIn && active) ? readyBtn : local ? (
+                <Link href={local.exit.href} data-testid="local-exit" style={{ flex: 1, height: 44, borderRadius: 12, border: '1px solid #3a3a42', color: '#e4e4ea', display: 'flex', alignItems: 'center', justifyContent: 'center', font: '700 15px var(--mf)', textDecoration: 'none' }}>{local.exit.label}</Link>
+            ) : (
                 <Link href="/play/" data-testid="play-own" style={{ flex: 1, height: 44, borderRadius: 12, border: '1px solid #3a3a42', color: '#e4e4ea', display: 'flex', alignItems: 'center', justifyContent: 'center', font: '700 15px var(--mf)', textDecoration: 'none' }}>{mySide ? 'Play again' : 'Play your own match'}</Link>
             )}
             {styleOpen && (
@@ -635,8 +678,8 @@ export default function GamePage() {
         />
     ) : null;
 
-    const giveUp = active && mySide ? (
-        <button type="button" data-testid="give-up" onClick={handleSurrender} style={{ border: 0, background: 'transparent', color: '#8d8d99', font: '500 12px var(--mf)', textDecoration: 'underline', padding: 8 }}>Give up</button>
+    const giveUp = active && mySide && !local?.hideGiveUp ? (
+        <button type="button" data-testid="give-up" onClick={handleSurrender} style={{ border: 0, background: 'transparent', color: '#8d8d99', font: '500 12px var(--mf)', textDecoration: 'underline', padding: 8 }}>{local ? 'End practice' : 'Give up'}</button>
     ) : null;
 
     const sheet = detail && game && detailSide !== undefined && numbers ? (
@@ -671,7 +714,7 @@ export default function GamePage() {
 
             {game && board && numbers && (
                 <>
-                    {!active && (
+                    {!active && !local && (
                         <div style={{ padding: '6px 12px' }}>
                             <Link href="/" style={{ color: '#93b4ff', font: '500 13px var(--mf)', textDecoration: 'underline' }}>← Back to Main</Link>
                         </div>
@@ -700,13 +743,14 @@ export default function GamePage() {
                                                 ))}
                                             </div>
                                         </div>
+                                        {bannerEl}
                                         {pitchBox}
                                         {cards && <div style={{ marginTop: 4, opacity: mode === 'resolving' ? 0.55 : 1 }}>{cards}</div>}
                                     </div>
                                 </div>
                                 <div style={{ width: 352, flex: 'none', boxSizing: 'border-box', borderLeft: '1px solid #2e2e2e', background: '#111', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
                                     <div style={{ margin: '12px 16px 0', padding: '12px 14px', borderRadius: 12, background: '#171717', border: '1px solid #2e2e2e', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', font: '600 13px var(--mf)' }}><span>Game #{gameIdText}</span><span style={{ color: '#c8c8d1' }}>{turnText}</span></div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', font: '600 13px var(--mf)' }}><span>{local ? local.label : `Game #${gameIdText}`}</span><span style={{ color: '#c8c8d1' }}>{turnText}</span></div>
                                         <div style={{ font: '500 12px/1.4 var(--mf)', color: '#c8c8d1' }}>
                                             {game.team1.name}: {game.committed1 ? 'ready' : 'thinking'} · {game.team2.name}: {game.committed2 ? 'ready' : 'thinking'}
                                             {lastTurn && lastTurn.clashes.length > 0 && <><br />Last turn: {lastTurn.clashes.length} contest{lastTurn.clashes.length === 1 ? '' : 's'}</>}
@@ -728,6 +772,7 @@ export default function GamePage() {
                     ) : (
                         <div style={{ maxWidth: 480, margin: '0 auto', display: 'flex', flexDirection: 'column' }}>
                             {headerEl}
+                            {bannerEl && <div style={{ padding: '6px 6px 0' }}>{bannerEl}</div>}
                             <div style={{ padding: '6px 6px 0' }}>{pitchBox}</div>
                             {cards && <div style={{ padding: '8px 12px 0', opacity: mode === 'resolving' ? 0.55 : 1 }}>{cards}</div>}
                             <div style={{ padding: '0 12px' }}>
@@ -747,7 +792,8 @@ export default function GamePage() {
                 <ClaimSheet opponent={oppTeam?.name ?? 'Your opponent'} turn={normalTurns + 1} claiming={claiming} onCancel={() => setClaimOpen(false)} onConfirm={() => { void handleClaimTimeout(); }} />
             )}
 
-            {resultOpen && !live && game && (
+            {resultOpen && !live && game && local?.renderResult && local.renderResult(game, () => setResultOpen(false))}
+            {resultOpen && !live && game && !local?.renderResult && (
                 <ResultModal
                     game={game}
                     mySide={mySide}

@@ -140,3 +140,23 @@ export function previewBoard(board: Board, side: Side, planned: Move[]): Board {
 export function validateMoves(board: Board, side: Side, moves: Move[]): string | undefined {
   return wasm.validateMoves(board, side, moves) ?? undefined;
 }
+
+/** A turn resolved in the browser by `resolveTurn`. */
+export interface ResolvedTurn {
+  board: Board;
+  goal?: Side;
+  clashes: ReplayClash[];
+  foul?: Side;
+  was_penalty: boolean;
+}
+
+/**
+ * Resolves a turn in the browser, for practice games and lessons that never
+ * reach the canister. Rolls (0 to 99) are taken from `rolls` in order, then
+ * from a generator seeded with `seed`: 0 makes the challenger win a contest,
+ * 99 makes it lose. Throws if either side's moves are not allowed.
+ */
+export function resolveTurn(board: Board, team1Moves: Move[], team2Moves: Move[], rolls: number[], seed: number, formation1 = 0, formation2 = 0): ResolvedTurn {
+  const r = wasm.resolveTurn(board, team1Moves, team2Moves, Uint8Array.from(rolls), seed >>> 0, formation1, formation2);
+  return { ...r, goal: r.goal ?? undefined, foul: r.foul ?? undefined };
+}

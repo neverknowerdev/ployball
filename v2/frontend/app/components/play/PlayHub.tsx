@@ -10,6 +10,7 @@ import { gameUrl } from '@/lib/routes';
 import { useSession } from '@/app/session';
 import { useAuthFlow } from '../AuthFlow';
 import { OpenLobbyCard } from '../lobby/OpenLobbyCard';
+import { RookieBadge } from '../RookieBadge';
 import { Button, Card, Crest, NavButton, RatingPill, Screen } from '../lobby/ui';
 import { BROWSE, CREATE, lobbyView, usePlayNav } from './nav';
 
@@ -54,6 +55,7 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
                     <Crest name={team.name} size={28} />
                     <span className="shrink-0 text-white/60">Playing as</span>
                     <span className="min-w-0 truncate font-bold text-white" title={team.name}>{team.name}</span>
+                    <RookieBadge team={team} />
                     <RatingPill team={team} className="ml-auto" />
                 </div>
             )}
@@ -106,6 +108,9 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
                     </NavButton>
                 )}
             </div>
+            <a href="/practice/" data-testid="practice-bot" className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-semibold text-white hover:bg-white/10">
+                <span aria-hidden="true">🤖</span> Practice vs bot · no rating, no timer
+            </a>
             {(!!liveNow || !!openLobbies) && (
                 <div className="mt-4 flex justify-center gap-4 text-xs text-white/60">
                     {!!liveNow && (

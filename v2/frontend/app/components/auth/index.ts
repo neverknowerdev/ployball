@@ -9,3 +9,4 @@ export * from "./AccountPage";
 export * from "./ResetPassword";
 export * from "./HeaderAccountMenu";
 export * from "./FieldsSheet";
+export * from "./StepIndicator";
