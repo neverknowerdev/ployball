@@ -6,7 +6,34 @@ on:
     branches: [main]
 
 jobs:
+  # Landing-only changes (landing/**) skip the build and test jobs. A skipped
+  # job still counts as passed for required checks, so such PRs can merge.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git diff --name-only "$(git merge-base "$BASE" "$HEAD")" "$HEAD" | grep -qv '^landing/'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   rust:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Rust tests
     runs-on: ubuntu-latest
     defaults:
@@ -26,6 +53,8 @@ jobs:
         run: cargo build --locked --release --target wasm32-unknown-unknown -p ployball_backend
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Frontend build
     runs-on: ubuntu-latest
     defaults:
@@ -59,6 +88,8 @@ jobs:
         run: npx next build
 
   e2e:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: End-to-end UI tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
