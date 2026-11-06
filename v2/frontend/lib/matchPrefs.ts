@@ -5,7 +5,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_TRAIL_STYLE, TrailStyle } from '@/lib/match';
 
 const TRAIL_KEY = 'ployball.trailStyle';
-const STRIP_TIP_KEY = 'ployball.stripTip';
 const PODIUMS_KEY = 'ployball.podiums';
 
 const isTrail = (v: unknown): v is TrailStyle => Object.values(TrailStyle).includes(v as TrailStyle);
@@ -51,50 +50,4 @@ export function usePodiums(): [boolean, (on: boolean) => void] {
         }
     }, []);
     return [on, choose];
-}
-
-interface StripTipState {
-    shown: number;
-    last: number;
-    dismissed: boolean;
-}
-
-const WEEK = 7 * 86_400_000;
-
-function readStripTip(): StripTipState {
-    try {
-        const v = JSON.parse(localStorage.getItem(STRIP_TIP_KEY) ?? 'null');
-        if (v && typeof v.shown === 'number') return v;
-    } catch {
-        // fall through
-    }
-    return { shown: 0, last: 0, dismissed: false };
-}
-
-/**
- * The "tap the player again to switch action" toast rules: the first time a
- * strip button is used, at most once more after 7 days, never after "Got it".
- * `matchShown` limits it to once per match. Returns whether to show it now
- * and records that it was shown.
- */
-export function takeStripTip(matchShown: boolean): boolean {
-    if (matchShown) return false;
-    const s = readStripTip();
-    const now = Date.now();
-    const due = !s.dismissed && (s.shown === 0 || (s.shown === 1 && now - s.last >= WEEK));
-    if (!due) return false;
-    try {
-        localStorage.setItem(STRIP_TIP_KEY, JSON.stringify({ ...s, shown: s.shown + 1, last: now }));
-    } catch {
-        // shown again next time
-    }
-    return true;
-}
-
-export function dismissStripTipForever(): void {
-    try {
-        localStorage.setItem(STRIP_TIP_KEY, JSON.stringify({ ...readStripTip(), dismissed: true }));
-    } catch {
-        // ignore
-    }
 }

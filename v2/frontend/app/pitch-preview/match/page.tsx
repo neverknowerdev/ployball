@@ -5,7 +5,7 @@
 // (kickoff, near, off, duel), `?plan=1` pre-plans two moves, `?pick=` selects a
 // player (`id:act`), `?opp=N` opens an opponent popup, `?side=2` plays team 2.
 // `?scene=resolve` plays fake resolved turns through the real playback, clash card,
-// toast and History components: `?play=1..4` plays that turn live (1 duel, 2 shot
+// status line and History components: `?play=1..4` plays that turn live (1 duel, 2 shot
 // intercepted for a goal, 3 quiet, 4 duel without a recorded roll), `?replay=N`
 // starts that turn's replay, `?hist=N` opens History (phone sheet) on turn N.
 
@@ -23,12 +23,12 @@ import { ACT_MOVE, rolesOf, shirtNumbers, toKitRole, TrailStyle, type View } fro
 import { usePodiums, useTrailStyle } from '@/lib/matchPrefs';
 import { useMedia } from '@/lib/useMedia';
 import { MatchPitch } from '@/app/game/MatchPitch';
-import { ActionStrip, DetailSheet, OffBalanceLine, PlayerCards, StyleMenu, TipLine } from '@/app/game/PlanningUi';
+import { ActionStrip, DetailSheet, FloatingTip, PlayerCards, StatusLine, StyleMenu } from '@/app/game/PlanningUi';
 import { usePlanning } from '@/app/game/usePlanning';
-import { pickTip } from '@/app/game/tips';
-import { eventsOf, type PlayedTurn } from '@/lib/turns';
+import { useTeachingTips, useTipsOn } from '@/app/game/tips';
+import { contestsOf, eventsOf, turnSummary, type PlayedTurn } from '@/lib/turns';
 import { useTurnPlayback } from '@/app/game/useTurnPlayback';
-import { ReplayBar, TurnOverlay, TurnToast } from '@/app/game/TurnUi';
+import { ReplayBar, TurnOverlay } from '@/app/game/TurnUi';
 import { HistoryList, HistorySheet } from '@/app/game/HistoryUi';
 import { ResultModal } from '@/app/game/GameModals';
 
@@ -98,7 +98,8 @@ function ResolvePreview() {
     const view = pb.view;
     const base = turns[0].start;
     const board = view ? view.board : base;
-    const events = toastTurn !== null ? eventsOf(turns.find((t) => t.turn === toastTurn)!, side, numbers) : [];
+    const summary = toastTurn !== null && !live && !replaying ? turnSummary(turns.find((t) => t.turn === toastTurn), side, numbers) : null;
+    const last = turns[turns.length - 1];
     const goalText = (live ?? replaying)?.goal !== undefined ? eventsOf((live ?? replaying)!, side, numbers).find((e) => e.kind === 'goal')?.text.replace(/^GOAL! /, '') ?? '' : '';
     const startReplay = (t: PlayedTurn) => { setHistOpen(false); setToastTurn(null); setReplaying(t); };
     const list = (
@@ -113,20 +114,22 @@ function ResolvePreview() {
                 overlay={view ? (ctx) => <TurnOverlay ctx={ctx} view={view} mine={side} numbers={numbers} goalText={goalText} /> : undefined}
                 idPrefix="pv"
             />
-            {toastTurn !== null && events.length > 0 && !live && !replaying && (
-                <TurnToast events={events} onClose={() => setToastTurn(null)} onReplay={() => startReplay(turns.find((t) => t.turn === toastTurn)!)} onDetails={() => { setExpanded(toastTurn); setToastTurn(null); setHistOpen(true); }} />
-            )}
         </div>
     );
     const bar = (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 0' }}>
-            {replaying && <div data-testid="replay-banner" style={{ borderRadius: 8, padding: '6px 10px', textAlign: 'center', background: 'rgba(250,204,21,0.15)', color: '#fde68a', font: '600 12px var(--mf)' }}>Replay · Turn {replaying.turn}{view ? ` · ${view.stepLabel}` : ''}</div>}
-            {replaying && <ReplayBar pb={pb} height={desktop ? 44 : 36} />}
+            {replaying && <ReplayBar pb={pb} height={44} />}
+            <StatusLine
+                text={replaying ? <><b>Replay</b> · Turn {replaying.turn}{view ? ` · ${view.stepLabel}` : ''}</> : summary ?? undefined}
+                tone={replaying ? 'replay' : 'neutral'}
+                chip={{ turn: last.turn, dots: contestsOf(last).map((c) => c.winner === side) }}
+                onChip={() => { setExpanded(last.turn); setHistOpen(true); }}
+            />
             <div style={{ display: 'flex', gap: 6 }}>
                 {!desktop && <button type="button" data-testid="history-button" className="mp-btn" style={{ width: 44, height: 44 }} onClick={() => setHistOpen(true)}>🕘</button>}
-                {live ? <button type="button" data-testid="skip" onClick={() => pb.skip()} style={{ flex: 1, height: 44, borderRadius: 12, border: 0, background: '#fff', color: '#111', font: '700 15px var(--mf)' }}>Skip</button>
+                {live ? <button type="button" data-testid="playing" disabled style={{ flex: 1, height: 44, borderRadius: 12, border: 0, background: '#3a3a3a', color: '#9a9aa3', font: '700 15px var(--mf)' }}>Playing turn {live.turn}…</button>
                     : replaying ? <button type="button" data-testid="replay-exit" onClick={() => setReplaying(null)} style={{ flex: 1, height: 44, borderRadius: 12, border: 0, background: '#fff', color: '#111', font: '700 15px var(--mf)' }}>Exit replay</button>
-                        : <button type="button" data-testid="ready" style={{ flex: 1, height: 44, borderRadius: 12, border: 0, background: '#fff', color: '#111', font: '700 15px var(--mf)' }}>Ready · 0 planned · others stay</button>}
+                        : <button type="button" data-testid="ready" style={{ flex: 1, height: 44, borderRadius: 12, border: 0, background: '#fff', color: '#111', font: '700 15px var(--mf)' }}>Ready</button>}
             </div>
         </div>
     );
@@ -159,12 +162,14 @@ function Inner() {
     const [podiums, setPodiums] = usePodiums();
     const [planned, setPlanned] = useState<Move[]>([]);
     const [styleOpen, setStyleOpen] = useState(false);
-    const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
     const base = useMemo(() => (ready ? sceneBoard(q.get('scene') ?? 'kickoff') : null), [ready, q]);
     const view: View = useMemo(() => ({ vertical: !desktop, mine: side }), [desktop, side]);
     const numbers = useMemo(() => base && ({ [Side.Team1]: shirtNumbers(rolesOf(base, Side.Team1)), [Side.Team2]: shirtNumbers(rolesOf(base, Side.Team2)) } as Record<Side, number[]>), [base]);
 
     const planning = usePlanning({ board: base ?? undefined, side, enabled: true, planned, setPlanned, keys: desktop, onReady: () => {} });
+    const [tipsOn, setTipsOn] = useTipsOn();
+    const tipCtx = useMemo(() => (base && numbers && tipsOn ? { board: base, side, numbers, planned, selected: planning.selected, usable: planning.usable, waiting: false, contestSeen: false, buttonSwitches: 0 } : null), [base, numbers, tipsOn, side, planned, planning.selected, planning.usable]);
+    const tips = useTeachingTips(0, tipCtx);
 
     // Query-driven initial state, for screenshots.
     const [init, setInit] = useState(false);
@@ -200,15 +205,10 @@ function Inner() {
     const holder = ballHolder(base);
     const sel = planning.selected;
     const selRole: Role | undefined = sel ? toKitRole(roleOf(base, side, sel.id)) : undefined;
-    const tip = pickTip({ board: base, side, numbers, planned, selected: sel, usable: planning.usable, undoneByTap: planning.undoneByTap, dismissed: hidden });
     const selOff = !!sel && isOffBalance(base, side, sel.id);
     const detail = planning.detail;
     const ds = detail ? (detail.opponent ? opp : side) : undefined;
 
-    // action tips above the buttons; the rest at the bottom of the pitch (as on the match page)
-    const actionTip = planning.note || (tip && ['cycle', 'only'].includes(tip.id) ? tip.text : null);
-    const fieldTip = !planning.note && tip && !['cycle', 'only'].includes(tip.id) ? tip.text : null;
-    const hideTip = () => tip && setHidden(new Set(hidden).add(tip.id));
     const pitch = (
         <div style={{ position: 'relative' }}>
         <MatchPitch
@@ -218,11 +218,7 @@ function Inner() {
             onPlayerTap={planning.tapPlayer} onOpponentTap={planning.tapOpponent} onTargetTap={planning.tapTarget} onBackgroundTap={planning.tapBackground}
             onUndo={planning.undo} onPopupTap={(id) => planning.setDetail({ opponent: true, id })} idPrefix="pv"
         />
-        {fieldTip && (
-            <div data-testid="field-tip" style={{ position: 'absolute', zIndex: 12, left: 8, right: 8, bottom: 6, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
-                <div style={{ width: 'min(560px, 100%)', pointerEvents: 'auto', borderRadius: 10, background: 'rgba(17,17,17,0.82)', backdropFilter: 'blur(4px)' }}><TipLine text={fieldTip} id={tip?.id} onHide={hideTip} /></div>
-            </div>
-        )}
+        {tips.tip && <FloatingTip key={tips.tip.id} id={tips.tip.id} text={tips.tip.text} onDone={() => tips.tip && tips.done(tips.tip.id)} onHideAll={() => setTipsOn(false)} />}
         </div>
     );
     const cards = (
@@ -230,15 +226,20 @@ function Inner() {
     );
     const controls = (
         <>
-            <TipLine text={actionTip} id={planning.note ? 'note' : tip?.id} onHide={hideTip} />
-            <div style={{ height: desktop ? 48 : 40, padding: '1px 0', boxSizing: 'border-box' }}>
-                <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={desktop ? 44 : 36} onPick={planning.pickAct} />
+            <div style={{ height: 48, padding: '1px 0', marginTop: 2, boxSizing: 'border-box' }}>
+                <ActionStrip availability={planning.availability} current={sel?.act} role={selRole} offBalance={selOff} saveLabel={false} height={44} onPick={planning.pickAct} />
             </div>
-            <OffBalanceLine show={selOff} onOpen={() => sel && planning.setDetail({ opponent: false, id: sel.id })} />
-            <div style={{ position: 'relative', height: 46, display: 'flex', gap: 6, alignItems: 'center' }}>
+            <div style={{ marginTop: 8 }}>
+                <StatusLine
+                    text={planning.note || (selOff ? 'Off balance · this player can’t tackle this turn' : undefined)}
+                    tone={!planning.note && selOff ? 'error' : 'neutral'}
+                    onText={!planning.note && selOff && sel ? () => planning.setDetail({ opponent: false, id: sel.id }) : undefined}
+                />
+            </div>
+            <div style={{ position: 'relative', height: 46, marginTop: 4, display: 'flex', gap: 6, alignItems: 'center' }}>
                 <button type="button" className="mp-btn" style={{ width: 44, height: 44 }} onClick={() => setStyleOpen((o) => !o)} data-testid="style-button">⚙</button>
-                <button type="button" data-testid="ready" style={{ flex: 1, height: 44, borderRadius: 12, border: 0, background: '#fff', color: '#111', font: '700 15px var(--mf)' }}>Ready · {planned.length} planned · others stay</button>
-                {styleOpen && <StyleMenu theme={theme} onTheme={setTheme} trail={trail as TrailStyle} onTrail={setTrail} podiums={podiums} onPodiums={setPodiums} soundOff={false} onSound={() => {}} style={{ left: 0, bottom: 50 }} />}
+                <button type="button" data-testid="ready" style={{ flex: 1, height: 44, borderRadius: 12, border: 0, background: '#fff', color: '#111', font: '700 15px var(--mf)' }}>{planned.length ? `Ready · ${planned.length} planned` : 'Ready'}</button>
+                {styleOpen && <StyleMenu theme={theme} onTheme={setTheme} trail={trail as TrailStyle} onTrail={setTrail} podiums={podiums} onPodiums={setPodiums} tipsOn={tipsOn} onTips={setTipsOn} soundOff={false} onSound={() => {}} style={{ left: 0, bottom: 50 }} />}
             </div>
         </>
     );

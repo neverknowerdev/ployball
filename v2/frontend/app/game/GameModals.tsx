@@ -1,7 +1,7 @@
 'use client';
 
 // The full-screen popups of the match page: loading, error and the final result.
-// Sending moves and waiting for the opponent show in the page itself (Ready button, tip).
+// Sending moves and waiting for the opponent show in the page itself (Ready button, status line).
 
 import type { CSSProperties } from 'react';
 import { formatRatingDelta, nsToMs, GameStatus, Side, type GameView } from '@/lib/backend';
@@ -92,6 +92,40 @@ export function ResultModal({ game, mySide, gameIdText, kitColors, onClose, onVi
                     <button type="button" data-testid="result-play-again" style={btn(true)} onClick={() => { window.location.href = '/play/'; }}>Play again</button>
                 </div>
                 <button type="button" onClick={() => { window.location.href = '/'; }} style={{ width: '100%', marginTop: 8, height: 36, border: 0, background: 'transparent', color: '#a1a1aa', font: '600 13px var(--mf)', cursor: 'pointer' }}>Back to home</button>
+            </div>
+        </div>
+    );
+}
+
+/**
+ * Before claiming a win on time: what it means, and the fair-play advice to give
+ * an opponent with a bad connection a minute first. The opponent can still move
+ * until the claim goes through.
+ */
+export function ClaimSheet({ opponent, turn, claiming, onCancel, onConfirm }: { opponent: string; turn: number; claiming: boolean; onCancel: () => void; onConfirm: () => void }) {
+    return (
+        <div data-testid="claim-sheet" onClick={onCancel} style={{ ...overlay, alignItems: 'flex-end' }}>
+            <div role="dialog" aria-label="Claim the win" onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: 480, boxSizing: 'border-box', borderRadius: '20px 20px 0 0', background: '#151518', border: '1px solid #2c2c33', borderBottom: 0, color: '#fff', padding: '10px 20px calc(20px + env(safe-area-inset-bottom, 0px))' }}>
+                <div style={{ width: 40, height: 5, borderRadius: 3, background: '#4a4a52', margin: '0 auto 14px' }} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span aria-hidden="true" style={{ width: 38, height: 38, flex: 'none', borderRadius: '50%', background: 'rgba(251,146,60,0.16)', color: '#fb923c', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M9 2h6" /></svg>
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                        <div style={{ font: '800 21px/1.2 var(--mf)' }}>Claim the win?</div>
+                        <div style={{ font: '500 13px var(--mf)', color: '#fb923c', marginTop: 2 }}>{opponent} ran out of time on turn {turn}</div>
+                    </div>
+                </div>
+                <p style={{ font: '500 14px/1.5 var(--mf)', color: '#d4d4dc', margin: '16px 0 4px' }}>You can end the match now and win <b style={{ color: '#fff' }}>3:0</b>. Your rating changes as for a normal win.</p>
+                <p style={{ font: '500 14px/1.5 var(--mf)', color: '#d4d4dc', margin: '0 0 14px' }}>Or keep waiting: they can still send their moves until you claim, and the match goes on.</p>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: 12, borderRadius: 12, background: '#1d1d22', border: '1px solid #2c2c33', marginBottom: 16 }}>
+                    <span aria-hidden="true" style={{ font: '16px/20px var(--mf)' }}>🤝</span>
+                    <div style={{ font: '500 13px/1.45 var(--mf)', color: '#c8c8d1' }}><b style={{ color: '#fff' }}>Fair play:</b> if they might just have a bad connection, give them a minute or two before you claim.</div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button" data-testid="claim-cancel" style={{ ...btn(false), height: 46 }} onClick={onCancel}>Keep waiting</button>
+                    <button type="button" data-testid="claim-confirm" disabled={claiming} style={{ ...btn(true), height: 46, background: '#ef4444', color: '#fff', opacity: claiming ? 0.7 : 1 }} onClick={onConfirm}>{claiming ? 'Claiming…' : 'Claim 3:0 win'}</button>
+                </div>
             </div>
         </div>
     );

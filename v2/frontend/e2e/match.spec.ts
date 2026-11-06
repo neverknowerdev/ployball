@@ -3,6 +3,7 @@ import { findHolder, startMatch } from './helpers';
 
 // The match page on a phone-sized viewport (the config's Pixel 7): planning by
 // tapping, Ready with nothing planned, the resolution animation, History, replay.
+// Tips may float over the bottom of the pitch; taps pass through them.
 
 test('plan by tap, cycle, revert; Ready with 0 moves; resolution returns to planning; History replay', async ({ browser }) => {
     const { a, b } = await startMatch(browser);
@@ -24,7 +25,7 @@ test('plan by tap, cycle, revert; Ready with 0 moves; resolution returns to plan
     // Tapping the planned player undoes it.
     await a.getByTestId(`player-me-${holder}`).click();
     await expect(a.getByTestId(`player-me-${holder}`)).not.toHaveAttribute('data-planned', /.+/);
-    await expect(a.getByTestId('ready')).toContainText('0 planned');
+    await expect(a.getByTestId('ready')).toHaveText('Ready');
 
     // Plan a run for a different player and send it; the other side sends nothing.
     const other = (holder + 1) % 6 === 0 ? 1 : (holder + 1) % 6;
@@ -33,15 +34,15 @@ test('plan by tap, cycle, revert; Ready with 0 moves; resolution returns to plan
     await expect(a.getByTestId(`player-me-${other}`)).toHaveAttribute('data-planned', 'run');
     await a.getByTestId('ready').click();
     await expect(a.getByTestId('ready')).toHaveText(/Waiting for .+ · \d+s/);
-    await expect(b.getByTestId('ready')).toContainText('0 planned');
+    await expect(b.getByTestId('ready')).toHaveText('Ready');
     await b.getByTestId('ready').click();
 
     // The turn plays, then both are straight back to planning the next one.
     for (const page of [a, b]) {
         await expect(page.getByTestId('match-page')).toHaveAttribute('data-mode', 'resolving', { timeout: 30_000 });
-        await page.getByTestId('skip').click();
-        await expect(page.getByTestId('match-page')).toHaveAttribute('data-mode', 'planning');
-        await expect(page.getByTestId('ready')).toContainText('0 planned');
+        await expect(page.getByTestId('playing')).toBeDisabled();
+        await expect(page.getByTestId('match-page')).toHaveAttribute('data-mode', 'planning', { timeout: 30_000 });
+        await expect(page.getByTestId('ready')).toHaveText('Ready');
     }
 
     // Plan something for turn 2, then open History: the turn is listed; replay it and exit.
@@ -53,7 +54,8 @@ test('plan by tap, cycle, revert; Ready with 0 moves; resolution returns to plan
     await a.getByTestId('history-toggle-1').click();
     await expect(a.getByTestId('history-events-1')).toBeVisible();
     await a.getByTestId('history-replay-1').click();
-    await expect(a.getByTestId('replay-banner')).toContainText('Replay · Turn 1');
+    await expect(a.getByTestId('status-line')).toContainText('Replay · Turn 1');
+    await expect(a.getByTestId('turn-step')).toContainText('Turn 1 of 1');
     await expect(a.getByTestId('match-page')).toHaveAttribute('data-mode', 'replay');
     await a.getByTestId('replay-next').click();
     await a.getByTestId('replay-speed').click();

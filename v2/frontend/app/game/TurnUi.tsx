@@ -2,13 +2,12 @@
 
 // What the pitch shows while a turn resolves or replays: the clash card over the
 // cell of a contest (both sides, action, chance, an odds bar with the roll), the
-// goal flash and banner, the step counter; plus the replay controls and the
-// after-turn toast.
+// goal flash and banner, the step counter; plus the replay controls.
 
-import { useEffect, type CSSProperties, type ReactNode } from 'react';
+import type { CSSProperties } from 'react';
 import { Side } from '@/lib/backend';
 import { ACT_SHORT } from '@/lib/match';
-import { KIND_TITLE, interceptorOf, toastLines, type Contest, type Numbers, type TurnEvent } from '@/lib/turns';
+import { KIND_TITLE, interceptorOf, type Contest, type Numbers } from '@/lib/turns';
 import type { PitchCtx } from './MatchPitch';
 import type { Playback, TurnView } from './useTurnPlayback';
 
@@ -152,37 +151,6 @@ export function ReplayBar({ pb, height }: { pb: Playback; height: number }) {
             <button type="button" data-testid="replay-next" aria-label="Step forward" onClick={pb.next} disabled={pb.atEnd} style={{ ...barBtn, opacity: pb.atEnd ? 0.4 : 1 }}>▶</button>
             <button type="button" data-testid="replay-play" onClick={pb.play} style={{ ...barBtn, flex: 1 }}>{pb.playing ? 'Restart' : 'Play again'}</button>
             <button type="button" data-testid="replay-speed" aria-label="Playback speed" onClick={pb.toggleSpeed} style={{ ...barBtn, minWidth: 48 }}>{pb.speed}x</button>
-        </div>
-    );
-}
-
-// ----------------------------------------------------------------- toast
-
-const TOAST_MS = 7000;
-
-/** The result of the turn that just played, over the bottom of the pitch for 7 seconds. */
-export function TurnToast({ events, onReplay, onDetails, onClose }: { events: TurnEvent[]; onReplay: () => void; onDetails: () => void; onClose: () => void }): ReactNode {
-    useEffect(() => {
-        const t = setTimeout(onClose, TOAST_MS);
-        return () => clearTimeout(t);
-    }, [onClose]);
-    const { lines, more } = toastLines(events);
-    return (
-        <div data-testid="turn-toast" role="status" style={{ position: 'absolute', zIndex: 14, left: 8, width: 'min(560px, calc(100% - 16px))', bottom: 8, boxSizing: 'border-box', borderRadius: 12, background: 'rgba(17,17,17,0.94)', border: '1px solid #4a4a52', boxShadow: '0 6px 18px rgba(0,0,0,0.6)', overflow: 'hidden' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, padding: '8px 4px 8px 12px' }}>
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {lines.map((t, i) => <span key={i} data-testid="toast-line" style={{ font: '600 12px/1.3 var(--mf)', color: '#fff' }}>{t}</span>)}
-                    <span style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                        {more > 0 && <span style={{ font: '500 11px/1 var(--mf)', color: '#a1a1aa' }}>+{more} more</span>}
-                        <button type="button" data-testid="toast-replay" onClick={onReplay} style={{ padding: '4px 0', border: 0, background: 'transparent', color: '#93b4ff', font: '700 12px/1 var(--mf)' }}>Replay</button>
-                        <button type="button" data-testid="toast-details" onClick={onDetails} style={{ padding: '4px 0', border: 0, background: 'transparent', color: '#93b4ff', font: '600 12px/1 var(--mf)' }}>Details in History</button>
-                    </span>
-                </div>
-                <button type="button" data-testid="toast-close" aria-label="Close result" onClick={onClose} style={{ flex: 'none', width: 32, height: 32, padding: 0, border: 0, background: 'transparent', color: '#c8c8d1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                </button>
-            </div>
-            <div className="mp-toastbar" style={{ height: 3, background: '#93b4ff', animationDuration: `${TOAST_MS}ms` }} />
         </div>
     );
 }

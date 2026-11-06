@@ -1,15 +1,15 @@
 'use client';
 
 // The controls around the pitch while planning: player cards, the action strip,
-// the off-balance line, the tip line, the details sheet and the style menu.
+// the status line, the floating tip, the details sheet and the style menu.
 
-import type { CSSProperties, ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Side, type Board, type Move } from '@/lib/backend';
 import { isOffBalance, roleOf as engineRoleOf } from '@/lib/engine';
 import { Role } from '@/lib/kits';
 import { PITCH_THEMES, PitchTheme } from '@/lib/pitchTheme';
 import {
-    ACT_COLOR, ACT_ICON, ACT_NAME, ACT_ORDER, ACT_SHORT, OFF_BALANCE_COLOR, REACH, ROLE_FULL, TRAIL_STYLES, TrailStyle,
+    ACT_COLOR, ACT_ICON, ACT_NAME, ACT_ORDER, OFF_BALANCE_COLOR, REACH, ROLE_FULL, TRAIL_STYLES, TrailStyle,
     actOf, toKitRole, type Act,
 } from '@/lib/match';
 import type { ActAvailability } from './usePlanning';
@@ -50,7 +50,7 @@ function Dot({ act, role, usable, off, ringed }: { act: Act; role: Role; usable:
 export function PlayerCards({ board, side, numbers, planned, selected, usable, holderId, desktop, onSelect, onInfo }: CardsProps) {
     const h = desktop ? 56 : 42;
     return (
-        <div data-testid="cards" style={{ height: desktop ? 84 : 65, flex: 'none', boxSizing: 'border-box', display: 'flex', alignItems: 'flex-start', gap: desktop ? 10 : 4 }}>
+        <div data-testid="cards" style={{ height: desktop ? 84 : 57, flex: 'none', boxSizing: 'border-box', display: 'flex', alignItems: 'flex-start', gap: desktop ? 10 : 4 }}>
             {numbers.map((num, id) => {
                 const role = toKitRole(engineRoleOf(board, side, id));
                 const plan = planned.find((m) => m.player_id === id);
@@ -154,7 +154,7 @@ export function ActionStrip({ availability, current, role, offBalance, saveLabel
                 const locked = act === 'tackle' && offBalance;
                 const reach = role ? REACH[role][act] : 0;
                 const sub = locked || (role && reach === 0) ? '' : role ? `${reach} ${reach === 1 ? 'cell' : 'cells'}` : '';
-                const label = act === 'tackle' && saveLabel ? 'SAVE' : ACT_SHORT[act];
+                const label = act === 'tackle' && saveLabel ? 'SAVE' : ACT_NAME[act].toUpperCase();
                 const col = on ? '#111' : ok ? '#fff' : '#9a9aa3';
                 return (
                     <button
@@ -165,13 +165,13 @@ export function ActionStrip({ availability, current, role, offBalance, saveLabel
                         aria-label={`${ACT_NAME[act]}${ok ? '' : ' (not available)'}`}
                         aria-disabled={!ok}
                         onClick={() => onPick(act)}
-                        style={{ position: 'relative', zIndex: 1, flex: '1 1 0', minWidth: 0, height, padding: 0, border: 0, background: 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, transition: 'color .18s', color: col, opacity: availability ? (ok ? 1 : 0.85) : 0.6 }}
+                        style={{ position: 'relative', zIndex: 1, flex: '1 1 0', minWidth: 0, height, padding: 0, border: 0, background: 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, transition: 'color .18s', color: col, opacity: availability ? (ok ? 1 : 0.85) : 0.6 }}
                     >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 4, font: '700 12px/1 var(--mf)' }}>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={on ? '#111' : ok ? ACT_COLOR[act] : '#9a9aa3'} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ACT_ICON[act]} /></svg>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 5, font: '700 14px/1 var(--mf)' }}>
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={on ? '#111' : ok ? ACT_COLOR[act] : '#9a9aa3'} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ACT_ICON[act]} /></svg>
                             {label}
                         </span>
-                        <span style={{ font: '600 11px/1 var(--mf)', height: 11, display: 'flex', alignItems: 'center', gap: 3, color: on ? '#111' : ok ? '#c8c8d1' : '#9a9aa3' }}>
+                        <span style={{ font: '600 11.5px/1 var(--mf)', height: 12, display: sub || locked ? 'flex' : 'none', alignItems: 'center', gap: 3, color: on ? '#111' : ok ? '#c8c8d1' : '#9a9aa3' }}>
                             {sub}
                             {locked && (
                                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-label="Off balance"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></svg>
@@ -184,40 +184,89 @@ export function ActionStrip({ availability, current, role, offBalance, saveLabel
     );
 }
 
-export function OffBalanceLine({ show, onOpen }: { show: boolean; onOpen: () => void }) {
-    // The row is always reserved so nothing below it shifts.
+// ------------------------------------------------------------- status line
+
+export type StatusTone = 'neutral' | 'warn' | 'error' | 'replay' | 'live';
+
+const TONE_COLOR: Record<StatusTone, string> = { neutral: '#c8c8d1', warn: '#fb923c', error: '#f87171', replay: '#fde68a', live: '#c8c8d1' };
+
+export interface TurnChip {
+    turn: number;
+    /** One dot per contest: true when we won it. */
+    dots: boolean[];
+}
+
+/**
+ * One line above the Ready row: a divider when there is nothing to say, else
+ * one message (error, state, quick feedback, last-turn summary). The chip on the
+ * right opens the last turn in History, or steps between turns in a replay.
+ */
+export function StatusLine({ text, tone = 'neutral', onText, onClose, chip, onChip, step }: {
+    text?: ReactNode;
+    tone?: StatusTone;
+    onText?: () => void;
+    onClose?: () => void;
+    chip?: TurnChip | null;
+    onChip?: () => void;
+    /** Replay: "Turn N of M" with previous / next. */
+    step?: { turn: number; of: number; onPrev?: () => void; onNext?: () => void };
+}) {
+    const color = TONE_COLOR[tone];
+    const pill: CSSProperties = { flex: 'none', height: 24, padding: '0 9px', boxSizing: 'border-box', borderRadius: 12, background: '#1d1d22', border: '1px solid #33333b', color: '#c8c8d1', font: '600 11px/1 var(--mf)', display: 'flex', alignItems: 'center', gap: 3 };
+    const arrow: CSSProperties = { border: 0, background: 'transparent', color: '#c8c8d1', font: '700 13px/1 var(--mf)', padding: '0 4px', height: 22 };
     return (
-        <div style={{ height: 16, flex: 'none' }}>
-            {show && (
-                <button
-                    type="button"
-                    data-testid="off-balance-line"
-                    onClick={onOpen}
-                    aria-label="Off balance, can't tackle this turn. Details"
-                    style={{ width: '100%', height: 16, boxSizing: 'border-box', padding: '0 8px', border: 0, borderLeft: `3px solid ${OFF_BALANCE_COLOR}`, borderRadius: '0 0 4px 4px', background: 'rgba(239,68,68,0.16)', color: '#fecaca', font: '500 11px/1 var(--mf)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', textAlign: 'left' }}
-                >
-                    <span>Off balance · can&apos;t tackle this turn</span>
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 11v6M12 7.2v.1" /></svg>
-                </button>
+        <div data-testid="status-line" data-tone={text ? tone : 'empty'} style={{ height: 32, flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {text ? (
+                <>
+                    {(tone === 'warn' || tone === 'error') && <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: color, flex: 'none' }} />}
+                    {tone === 'live' && <span style={{ flex: 'none', height: 18, padding: '0 6px', borderRadius: 9, background: '#dc2626', color: '#fff', font: '800 10px/18px var(--mf)', letterSpacing: '0.06em' }}>LIVE</span>}
+                    {onText ? (
+                        <button type="button" data-testid="status-text" onClick={onText} style={{ flex: 1, minWidth: 0, padding: 0, border: 0, background: 'transparent', textAlign: 'left', font: '500 12.5px/1.2 var(--mf)', color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{text}</button>
+                    ) : (
+                        <span data-testid="status-text" role="status" style={{ flex: 1, minWidth: 0, font: '500 12.5px/1.2 var(--mf)', color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{text}</span>
+                    )}
+                    {onClose && <button type="button" aria-label="Close message" data-testid="status-close" onClick={onClose} style={{ flex: 'none', width: 28, height: 28, border: 0, background: 'transparent', color: '#8d8d99', font: '400 16px var(--mf)' }}>×</button>}
+                </>
+            ) : (
+                <span aria-hidden="true" style={{ flex: 1, height: 1, background: '#2c2c33' }} />
             )}
+            {step ? (
+                <span data-testid="turn-step" style={{ ...pill, padding: '0 2px' }}>
+                    <button type="button" aria-label="Previous turn" data-testid="turn-prev" disabled={!step.onPrev} onClick={step.onPrev} style={{ ...arrow, opacity: step.onPrev ? 1 : 0.35 }}>‹</button>
+                    Turn {step.turn} of {step.of}
+                    <button type="button" aria-label="Next turn" data-testid="turn-next" disabled={!step.onNext} onClick={step.onNext} style={{ ...arrow, opacity: step.onNext ? 1 : 0.35 }}>›</button>
+                </span>
+            ) : chip ? (
+                <button type="button" data-testid="turn-chip" aria-label={`Turn ${chip.turn} in History`} onClick={onChip} style={{ ...pill, cursor: 'pointer' }}>
+                    Turn {chip.turn}
+                    {chip.dots.map((w, i) => <span key={i} aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: w ? '#4ade80' : '#f87171' }} />)}
+                    <span aria-hidden="true" style={{ marginLeft: 1 }}>›</span>
+                </button>
+            ) : null}
         </div>
     );
 }
 
-// --------------------------------------------------------------------- tip
+// ---------------------------------------------------------------- tips
 
-export function TipLine({ text, id, onHide, extra }: { text: string | null; id?: string; onHide: () => void; extra?: ReactNode }) {
+/** A teach-once tip floating at the bottom of the pitch, over our own net. Taps go through it to the pitch, except on ⋯. */
+export function FloatingTip({ id, text, onDone, onHideAll }: { id: string; text: string; onDone: () => void; onHideAll: () => void }) {
+    const [menu, setMenu] = useState(false);
+    const item: CSSProperties = { display: 'block', width: '100%', padding: '10px 12px', border: 0, borderRadius: 8, background: 'transparent', color: '#e4e4ea', font: '500 13px var(--mf)', textAlign: 'left' };
     return (
-        <div style={{ width: '100%', height: 30, flex: 'none', boxSizing: 'border-box', display: 'flex', alignItems: 'center' }}>
-            {text && (
-                <div className="mp-pill" data-testid="tip-line" data-tip={id} style={{ flex: 1, height: 28 }}>
-                    <span style={{ flex: 1, minWidth: 0, font: '500 12px/1.25 var(--mf)', color: '#e4e4ea' }}>{text}</span>
-                    {extra}
-                    <button type="button" aria-label="Hide this tip for the match" data-testid="tip-hide" onClick={onHide} style={{ flex: 'none', width: 40, height: 28, padding: 0, border: 0, background: 'transparent', color: '#c8c8d1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                    </button>
-                </div>
-            )}
+        <div style={{ position: 'absolute', zIndex: 12, left: 10, right: 10, bottom: 4, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+            <div data-testid="tip" data-tip={id} role="status" className="mp-tip" style={{ position: 'relative', maxWidth: '100%', height: 30, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 8, padding: '0 3px 0 11px', borderRadius: 15, background: 'rgba(17,24,39,0.92)', border: '1px solid rgba(96,165,250,0.45)', boxShadow: '0 4px 14px rgba(0,0,0,.5)' }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" style={{ flex: 'none' }}><circle cx="12" cy="12" r="10" /><path d="M12 11v6M12 7.2v.1" /></svg>
+                <span style={{ minWidth: 0, font: '500 12.5px/1 var(--mf)', color: '#e0ecff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{text}</span>
+                <button type="button" aria-label="Tip options" aria-expanded={menu} data-testid="tip-menu" onClick={() => setMenu((m) => !m)} style={{ pointerEvents: 'auto', flex: 'none', width: 30, height: 24, padding: 0, border: 0, borderRadius: 12, background: menu ? 'rgba(255,255,255,0.12)' : 'transparent', color: menu ? '#fff' : '#a1a1aa', font: '700 15px/1 var(--mf)' }}>⋯</button>
+                {menu && (
+                    <div role="menu" style={{ pointerEvents: 'auto', position: 'absolute', right: 0, bottom: 36, width: 220, padding: 4, borderRadius: 12, background: '#1d1d22', border: '1px solid #33333b', boxShadow: '0 10px 30px rgba(0,0,0,.6)' }}>
+                        <button type="button" role="menuitem" data-testid="tip-done" onClick={() => { setMenu(false); onDone(); }} style={item}>Got it, don&apos;t show again</button>
+                        <button type="button" role="menuitem" data-testid="tip-hide-all" onClick={() => { setMenu(false); onHideAll(); }} style={item}>Hide all tips</button>
+                        <div style={{ padding: '6px 12px 8px', font: '500 11px var(--mf)', color: '#8d8d99' }}>Turn tips back on in Style</div>
+                    </div>
+                )}
+            </div>
         </div>
     );
 }
@@ -304,6 +353,8 @@ export interface StyleMenuProps {
     onSound: () => void;
     podiums?: boolean;
     onPodiums?: (on: boolean) => void;
+    tipsOn?: boolean;
+    onTips?: (on: boolean) => void;
     style?: CSSProperties;
 }
 
@@ -315,7 +366,7 @@ function Choice({ on, children, onClick, testId }: { on: boolean; children: Reac
     );
 }
 
-export function StyleMenu({ theme, onTheme, trail, onTrail, soundOff, onSound, podiums, onPodiums, style }: StyleMenuProps) {
+export function StyleMenu({ theme, onTheme, trail, onTrail, soundOff, onSound, podiums, onPodiums, tipsOn, onTips, style }: StyleMenuProps) {
     const label: CSSProperties = { font: '600 11px var(--mf)', color: '#c8c8d1', letterSpacing: '0.05em' };
     return (
         <div data-testid="style-menu" role="dialog" aria-label="Style" style={{ position: 'absolute', zIndex: 20, width: 330, maxWidth: 'calc(100vw - 12px)', boxSizing: 'border-box', padding: 10, borderRadius: 14, background: '#1e1e1e', border: '1px solid #4a4a52', boxShadow: '0 8px 24px rgba(0,0,0,.6)', ...style }}>
@@ -341,6 +392,15 @@ export function StyleMenu({ theme, onTheme, trail, onTrail, soundOff, onSound, p
                 <Choice testId="style-sound-on" on={!soundOff} onClick={() => soundOff && onSound()}>On</Choice>
                 <Choice testId="style-sound-off" on={soundOff} onClick={() => !soundOff && onSound()}>Off</Choice>
             </div>
+            {onTips && (
+                <>
+                    <div style={{ ...label, margin: '12px 0 8px' }}>TIPS</div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                        <Choice testId="style-tips-on" on={tipsOn !== false} onClick={() => onTips(true)}>On</Choice>
+                        <Choice testId="style-tips-off" on={tipsOn === false} onClick={() => onTips(false)}>Off</Choice>
+                    </div>
+                </>
+            )}
         </div>
     );
 }

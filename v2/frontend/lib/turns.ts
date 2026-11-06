@@ -1,6 +1,6 @@
 // Resolved turns as the match page shows them: the engine's replay frames plus
 // the contests (duels and interceptions) with their odds and rolls, turned into
-// text for the after-turn toast and the History list. Pure; no React.
+// text for the status line and the History list. Pure; no React.
 
 import { MoveType, Side, type Board, type Move, type Pos } from '@/lib/backend';
 import { FrameKind, type Frame, type ReplayClash } from '@/lib/engine';
@@ -187,10 +187,16 @@ export function eventsOf(turn: PlayedTurn, mine: Side, numbers: Numbers): TurnEv
     return out.sort((a, b) => a.step - b.step);
 }
 
-/** Lines for the after-turn toast: the goal first, then contests; plus how many did not fit. */
-export function toastLines(events: TurnEvent[], max = 2): { lines: string[]; more: number } {
-    const ordered = [...events.filter((e) => e.kind === 'goal'), ...events.filter((e) => e.kind !== 'goal')];
-    return { lines: ordered.slice(0, max).map((e) => e.text), more: Math.max(0, ordered.length - max) };
+/** The status line after a turn: "Turn 4: …" (the goal, a foul, the one contest, or a count); null when nothing happened. */
+export function turnSummary(turn: PlayedTurn | undefined, mine: Side, numbers: Numbers): string | null {
+    if (!turn) return null;
+    const events = eventsOf(turn, mine, numbers);
+    const key = events.find((e) => e.kind === 'goal') ?? events.find((e) => e.kind === 'foul');
+    if (key) return `Turn ${turn.turn}: ${key.text}`;
+    const contests = events.filter((e) => e.contest);
+    if (contests.length === 0) return null;
+    if (contests.length === 1) return `Turn ${turn.turn}: ${contests[0].text}`;
+    return `Turn ${turn.turn}: ${contests.length} contests, you won ${contests.filter((e) => e.tone === 'good').length}`;
 }
 
 // ---------------------------------------------------------------- beats

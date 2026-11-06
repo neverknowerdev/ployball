@@ -6,9 +6,8 @@
 // only decides what the taps mean. The planned moves live in the caller.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'react-toastify';
 import { Side, type Board, type Move, type Pos } from '@/lib/backend';
-import { availableCells, modesFor, planMove, roleOf, samePos, tackleUnbalances, validateMoves } from '@/lib/engine';
+import { availableCells, modesFor, planMove, samePos, validateMoves } from '@/lib/engine';
 import { ACT_MOVE, ACT_ORDER, type Act } from '@/lib/match';
 
 /** The moves from `moves` the canister would still accept together: moves are
@@ -164,11 +163,11 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
         if (!board || side === undefined) return;
         const rest = planned.filter((m) => m.player_id !== id);
         const kept = keepValidMoves(board, side, rest);
-        if (kept.length < rest.length) toast.info('Also undid a move that depended on this one.');
+        if (kept.length < rest.length) say('Also undid a move that depended on this one');
         setPlanned(kept);
         setSelected(null);
         setUndone(true);
-    }, [board, side, planned, setPlanned]);
+    }, [board, side, planned, setPlanned, say]);
 
     /** Select a player from outside the pitch (keys, details sheet): a planned one is reverted first, with moves that depended on it. */
     const pick = useCallback((id: number) => {
@@ -195,9 +194,6 @@ export function usePlanning({ board, side, enabled, planned, setPlanned, keys, o
         if (!targets.some((c) => samePos(c, pos))) return;
         const move = ACT_MOVE[selected.act];
         setPlanned(planMove(board, side, planned, selected.id, move, pos));
-        if (selected.act === 'tackle' && tackleUnbalances(board, side, selected.id, pos)) {
-            toast.info(`This ${roleOf(board, side, selected.id).toLowerCase()} will be off balance next turn.`);
-        }
         // On touch there is no hover: show the undo badge for a moment.
         setFlashUndo(selected.id);
         if (flashTimer.current) clearTimeout(flashTimer.current);
