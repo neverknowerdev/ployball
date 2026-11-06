@@ -132,7 +132,7 @@ export function FoulBanner({ banner, mine, numbers }: { banner: NonNullable<Turn
     const title = banner.kind === 'penalty' ? 'PENALTY!' : 'NO PENALTY';
     const sub = banner.kind === 'penalty'
         ? `${forUs ? 'for you · their' : 'against you · your'} ${banner.players.map((id) => `#${numbers[banner.side][id]}`).join(' ')} lined up`
-        : 'you lined up too · both penalties cancel';
+        : 'two teams lined up at the same time · both penalties cancel';
     const bg = banner.kind === 'cancel' ? '#3f3f46' : forUs ? '#16a34a' : '#dc2626';
     return (
         <div style={{ position: 'absolute', zIndex: 13, left: 0, right: 0, top: '42%', display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>

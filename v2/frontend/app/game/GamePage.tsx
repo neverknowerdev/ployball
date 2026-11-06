@@ -541,7 +541,7 @@ export default function GamePage() {
     let status: { text: ReactNode; tone: StatusTone; onText?: () => void; onClose?: () => void } | null = null;
     if (statusError) status = { text: statusError, tone: 'error', onClose: () => setStatusError(null) };
     else if (mode === 'replay' && replaying) status = { text: <><b>Replay</b> · Turn {replaying.turn}{pbView ? ` · ${pbView.stepLabel}` : ''}</>, tone: 'replay' };
-    else if (mode === 'resolving') status = foulBanner?.kind === 'penalty' ? { text: `Penalty! ${nameOf(foulBanner.side)} lined up 3 players`, tone: 'warn' } : foulBanner?.kind === 'cancel' ? { text: 'Both teams lined up 3 players · the penalties cancel', tone: 'warn' } : null;
+    else if (mode === 'resolving') status = foulBanner?.kind === 'penalty' ? { text: `Penalty! ${nameOf(foulBanner.side)} lined up 3 players`, tone: 'warn' } : foulBanner?.kind === 'cancel' ? { text: 'Two teams lined up at the same time · both penalties cancel', tone: 'warn' } : null;
     else if (penaltyTurn && canPlan) status = { text: penaltyNote ?? 'Penalty kick', tone: 'warn' };
     else if (myTimeUp) status = { text: 'Time’s up: your opponent can claim a 3:0 win. Your move still counts until they do', tone: 'error' };
     else if (oppOutOfTime) status = { text: `${oppTeam?.name ?? 'Your opponent'} is out of time · claim the win or keep waiting`, tone: 'warn' };
