@@ -32,14 +32,16 @@ test('a guest finds the lessons and the practice match on the home page and in H
     await page.goto('/');
     await expect(page.getByTestId('new-player-card')).toBeVisible();
     await expect(page.getByTestId('home-learn')).toHaveAttribute('href', /\/learn\/\?lesson=1/);
-    await expect(page.getByTestId('home-practice')).toHaveAttribute('href', /\/practice\//);
+    // The second button signs up (the practice match is offered in the lessons and How to play).
+    await expect(page.getByTestId('home-signup')).toHaveText('Sign up and play');
+    await expect(page.getByTestId('home-practice')).toHaveCount(0);
     await page.getByRole('link', { name: /How to Play/i }).first().click();
     await expect(page).toHaveURL(/\/how-to-play\/$/);
-    await expect(page.getByTestId('lessons-progress')).toHaveText('0 / 5 done');
-    for (let i = 1; i <= 5; i++) await expect(page.getByTestId(`lesson-${i}`)).toBeVisible();
+    await expect(page.getByTestId('lessons-progress')).toHaveText('0 / 6 done');
+    for (let i = 1; i <= 6; i++) await expect(page.getByTestId(`lesson-${i}`)).toBeVisible();
     await expect(page.getByTestId('start-practice')).toHaveAttribute('href', /\/practice\//);
-    // Five clips of the real pitch; the text rules are folded away until asked for.
-    await expect(page.locator('[data-testid^="clip-"]')).toHaveCount(5);
+    // Six clips of the real pitch; the text rules are folded away until asked for.
+    await expect(page.locator('[data-testid^="clip-"]')).toHaveCount(6);
     await expect(page.getByTestId('all-rules')).not.toHaveAttribute('open', '');
     // The old rules page now opens them on How to play.
     await page.goto('/rules-of-game/');
@@ -47,7 +49,7 @@ test('a guest finds the lessons and the practice match on the home page and in H
     await expect(page.getByTestId('all-rules')).toHaveAttribute('open', '');
 });
 
-test('the five lessons can be completed in order, and a miss offers a retry', async ({ page }) => {
+test('the six lessons can be completed in order, and a miss offers a retry', async ({ page }) => {
     // Lesson 1: run, then shoot.
     await openLesson(page, 1);
     await expect(page.getByTestId('banner-title')).toHaveText('Score a goal');
@@ -82,8 +84,23 @@ test('the five lessons can be completed in order, and a miss offers a retry', as
     await expectSuccess(page);
     await page.getByTestId('lesson-next').click();
 
-    // Lesson 4: one lane covered is not enough; both lanes stop the pass.
+    // Lesson 4: a moving tackle is a miss here; Stay and tackle wins the ball.
     await expect(page).toHaveURL(/lesson=4/);
+    await expect(page.getByTestId('player-me-1')).toBeVisible();
+    await plan(page, 1, 'tackle', 6, 5);
+    await ready(page);
+    await expect(page.getByTestId('lesson-fail')).toContainText('Stay and tackle');
+    await page.getByTestId('lesson-retry').click();
+    await page.getByTestId('player-me-1').click();
+    await page.getByTestId('strip-tackle').click();
+    await page.getByTestId('stay-tackle').click();
+    await expect(page.getByTestId('player-me-1')).toHaveAttribute('data-planned', 'tackle');
+    await ready(page);
+    await expectSuccess(page);
+    await page.getByTestId('lesson-next').click();
+
+    // Lesson 5: one lane covered is not enough; both lanes stop the pass.
+    await expect(page).toHaveURL(/lesson=5/);
     await expect(page.getByTestId('player-me-1')).toBeVisible();
     await plan(page, 1, 'tackle', 6, 3);
     await ready(page);
@@ -95,8 +112,8 @@ test('the five lessons can be completed in order, and a miss offers a retry', as
     await expectSuccess(page);
     await page.getByTestId('lesson-next').click();
 
-    // Lesson 5: break up the line, wait for their foul, score the penalty.
-    await expect(page).toHaveURL(/lesson=5/);
+    // Lesson 6: break up the line, wait for their foul, score the penalty.
+    await expect(page).toHaveURL(/lesson=6/);
     await expect(page.getByTestId('player-me-3')).toBeVisible();
     await plan(page, 3, 'run', 5, 7);
     await ready(page);
@@ -110,11 +127,11 @@ test('the five lessons can be completed in order, and a miss offers a retry', as
     await expect(page).toHaveURL(/\/practice\/$/);
 
     await page.goto('/how-to-play/');
-    await expect(page.getByTestId('lessons-progress')).toHaveText('5 / 5 done');
+    await expect(page.getByTestId('lessons-progress')).toHaveText('6 / 6 done');
 });
 
-test('lesson 5: staying in a line is a foul', async ({ page }) => {
-    await openLesson(page, 5);
+test('lesson 6: staying in a line is a foul', async ({ page }) => {
+    await openLesson(page, 6);
     await ready(page);
     await expect(page.getByTestId('lesson-fail')).toContainText('Foul');
 });

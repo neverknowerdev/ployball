@@ -376,7 +376,7 @@ export default function App() {
             <p className="text-sm text-gray-600 mt-0.5">Plan 6 players, reveal together, outsmart and score.</p>
             <div className="grid grid-cols-2 gap-2 mt-3">
               <Link href="/learn/?lesson=1" data-testid="home-learn" className="text-center bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg py-2.5 text-sm">Learn to play</Link>
-              <Link href="/practice/" data-testid="home-practice" className="text-center border-2 border-black text-black hover:bg-gray-50 font-bold rounded-lg py-2 text-sm">Practice vs bot</Link>
+              <button type="button" onClick={showSignIn} data-testid="home-signup" className="text-center border-2 border-black text-black hover:bg-gray-50 font-bold rounded-lg py-2 text-sm">Sign up and play</button>
             </div>
           </div>
         )}

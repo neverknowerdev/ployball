@@ -1,6 +1,6 @@
 'use client';
 
-// How to play: the game in five short clips (recorded from the lessons on the
+// How to play: the game in six short clips (recorded from the lessons on the
 // real match page), the roles, the lessons and the practice match, and every
 // rule as text folded away at the bottom. Works signed out.
 
@@ -12,8 +12,9 @@ const CLIPS: { src: string; title: string; text: string; lesson: number }[] = [
     { src: 'run-shoot', title: 'Run, then shoot', text: 'Players run up to 2 cells. Only a shot scores, so get the goal in reach first.', lesson: 1 },
     { src: 'pass', title: 'Pass around defenders', text: 'A player in the path of a pass tries to intercept it. Pass where they aren’t.', lesson: 2 },
     { src: 'tackle', title: 'Tackle where the ball goes', text: 'A tackle wins the ball 4 times in 5. Aim at the cell the carrier runs to.', lesson: 3 },
-    { src: 'same-time', title: 'Both coaches move at once', text: 'Moves are revealed together. You don’t react, you predict.', lesson: 4 },
-    { src: 'line-up', title: 'Never line up three', text: 'Three in a row or column is a foul: the other team gets a penalty kick.', lesson: 5 },
+    { src: 'stay-tackle', title: 'Stay and tackle', text: 'In Tackle mode, tap Stay and tackle: the player keeps its cell and wins the ball 4 times in 5 from anyone who runs in.', lesson: 4 },
+    { src: 'same-time', title: 'Both coaches move at once', text: 'Moves are revealed together. You don’t react, you predict.', lesson: 5 },
+    { src: 'line-up', title: 'Never line up three', text: 'Three in a row or column is a foul: the other team gets a penalty kick.', lesson: 6 },
 ];
 
 const ROLES: { role: string; badge: string; shot: string; pass: number; tackle: string; note: string }[] = [
@@ -77,9 +78,9 @@ export default function HowToPlay() {
                     ))}
                 </ul>
 
-                <section aria-label="The game in five clips">
+                <section aria-label="The game in six clips">
                     <div className="flex items-baseline justify-between text-white mb-2">
-                        <h2 className="font-bold">The game in 5 clips</h2>
+                        <h2 className="font-bold">The game in 6 clips</h2>
                         <span className="text-xs opacity-80 sm:hidden">swipe →</span>
                     </div>
                     <div className="-mx-4 px-4 flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 sm:mx-0 sm:px-0 sm:grid sm:grid-cols-3 sm:overflow-visible">
@@ -170,14 +171,15 @@ export default function HowToPlay() {
                                 <li><b>Pass</b>: the ball carrier sends the ball along a line (forward 3, midfielder 5, defender 3, keeper 2). A pass can’t go into the goal.</li>
                                 <li><b>Shot</b>: only at a cell of the opponent’s goal within reach (forward 5, midfielder 4, defender 2). The keeper can’t shoot. Only a shot scores.</li>
                                 <li><b>Tackle</b>: a player without the ball moves 1 cell to win it (defenders and the keeper sometimes 2). Forwards can’t tackle. A keeper tackle on its own goal line is a Save.</li>
-                                <li><b>Off balance</b>: after any tackle a midfielder, and after a 2-cell tackle a defender, can’t tackle on the next turn (red dot).</li>
-                                <li>A player with no order stays where it is and defends like a runner.</li>
+                                <li><b>Stay and tackle</b>: in Tackle mode, the Stay and tackle button above the red cells keeps the player on its own cell, ready to tackle anyone who comes in (80%). It never puts the player off balance.</li>
+                                <li><b>Off balance</b>: after any moving tackle a midfielder, and after a 2-cell tackle a defender, can’t tackle on the next turn (red dot).</li>
+                                <li>A player with no order stays where it is and defends like a runner (30%). Every move except Stay and tackle goes to another cell.</li>
                             </ul>
                         </Rule>
                         <Rule title="Duels and interceptions">
                             <ul>
                                 <li>When players of both teams meet on the ball’s cell, or a player stands in the path of a pass or shot, a dice roll decides who gets the ball.</li>
-                                <li>A player who tackled wins 80% of the time; one who ran or stayed put, 30%. Against a shot it’s 10 less (70% and 20%).</li>
+                                <li>A player who tackled (Stay and tackle included) wins 80% of the time; one who ran or had no order, 30%. Against a shot it’s 10 less (70% and 20%).</li>
                                 <li>A loose ball between two equal moves is 50/50; a tackle beats a run 80/20.</li>
                                 <li>If an interception fails, the ball carries on and the next player in the way rolls.</li>
                                 <li>The roll and the chance are shown when the turn plays, and in History.</li>

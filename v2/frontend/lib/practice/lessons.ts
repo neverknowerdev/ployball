@@ -129,10 +129,33 @@ export const LESSONS: Lesson[] = [
         rolls: [0, 0, 0],
         check: (r) => (ours(r.board) ? { kind: 'success' } : { kind: 'fail', why: 'Tackle the cell their forward runs to, so your defender meets it there.' }),
         what: 'You tackled where their forward was going and won the duel.',
-        rule: 'Every duel is a dice roll: a player who tackles wins the ball 80% of the time; one who runs or stays put, 30%. Here you won; 1 time in 5 the roll goes the other way. Forwards can’t tackle.',
+        rule: 'Every duel is a dice roll: a player who tackles wins the ball 80% of the time; one who runs or has no order, 30%. Here you won; 1 time in 5 the roll goes the other way. Forwards can’t tackle.',
     },
     {
         id: 4,
+        slug: 'stay-tackle',
+        title: 'Stay and tackle',
+        goal: 'Stop their forward without moving',
+        teaches: 'Stay and tackle on your own cell',
+        board: () => staged(
+            [[1, 5], [5, 5], [4, 8], [3, 1], [3, 9], [10, 9]],
+            [[15, 5], [12, 2], [12, 8], [11, 0], [11, 10], [7, 5]],
+            [7, 5], Side.Team2,
+        ),
+        hints: ['Their forward will run straight onto your defender. Tap your defender, tap it again for Tackle, then tap Stay and tackle above the red cells. Then press Ready'],
+        shownBotMoves: [move(5, MoveType.Run, [7, 5], [5, 5])],
+        botMoves: () => [move(5, MoveType.Run, [7, 5], [5, 5])],
+        rolls: [0, 0, 0],
+        check: (r) => {
+            const stayed = r.moves.some((m) => m.player_id === 1 && m.move_type === MoveType.Tackle && m.from.x === m.to.x && m.from.y === m.to.y);
+            if (!stayed) return { kind: 'fail', why: 'This time keep your defender where it is: in Tackle mode, tap Stay and tackle.' };
+            return ours(r.board) ? { kind: 'success' } : { kind: 'fail', why: 'Stay and tackle with the defender their forward runs at.' };
+        },
+        what: 'Your defender stayed on its cell, ready to tackle, and won the ball when their forward ran in.',
+        rule: 'Stay and tackle keeps a player on its own cell with tackle odds: 80% against anyone who comes in, instead of 30% for a player with no order. It never puts the player off balance. Defenders, midfielders and the keeper can do it; forwards can’t.',
+    },
+    {
+        id: 5,
         slug: 'same-time',
         title: 'Moves happen at the same time',
         goal: 'Stop their attack',
@@ -157,7 +180,7 @@ export const LESSONS: Lesson[] = [
         rule: 'Moves are revealed together, so you don’t react, you predict. Up to 6 players move each turn; a player with no order stays put and still blocks the ball’s path.',
     },
     {
-        id: 5,
+        id: 6,
         slug: 'line-up',
         title: 'Don’t line up three',
         goal: 'Break up your line, then score the penalty',
