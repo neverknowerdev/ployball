@@ -38,9 +38,11 @@ test('plan by tap, cycle, revert; Ready with 0 moves; resolution returns to plan
     await b.getByTestId('ready').click();
 
     // The turn plays, then both are straight back to planning the next one.
+    // (Both pages play it at once, so B may be done by the time A's animation ends.)
+    await expect(a.getByTestId('match-page')).toHaveAttribute('data-mode', 'resolving', { timeout: 30_000 });
+    await expect(a.getByTestId('playing')).toBeDisabled();
     for (const page of [a, b]) {
-        await expect(page.getByTestId('match-page')).toHaveAttribute('data-mode', 'resolving', { timeout: 30_000 });
-        await expect(page.getByTestId('playing')).toBeDisabled();
+        await expect(page.getByTestId('turn-chip')).toContainText('Turn 1', { timeout: 60_000 });
         await expect(page.getByTestId('match-page')).toHaveAttribute('data-mode', 'planning', { timeout: 30_000 });
         await expect(page.getByTestId('ready')).toHaveText('Ready');
     }
