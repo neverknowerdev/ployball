@@ -94,6 +94,7 @@ interface Occupant {
 }
 
 const key = (p: Pos) => `${p.x},${p.y}`;
+const samePosXY = (a: Pos, b: Pos) => a.x === b.x && a.y === b.y;
 
 /** Figures: where each occupant of a cell stands, as % of the cell: [left, width]. */
 function slot(index: number, count: number): [number, number] {
@@ -154,6 +155,20 @@ function FieldSvg({ vertical, S }: { vertical: boolean; S: number }) {
 }
 
 // ------------------------------------------------------------------- trails
+
+/** A tackle on the player's own cell: a dashed ring on the ground with the tackle burst in the middle. */
+function hereMark(at: { x: number; y: number }, color: string, S: number, k: string) {
+    let d = '';
+    for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8;
+        const r = i % 2 ? 3 : 7;
+        d += `${i ? 'L' : 'M'}${at.x + Math.cos(a) * r} ${at.y + Math.sin(a) * r * 0.6} `;
+    }
+    return [
+        <ellipse key={`${k}-r`} cx={at.x} cy={at.y} rx={S * 0.46} ry={S * 0.24} fill={`${color}55`} stroke={color} strokeWidth={2.5} strokeDasharray="5 3" />,
+        <path key={`${k}-b`} d={`${d}Z`} fill={color} opacity={0.85} />,
+    ];
+}
 
 function trailShapes(from: { x: number; y: number }, to: { x: number; y: number }, color: string, style: TrailStyle, tackle: boolean, k: string) {
     const dx = to.x - from.x;
@@ -359,7 +374,9 @@ export function MatchPitch(props: MatchPitchProps) {
             const act = actOf(m.move_type);
             if (!act) continue;
             const c = color(m);
-            if (act === 'run' || act === 'tackle') {
+            if (act === 'tackle' && m.from.x === m.to.x && m.from.y === m.to.y) {
+                trailEls.push(...hereMark(feet(center(m.from)), c, S, `${tag}h${m.player_id}`));
+            } else if (act === 'run' || act === 'tackle') {
                 trailEls.push(...trailShapes(feet(center(m.from)), feet(center(m.to)), c, trail, act === 'tackle', `${tag}${m.player_id}`));
             } else if (ballAt) {
                 trailEls.push(...ballTrail(center(ballAt), center(m.to), c, trail, `${tag}b${m.player_id}`));
@@ -438,10 +455,38 @@ export function MatchPitch(props: MatchPitchProps) {
     // ---- targets
     const targetEls: ReactNode[] = [];
     const netTargets: ReactNode[] = [];
+    if (interactive && targetAct === 'tackle' && selPos && !board.penalty && targets.some((t) => samePosXY(t, selPos))) {
+        // "Stay and tackle": a pill just above the topmost tackle target (below the lowest one when there is no room), so it covers no target
+        const rows = targets.filter((t) => t.x >= 1 && t.x <= FIELD_LEN).map((t) => cellOf(view, t).row);
+        const top = Math.min(...rows);
+        const bottom = Math.max(...rows);
+        const { col } = cellOf(view, selPos);
+        const ph = 26;
+        const pw = 128;
+        const fieldWidth = (v ? FIELD_BREADTH : FIELD_LEN) * S;
+        const y = top * S - ph - 4 >= 0 ? top * S - ph - 4 : (bottom + 1) * S + 4;
+        const x = Math.min(Math.max((col + 0.5) * S - pw / 2, 2), fieldWidth - pw - 2);
+        targetEls.push(
+            <button
+                key="stay"
+                type="button"
+                aria-label="Stay and tackle on the player's own cell"
+                data-testid="stay-tackle"
+                className="mp-stay"
+                style={{ left: x, top: y, width: pw, height: ph }}
+                onClick={(e) => { e.stopPropagation(); onTargetTap?.(selPos); }}
+            >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" strokeDasharray="4 3" /><circle cx="12" cy="12" r="2.5" fill="currentColor" /></svg>
+                Stay and tackle
+            </button>,
+        );
+    }
     if (interactive && targetAct) {
         const c = ACT_COLOR[targetAct];
         for (const t of targets) {
             const { col, row } = cellOf(view, t);
+            // the player's own cell is offered by the "Stay and tackle" pill instead, so a tap on the player still switches action
+            if (targetAct === 'tackle' && selPos && samePosXY(t, selPos) && !board.penalty) continue;
             const inNet = t.x === 0 || t.x === 16;
             const there = cells.get(key(t)) ?? [];
             const plannedHere = selected && plannedBy.get(selected.id) && plannedBy.get(selected.id)!.to.x === t.x && plannedBy.get(selected.id)!.to.y === t.y && actOf(plannedBy.get(selected.id)!.move_type) === targetAct;

@@ -2,11 +2,11 @@
 
 // Dev preview of the match page UI without a game or canister: the real pitch,
 // cards, strip and planning logic on fake boards. `?scene=` picks a board
-// (kickoff, near, off, duel), `?plan=1` pre-plans two moves, `?pick=` selects a
+// (kickoff, near, off, duel, here, clash), `?plan=1` pre-plans two moves, `?pick=` selects a
 // player (`id:act`), `?opp=N` opens an opponent popup, `?side=2` plays team 2.
 // `?scene=resolve` plays fake resolved turns through the real playback, clash card,
 // status line and History components: `?play=1..5` plays that turn live (1 duel, 2 shot
-// intercepted for a goal, 3 quiet, 4 duel without a recorded roll, 5 both teams lined up), `?replay=N`
+// intercepted for a goal, 3 quiet, 4 duel without a recorded roll, 5 both teams lined up, 6 stay-and-tackle intercepts a pass), `?replay=N`
 // starts that turn's replay, `?hist=N` opens History (phone sheet) on turn N.
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
@@ -44,6 +44,14 @@ function sceneBoard(scene: string): Board {
         // our midfielder 3 and their defender 1 are off balance
         return { ...b, off_balance: (1 << 3) | (1 << (1 + 8)) };
     }
+    if (scene === 'here') {
+        // tackle here: our midfielder 3 next to their carrier with teammate 4 right behind it, our defender 1 next to their forward
+        return { ...b, team1: [p(1, 5), p(4, 3), p(4, 7), p(8, 4), p(7, 4), p(10, 6)], team2: [p(15, 5), p(12, 2), p(12, 8), p(9, 4), p(10, 7), p(5, 4)], ball: p(9, 4), ball_owner: Side.Team2, off_balance: 1 << (4 + 8) };
+    }
+    if (scene === 'clash') {
+        // after clashes: our defender 1 shares a cell with their carrier, our midfielder 3 with their midfielder
+        return { ...b, team1: [p(1, 5), p(5, 4), p(4, 7), p(8, 6), p(7, 3), p(10, 5)], team2: [p(15, 5), p(12, 2), p(12, 8), p(8, 6), p(10, 7), p(5, 4)], ball: p(5, 4), ball_owner: Side.Team2 };
+    }
     if (scene === 'duel') {
         return { ...b, team1: [p(1, 5), p(4, 2), p(4, 8), p(9, 3), p(8, 7), p(10, 5)], team2: [p(15, 5), p(12, 2), p(12, 8), p(9, 3), p(10, 7), p(10, 5)], ball: p(10, 5), ball_owner: Side.Team2 };
     }
@@ -76,6 +84,9 @@ function fakeTurns(): PlayedTurn[] {
         // both teams end in a line (ours a column, theirs a row): the penalties cancel
         fakeTurn(5, { ...newGameBoard(), team1: [p(1, 5), p(5, 4), p(5, 6), p(7, 3), p(7, 7), p(8, 5)], team2: [p(15, 5), p(11, 4), p(11, 6), p(10, 3), p(12, 3), p(9, 5)], ball: p(8, 5), ball_owner: Side.Team1 },
             [mv(3, MoveType.Run, p(7, 3), p(5, 5))], [mv(3, MoveType.Run, p(10, 3), p(10, 4)), mv(4, MoveType.Run, p(12, 3), p(12, 4))]),
+        // our midfielder stays and tackles; their carrier passes through its cell and loses the ball (80%)
+        fakeTurn(6, { ...sceneBoard('here'), off_balance: undefined }, [mv(3, MoveType.Tackle, p(8, 4), p(8, 4)), mv(5, MoveType.Run, p(10, 6), p(12, 6))],
+            [mv(3, MoveType.Pass, p(9, 4), p(5, 4)), mv(4, MoveType.Run, p(10, 7), p(9, 6))], (c) => ({ ...c, winner: Side.Team1, roll: 41, chance: 80 })),
     ];
 }
 

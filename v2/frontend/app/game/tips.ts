@@ -9,7 +9,7 @@ import { MoveType, Side, type Board, type Move } from '@/lib/backend';
 import { isOffBalance } from '@/lib/engine';
 import type { Act } from '@/lib/match';
 
-export type TipId = 'select' | 'cycle' | 'tap-switch' | 'undo' | 'stay' | 'off-balance' | 'tackle-cost' | 'shoot' | 'history';
+export type TipId = 'select' | 'tackle-here' | 'cycle' | 'tap-switch' | 'undo' | 'stay' | 'off-balance' | 'tackle-cost' | 'shoot' | 'history';
 
 export interface Tip {
     id: TipId;
@@ -43,6 +43,7 @@ export function dueTips(c: TipContext): Tip[] {
     const out: Tip[] = [];
     if (!waiting) {
         if (!selected && planned.length === 0) out.push({ id: 'select', text: 'Tap one of your players to see where it can move' });
+        if (selected?.act === 'tackle') out.push({ id: 'tackle-here', text: 'Stay and tackle: the player stays on its cell and tackles anyone who comes in' });
         if (selected && (usable[selected.id] ?? []).length > 1) {
             out.push({ id: 'cycle', text: 'Tap the player again to switch action' });
             if (c.buttonSwitches >= 2) out.push({ id: 'tap-switch', text: 'You can also switch the action by tapping the selected player again' });
@@ -52,7 +53,7 @@ export function dueTips(c: TipContext): Tip[] {
     if (waiting && planned.length < mine.length) out.push({ id: 'stay', text: 'Players you don’t move stay where they are' });
     const anyOff = [Side.Team1, Side.Team2].some((s) => (s === Side.Team1 ? board.team1 : board.team2).some((_, id) => isOffBalance(board, s, id)));
     if (anyOff) out.push({ id: 'off-balance', text: 'A red dot means off balance: that player can’t tackle this turn' });
-    if (planned.some((m) => m.move_type === MoveType.Tackle)) out.push({ id: 'tackle-cost', text: 'After a tackle the player is off balance next turn and can’t tackle' });
+    if (planned.some((m) => m.move_type === MoveType.Tackle && (m.from.x !== m.to.x || m.from.y !== m.to.y))) out.push({ id: 'tackle-cost', text: 'After a tackle the player is off balance next turn and can’t tackle' });
     if (!waiting && !planned.some((m) => m.move_type === MoveType.Shot)) {
         const shooter = mine.findIndex((_, id) => (usable[id] ?? []).includes('shot'));
         if (shooter >= 0) out.push({ id: 'shoot', text: `Your #${mine[shooter]} can shoot: tap it, then tap again until Shot` });
