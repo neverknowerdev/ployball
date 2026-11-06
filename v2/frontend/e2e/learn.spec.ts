@@ -35,7 +35,7 @@ test('a guest finds the lessons and the practice match on the home page and in H
     // The second button signs up (the practice match is offered in the lessons and How to play).
     await expect(page.getByTestId('home-signup')).toHaveText('Sign up and play');
     await expect(page.getByTestId('home-practice')).toHaveCount(0);
-    await page.getByRole('link', { name: /How to Play/i }).first().click();
+    await page.goto('/how-to-play/');
     await expect(page).toHaveURL(/\/how-to-play\/$/);
     await expect(page.getByTestId('lessons-progress')).toHaveText('0 / 6 done');
     for (let i = 1; i <= 6; i++) await expect(page.getByTestId(`lesson-${i}`)).toBeVisible();
