@@ -147,7 +147,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const epoch = ++sessionEpoch.current;
     setTeamLoading(true);
-    const who$ = api().whoami();
+    // Async, so a throw from api() (no canister configured) lands in the catch below.
+    const who$ = Promise.resolve().then(() => api().whoami());
     const check = who$.then((w) => (epoch === sessionEpoch.current ? w : undefined), () => undefined);
     sessionCheck.current = check;
     check.finally(() => {
