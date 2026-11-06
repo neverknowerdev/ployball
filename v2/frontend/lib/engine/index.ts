@@ -80,6 +80,8 @@ export interface ReplayedTurn {
   foul?: Side;
   /** Player ids of the fouling side that form the line. */
   foul_players: number[];
+  /** Both teams lined up 3+ players and the fouls cancelled: `[team 1 ids, team 2 ids]`; null otherwise. */
+  cancelled_lines: [number[], number[]] | null;
   /** True when this turn was the penalty kick. */
   was_penalty: boolean;
 }

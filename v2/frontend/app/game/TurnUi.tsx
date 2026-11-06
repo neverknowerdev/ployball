@@ -126,6 +126,24 @@ export function GoalBurst({ ctx, scorer, mine, text }: { ctx: PitchCtx; scorer: 
     );
 }
 
+/** A line-up foul: the penalty, or (both teams lined up) the penalties cancelling. */
+export function FoulBanner({ banner, mine, numbers }: { banner: NonNullable<TurnView['foulBanner']>; mine: Side; numbers: Numbers }) {
+    const forUs = banner.kind === 'penalty' && banner.side !== mine;
+    const title = banner.kind === 'penalty' ? 'PENALTY!' : 'NO PENALTY';
+    const sub = banner.kind === 'penalty'
+        ? `${forUs ? 'for you · their' : 'against you · your'} ${banner.players.map((id) => `#${numbers[banner.side][id]}`).join(' ')} lined up`
+        : 'you lined up too · both penalties cancel';
+    const bg = banner.kind === 'cancel' ? '#3f3f46' : forUs ? '#16a34a' : '#dc2626';
+    return (
+        <div style={{ position: 'absolute', zIndex: 13, left: 0, right: 0, top: '42%', display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+            <span key={banner.kind} data-testid="foul-banner" data-kind={banner.kind} className="mp-goal-banner" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '8px 16px', borderRadius: 16, background: bg, border: banner.kind === 'cancel' ? '1px solid #71717a' : undefined, color: '#fff', boxShadow: '0 6px 18px rgba(0,0,0,0.5)', whiteSpace: 'nowrap' }}>
+                <span style={{ font: '800 20px/1 var(--mf)', letterSpacing: '0.04em' }}>{title}</span>
+                <span style={{ font: '600 12px/1.2 var(--mf)' }}>{sub}</span>
+            </span>
+        </div>
+    );
+}
+
 /** Everything a turn playback draws inside the field. */
 export function TurnOverlay({ ctx, view, mine, numbers, goalText }: { ctx: PitchCtx; view: TurnView; mine: Side; numbers: Numbers; goalText: string }) {
     return (
@@ -135,6 +153,7 @@ export function TurnOverlay({ ctx, view, mine, numbers, goalText }: { ctx: Pitch
             </div>
             {view.contest && <ClashCard key={view.contest.index} ctx={ctx} c={view.contest} sub={view.sub} mine={mine} numbers={numbers} />}
             {view.goal !== undefined && <GoalBurst ctx={ctx} scorer={view.goal} mine={mine} text={goalText} />}
+            {view.foulBanner && <FoulBanner banner={view.foulBanner} mine={mine} numbers={numbers} />}
         </>
     );
 }

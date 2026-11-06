@@ -13,6 +13,7 @@ export const REVEAL_MS = 1200;
 export const STEP_MS = 500;
 export const GOAL_MS = 2200;
 export const FOUL_MS = 1600;
+export const CANCEL_MS = 2400;
 export const SNAP_MS = 900;
 /** The clash card: appears, the marker sweeps (sub 1), the result lands (sub 2), moves on. */
 export const CLASH_SWEEP_AT = 150;
@@ -42,7 +43,10 @@ export interface TurnView {
     contest?: Contest;
     sub: 0 | 1 | 2;
     goal?: Side;
-    foul?: { side: Side; players: number[] };
+    /** Lined-up players to mark (both teams' when the penalties cancel). */
+    fouls: { side: Side; players: number[] }[];
+    /** The banner over the pitch: a penalty, or both teams lined up so it is cancelled. */
+    foulBanner?: { kind: 'penalty'; side: Side; players: number[] } | { kind: 'cancel' };
     /** "Start" or "Step 2/5". */
     stepLabel: string;
     beat: Beat;
@@ -71,7 +75,7 @@ export function useTurnPlayback(turn: PlayedTurn | null, mine: Side, onEnd: (tur
     const [st, setSt] = useState<State>(() => fresh(turn, 1));
     const onEndRef = useRef(onEnd);
     onEndRef.current = onEnd;
-    const beats = useMemo(() => (turn ? beatsOf(turn) : []), [turn]);
+    const beats = useMemo(() => (turn ? beatsOf(turn, mine) : []), [turn, mine]);
 
     // A new turn restarts the playback (derived first so no stale frame is drawn).
     const cur: State = st.turn === turn ? st : fresh(turn, st.speed);
@@ -98,7 +102,7 @@ export function useTurnPlayback(turn: PlayedTurn | null, mine: Side, onEnd: (tur
             at(CLASH_RESULT_AT / speed, () => sub(2));
             at(CLASH_END_AT / speed, advance);
         } else {
-            const ms = beat.k === 'reveal' ? REVEAL_MS : beat.k === 'goal' ? GOAL_MS : beat.k === 'foul' ? FOUL_MS : beat.k === 'frame' && beat.snap ? SNAP_MS : STEP_MS;
+            const ms = beat.k === 'reveal' ? REVEAL_MS : beat.k === 'goal' ? GOAL_MS : beat.k === 'foul' ? FOUL_MS : beat.k === 'cancel' ? CANCEL_MS : beat.k === 'frame' && beat.snap ? SNAP_MS : STEP_MS;
             at(ms / speed, advance);
         }
         return () => timers.forEach(clearTimeout);
@@ -127,7 +131,9 @@ export function useTurnPlayback(turn: PlayedTurn | null, mine: Side, onEnd: (tur
             contest: beat.k === 'clash' ? beat.contest : undefined,
             sub: beat.k === 'clash' ? cur.sub : 2,
             goal: beat.k === 'goal' ? beat.scorer : undefined,
-            foul: beat.k === 'foul' && turn.foul !== undefined ? { side: turn.foul, players: turn.foulPlayers } : undefined,
+            fouls: beat.k === 'foul' ? [{ side: beat.side, players: beat.players }]
+                : beat.k === 'cancel' && turn.cancelledLines ? [Side.Team1, Side.Team2].map((s) => ({ side: s, players: turn.cancelledLines![s] })) : [],
+            foulBanner: beat.k === 'foul' ? { kind: 'penalty', side: beat.side, players: beat.players } : beat.k === 'cancel' ? { kind: 'cancel' } : undefined,
             stepLabel: stepsDone === 0 ? 'Start' : `Step ${stepsDone}/${total}`,
             beat,
         };

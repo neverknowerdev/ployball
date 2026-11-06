@@ -22,6 +22,8 @@ export interface PlayedTurn {
     /** The side that lined up 3+ players this turn, with the players in the line. */
     foul?: Side;
     foulPlayers: number[];
+    /** Both teams lined up 3+ players, so the fouls cancelled: each side's players in its line. */
+    cancelledLines?: Record<Side, number[]>;
     wasPenalty: boolean;
 }
 
@@ -184,6 +186,9 @@ export function eventsOf(turn: PlayedTurn, mine: Side, numbers: Numbers): TurnEv
     if (turn.foul !== undefined) {
         out.push({ kind: 'foul', step: turn.frames.length, text: `Foul: ${turn.foul === mine ? 'you' : 'they'} lined up 3 players, penalty kick`, chip: 'Foul', tone: turn.foul === mine ? 'bad' : 'good' });
     }
+    if (turn.cancelledLines) {
+        out.push({ kind: 'foul', step: turn.frames.length, text: 'Both teams lined up 3 players: the penalties cancel', chip: 'Fouls cancel', tone: 'neutral' });
+    }
     return out.sort((a, b) => a.step - b.step);
 }
 
@@ -207,23 +212,31 @@ export type Beat =
     | { k: 'frame'; f: number; snap: boolean }
     | { k: 'clash'; f: number; contest: Contest }
     | { k: 'goal'; f: number; scorer: Side }
-    | { k: 'foul'; f: number }
+    | { k: 'foul'; f: number; side: Side; players: number[] }
+    /** Both teams lined up: the second line shows and the penalties cancel. */
+    | { k: 'cancel'; f: number }
     | { k: 'end' };
 
-/** Playback order: trails, then each step with its contests, goal or foul. */
-export function beatsOf(turn: PlayedTurn): Beat[] {
+/** Playback order: trails, then each step with its contests, goal or foul. A double
+ * foul shows the opponent's line first (a penalty for us), then ours (they cancel). */
+export function beatsOf(turn: PlayedTurn, mine: Side = Side.Team1): Beat[] {
     const contests = contestsOf(turn);
     const beats: Beat[] = [{ k: 'reveal' }];
     turn.frames.forEach((fr, f) => {
         if (fr.kind === FrameKind.GoalTeam1 || fr.kind === FrameKind.GoalTeam2) {
             beats.push({ k: 'goal', f, scorer: fr.kind === FrameKind.GoalTeam1 ? Side.Team1 : Side.Team2 });
         } else if (fr.kind === FrameKind.Foul) {
-            beats.push({ k: 'foul', f });
+            if (turn.foul !== undefined) beats.push({ k: 'foul', f, side: turn.foul, players: turn.foulPlayers });
         } else {
             beats.push({ k: 'frame', f, snap: fr.kind === FrameKind.StartPositions || fr.kind === FrameKind.PenaltyPositions });
             if (fr.kind === FrameKind.Move) contests.filter((c) => c.step === f).forEach((contest) => beats.push({ k: 'clash', f, contest }));
         }
     });
+    if (turn.cancelledLines) {
+        const f = turn.frames.length - 1;
+        const opp = other(mine);
+        beats.push({ k: 'foul', f, side: opp, players: turn.cancelledLines[opp] }, { k: 'cancel', f });
+    }
     beats.push({ k: 'end' });
     return beats;
 }

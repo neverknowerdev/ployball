@@ -140,6 +140,7 @@ export default function GamePage() {
                     turn: t.turn, start, frames: r.frames, clashes: r.clashes, goal: r.goal ?? undefined,
                     moves: { [Side.Team1]: t.team1_moves, [Side.Team2]: t.team2_moves } as Record<Side, Move[]>,
                     foul: r.foul ?? undefined, foulPlayers: r.foul_players, wasPenalty: r.was_penalty,
+                    cancelledLines: r.cancelled_lines ? { [Side.Team1]: r.cancelled_lines[0], [Side.Team2]: r.cancelled_lines[1] } as Record<Side, number[]> : undefined,
                 };
             });
             replayBoard.current = board;
@@ -453,7 +454,8 @@ export default function GamePage() {
     const turnText = !game ? '' : !active ? statusText(game.status).toLowerCase().replace(/_/g, ' ') : penaltyTurn ? 'Penalty' : `Turn ${normalTurns + 1} / ${game.max_turns}`;
 
     // ---- pieces shared by both layouts
-    const foulMark = pbView?.foul;
+    const fouls = pbView?.fouls ?? [];
+    const foulBanner = pbView?.foulBanner;
     const playedNow = live ?? replaying;
     const goalText = playedNow && numbers && playedNow.goal !== undefined ? (eventsOf(playedNow, side, numbers).find((e) => e.kind === 'goal')?.text.replace(/^GOAL! /, '') ?? '') : '';
     const lastTurn = turns.length ? turns[turns.length - 1] : undefined;
@@ -481,7 +483,7 @@ export default function GamePage() {
             interactive={canPlan}
             inspectable={canPlan}
             offBalance={offBalance}
-            fouled={(s, id) => foulMark?.side === s && foulMark.players.includes(id)}
+            fouled={(s, id) => fouls.some((f) => f.side === s && f.players.includes(id))}
             popup={planning.popup}
             flashUndo={planning.flashUndo}
             animate={!!pbView?.animate}
@@ -539,7 +541,7 @@ export default function GamePage() {
     let status: { text: ReactNode; tone: StatusTone; onText?: () => void; onClose?: () => void } | null = null;
     if (statusError) status = { text: statusError, tone: 'error', onClose: () => setStatusError(null) };
     else if (mode === 'replay' && replaying) status = { text: <><b>Replay</b> · Turn {replaying.turn}{pbView ? ` · ${pbView.stepLabel}` : ''}</>, tone: 'replay' };
-    else if (mode === 'resolving') status = foulMark ? { text: `Penalty! ${nameOf(foulMark.side)} lined up 3 players`, tone: 'warn' } : null;
+    else if (mode === 'resolving') status = foulBanner?.kind === 'penalty' ? { text: `Penalty! ${nameOf(foulBanner.side)} lined up 3 players`, tone: 'warn' } : foulBanner?.kind === 'cancel' ? { text: 'Both teams lined up 3 players · the penalties cancel', tone: 'warn' } : null;
     else if (penaltyTurn && canPlan) status = { text: penaltyNote ?? 'Penalty kick', tone: 'warn' };
     else if (myTimeUp) status = { text: 'Time’s up: your opponent can claim a 3:0 win. Your move still counts until they do', tone: 'error' };
     else if (oppOutOfTime) status = { text: `${oppTeam?.name ?? 'Your opponent'} is out of time · claim the win or keep waiting`, tone: 'warn' };

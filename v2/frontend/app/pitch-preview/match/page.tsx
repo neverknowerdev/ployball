@@ -5,8 +5,8 @@
 // (kickoff, near, off, duel), `?plan=1` pre-plans two moves, `?pick=` selects a
 // player (`id:act`), `?opp=N` opens an opponent popup, `?side=2` plays team 2.
 // `?scene=resolve` plays fake resolved turns through the real playback, clash card,
-// status line and History components: `?play=1..4` plays that turn live (1 duel, 2 shot
-// intercepted for a goal, 3 quiet, 4 duel without a recorded roll), `?replay=N`
+// status line and History components: `?play=1..5` plays that turn live (1 duel, 2 shot
+// intercepted for a goal, 3 quiet, 4 duel without a recorded roll, 5 both teams lined up), `?replay=N`
 // starts that turn's replay, `?hist=N` opens History (phone sheet) on turn N.
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
@@ -60,6 +60,7 @@ function fakeTurn(turn: number, start: Board, m1: Move[], m2: Move[], patch?: (c
     return {
         turn, start, frames: r.frames, clashes: r.clashes, goal: r.goal ?? undefined, moves: { [Side.Team1]: m1, [Side.Team2]: m2 } as Record<Side, Move[]>,
         foul: r.foul ?? undefined, foulPlayers: r.foul_players, wasPenalty: r.was_penalty,
+        cancelledLines: r.cancelled_lines ? { [Side.Team1]: r.cancelled_lines[0], [Side.Team2]: r.cancelled_lines[1] } as Record<Side, number[]> : undefined,
     };
 }
 
@@ -72,6 +73,9 @@ function fakeTurns(): PlayedTurn[] {
         fakeTurn(2, near, [mv(5, MoveType.Shot, p(13, 5), p(16, 5))], [], (c) => ({ ...c, winner: Side.Team1, roll: 85, chance: 20 })),
         fakeTurn(3, newGameBoard(), [mv(3, MoveType.Run, p(6, 3), p(8, 3))], []),
         fakeTurn(4, duel, duelMoves[0], duelMoves[1]),
+        // both teams end in a line (ours a column, theirs a row): the penalties cancel
+        fakeTurn(5, { ...newGameBoard(), team1: [p(1, 5), p(5, 4), p(5, 6), p(7, 3), p(7, 7), p(8, 5)], team2: [p(15, 5), p(11, 4), p(11, 6), p(10, 3), p(12, 3), p(9, 5)], ball: p(8, 5), ball_owner: Side.Team1 },
+            [mv(3, MoveType.Run, p(7, 3), p(5, 5))], [mv(3, MoveType.Run, p(10, 3), p(10, 4)), mv(4, MoveType.Run, p(12, 3), p(12, 4))]),
     ];
 }
 
@@ -110,7 +114,7 @@ function ResolvePreview() {
             <MatchPitch
                 board={board} origin={view ? undefined : base} kits={kits} theme={theme} view={{ vertical: !desktop, mine: side }} numbers={numbers}
                 planned={view ? view.mine : []} opponentMoves={view?.theirs} trail={trail} animate={!!view?.animate}
-                fouled={(s, id) => view?.foul?.side === s && view.foul.players.includes(id)}
+                fouled={(s, id) => !!view?.fouls.some((f) => f.side === s && f.players.includes(id))}
                 overlay={view ? (ctx) => <TurnOverlay ctx={ctx} view={view} mine={side} numbers={numbers} goalText={goalText} /> : undefined}
                 idPrefix="pv"
             />

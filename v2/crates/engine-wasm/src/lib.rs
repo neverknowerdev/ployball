@@ -78,7 +78,8 @@ impl From<RecordedClash> for Clash {
 }
 
 /// Replays a resolved turn from the board it started on and the recorded
-/// clash results (no validation). Returns `{ frames, board, goal, clashes, foul, foul_players, was_penalty }`;
+/// clash results (no validation). Returns `{ frames, board, goal, clashes, foul, foul_players, cancelled_lines, was_penalty }`;
+/// `cancelled_lines` is `[team1 ids, team2 ids]` when both teams lined up 3+ players and the fouls cancelled, else null;
 /// `formation1`/`formation2` (default 0) decide the kick-off after a goal.
 /// Each returned clash has `roll` and `chance` as plain numbers (`chance` 0
 /// means the turn was stored without a roll); the challenger wins when
@@ -100,6 +101,7 @@ pub fn replay_turn(
         clashes: Vec<Clash>,
         foul: Option<Side>,
         foul_players: Vec<u8>,
+        cancelled_lines: Option<(Vec<u8>, Vec<u8>)>,
         was_penalty: bool,
     }
     let board: Board = from_js(board, "board")?;
@@ -112,7 +114,14 @@ pub fn replay_turn(
         &m2,
         ResolveOptions { clashes: ClashSource::Replay(&recorded), collect_frames: true, formation1: formation1.unwrap_or(0), formation2: formation2.unwrap_or(0) },
     );
-    to_js(&Replayed { frames: out.frames, board: out.board, goal: out.goal, clashes: out.clashes, foul: out.foul, foul_players: out.foul_players, was_penalty: out.was_penalty })
+    // Both teams in a line: the engine cancels the fouls; the page still shows both lines.
+    let cancelled_lines = if out.goal.is_none() && !out.was_penalty && out.foul.is_none() {
+        let (l1, l2) = (engine::penalty::line_players(&out.board.team1), engine::penalty::line_players(&out.board.team2));
+        (!l1.is_empty() && !l2.is_empty()).then_some((l1, l2))
+    } else {
+        None
+    };
+    to_js(&Replayed { frames: out.frames, board: out.board, goal: out.goal, clashes: out.clashes, foul: out.foul, foul_players: out.foul_players, cancelled_lines, was_penalty: out.was_penalty })
 }
 
 #[wasm_bindgen(js_name = isInGates)]
