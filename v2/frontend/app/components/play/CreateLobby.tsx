@@ -21,7 +21,9 @@ export function CreateLobby({ invite }: { invite?: string } = {}) {
     const { go } = usePlayNav();
     // The range is a canister setting, so a rating rescale needs no deploy.
     const NEAR = settings?.lobby_near_rating ?? DEFAULT_NEAR;
-    const [isPublic, setIsPublic] = useState(true);
+    // Opened from a team card: start private, and hold Create until the team is loaded.
+    const [isPublic, setIsPublic] = useState(!invite);
+    const [prefilling, setPrefilling] = useState(Boolean(invite));
     const [elo, setElo] = useState<EloFilter>('any');
     const [min, setMin] = useState('');
     const [max, setMax] = useState('');
@@ -38,11 +40,17 @@ export function CreateLobby({ invite }: { invite?: string } = {}) {
         api()
             .get_team(BigInt(invite))
             .then((t) => {
-                if (stopped || !t || t.id === team?.id) return;
-                setIsPublic(false);
+                if (stopped) return;
+                setPrefilling(false);
+                // An unknown team or your own: fall back to a plain new lobby.
+                if (!t || t.id === team?.id) return setIsPublic(true);
                 setInvited(t);
             })
-            .catch(() => {});
+            .catch(() => {
+                if (stopped) return;
+                setPrefilling(false);
+                setError("Couldn't load the team to invite. Pick it below, or create the lobby without an invite.");
+            });
         return () => {
             stopped = true;
         };
@@ -123,7 +131,7 @@ export function CreateLobby({ invite }: { invite?: string } = {}) {
             )}
 
             {error && <p className="mb-3 text-sm text-bad" role="alert">{error}</p>}
-            <Button className="w-full" onClick={create} disabled={busy || (signedIn && !team)} data-testid="create-lobby">
+            <Button className="w-full" onClick={create} disabled={busy || prefilling || (signedIn && !team)} data-testid="create-lobby">
                 {busy ? 'Creating…' : isPublic ? 'Create public lobby' : 'Create private lobby'}
             </Button>
             {signedIn && !team && <p className="mt-2 text-center text-xs text-ink-3">Create your team on the home page first.</p>}
