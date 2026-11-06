@@ -34,6 +34,9 @@ interface LeaderboardProps {
 }
 
 const SHOWN = 5;
+const RANKED_ACTIVE_DAYS = 30;
+const SETTLED_RANGE = 110;
+const RATED_PER_PAIR_PER_DAY = 3;
 const MORE = 20;
 
 function gainText(gain: bigint | number): string {
@@ -46,6 +49,82 @@ function gainClass(gain: bigint | number): string {
     return g > 0 ? 'text-green-700' : g < 0 ? 'text-red-600' : 'text-gray-500';
 }
 
+function InfoSection({ title, children }: { title: string; children: React.ReactNode }) {
+    return (
+        <section>
+            <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+            <div className="mt-1 space-y-1.5 text-sm leading-snug text-gray-600">{children}</div>
+        </section>
+    );
+}
+
+/** "How the leaderboard works": what the rating is and who gets a place. */
+function LeaderboardInfo({ minGames, onClose }: { minGames: number; onClose: () => void }) {
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [onClose]);
+    return (
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+            <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="leaderboard-info-title"
+                data-testid="leaderboard-info"
+                className="relative flex max-h-[85vh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-2xl sm:mx-4 sm:rounded-xl"
+            >
+                <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
+                    <h2 id="leaderboard-info-title" className="text-lg font-semibold text-gray-900">How the leaderboard works</h2>
+                    <button onClick={onClose} className="-mr-1 rounded-md p-1 text-gray-400 hover:text-gray-600" aria-label="Close">
+                        <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                <div className="space-y-4 overflow-y-auto px-5 py-4">
+                    <InfoSection title="Your rating">
+                        <p>Every team starts at 1500. Win and it goes up, lose and it goes down. Beating a stronger team earns more than beating a weaker one, and a draw against a stronger team still earns a little.</p>
+                        <p>
+                            The rating also knows how sure it is. <span className="font-semibold text-gray-800">1650 ± 60</span> means your real level is most likely in that range.
+                            New teams and teams back from a long break move fast; the range narrows as you play.
+                        </p>
+                        <p>
+                            A <span className="font-semibold text-gray-800">?</span> after a rating means it is still settling (range above ±{SETTLED_RANGE}).
+                        </p>
+                    </InfoSection>
+                    <InfoSection title="This month">
+                        <p>Ranks teams by the rating they gained this month, so a strong team can&apos;t top it with one game.</p>
+                        <ul className="list-disc space-y-1 pl-5">
+                            <li>Play at least {minGames} rated games this month to get a place.</li>
+                            <li>Only games played with a settled rating count towards the gain.</li>
+                            <li>Equal gains: the better record wins (more wins, then more draws, then fewer losses).</li>
+                            <li>A new month starts on the 1st at 00:00 UTC.</li>
+                        </ul>
+                    </InfoSection>
+                    <InfoSection title="All time">
+                        <p>Ranks teams by rating. To be on it, a team needs:</p>
+                        <ul className="list-disc space-y-1 pl-5">
+                            <li>a settled rating (no ?), and</li>
+                            <li>a rated game in the last {RANKED_ACTIVE_DAYS} days.</li>
+                        </ul>
+                        <p>Take a longer break and the team leaves the board until its next rated game. Its rating is kept.</p>
+                    </InfoSection>
+                    <InfoSection title="Which games are rated">
+                        <ul className="list-disc space-y-1 pl-5">
+                            <li>Every finished game, including wins by timeout and by surrender.</li>
+                            <li>Conceding before the first turn is not rated: it counts as an accidental match.</li>
+                            <li>The same two teams get at most {RATED_PER_PAIR_PER_DAY} rated games against each other in 24 hours.</li>
+                        </ul>
+                    </InfoSection>
+                    <p className="text-xs text-gray-500">Ratings use Glicko-2, the system many chess sites use. One board for every chain.</p>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 // The home page board: a few lines, this month by default, all-time next to it.
 // One board for every chain; the badge shows where each team plays from.
 export function Leaderboard({ userTeam }: LeaderboardProps) {
@@ -56,6 +135,8 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
     const [minGames, setMinGames] = useState(5);
     const [mine, setMine] = useState<{ rank?: bigint; month?: MonthlyStanding } | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [info, setInfo] = useState(false);
+    const closeInfo = useCallback(() => setInfo(false), []);
 
     const userTeamId = userTeam?.id;
     // Bumped whenever the tab or team changes, so a late answer for the old one is dropped.
@@ -205,7 +286,20 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
             )}
             <div className="p-3">
                 <div className="mb-1 flex items-center justify-between gap-2">
-                    <h3 className="text-base font-semibold">Leaderboard</h3>
+                    <div className="flex items-center gap-1">
+                        <h3 className="text-base font-semibold">Leaderboard</h3>
+                        <button
+                            onClick={() => setInfo(true)}
+                            aria-label="How the leaderboard works"
+                            title="How the leaderboard works"
+                            data-testid="leaderboard-info-button"
+                            className="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                        >
+                            <svg className="h-[18px] w-[18px]" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                <path fillRule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.25v3.25a.75.75 0 0 0 1.5 0V9.75A.75.75 0 0 0 10 9H9Z" clipRule="evenodd" />
+                            </svg>
+                        </button>
+                    </div>
                     <div role="tablist" aria-label="Leaderboard period" className="flex rounded-lg bg-gray-100 p-0.5">
                         {tabBtn('month', 'This month')}
                         {tabBtn('all', 'All time')}
@@ -246,6 +340,7 @@ export function Leaderboard({ userTeam }: LeaderboardProps) {
                     )}
                 </div>
             </div>
+            {info && <LeaderboardInfo minGames={minGames} onClose={closeInfo} />}
         </div>
     );
 }
