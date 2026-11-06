@@ -183,7 +183,7 @@ export function LobbyRoom({ code }: { code: string }) {
                     {taken ? (
                         <Card className="text-center text-sm text-ink-2">Someone already took the seat in this lobby.</Card>
                     ) : !signedIn ? (
-                        <Button className="w-full" onClick={() => openSignIn()} data-testid="sign-in-to-play">
+                        <Button className="w-full" onClick={() => openSignIn({ team: false })} data-testid="sign-in-to-play">
                             Sign in to play
                         </Button>
                     ) : teamLoading ? (

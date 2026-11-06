@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, LogoutIcon, TeamAvatar, UserIcon, cx } from "./ui";
 
@@ -59,6 +60,12 @@ export function HeaderAccountMenu({ label, detail, onAccount, onTeamSettings, on
               Team settings
             </button>
           )}
+          <Link href="/how-to-play/" role="menuitem" onClick={() => setOpen(false)} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-medium hover:bg-gray-50 text-left">
+            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17h.01" />
+            </svg>
+            How to play
+          </Link>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onSignOut?.(); }} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-medium text-red-700 hover:bg-red-50 text-left border-t border-gray-100">
             <LogoutIcon className="w-[18px] h-[18px]" /> Sign out
           </button>

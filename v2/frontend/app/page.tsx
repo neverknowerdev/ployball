@@ -4,7 +4,6 @@ import {
   useMiniKit,
   useAuthenticate,
   useAddFrame,
-  useOpenUrl,
 } from "@coinbase/onchainkit/minikit";
 import {
   Name,
@@ -21,7 +20,9 @@ import {
 } from "@coinbase/onchainkit/wallet";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { CreateTeamModal } from "./components/CreateTeamModal";
+import { clearPracticeTeam } from "@/lib/practiceTeam";
 import { OpenLobbyCard, useMyLobby } from "./components/lobby/OpenLobbyCard";
 import { PlayModal } from "./components/play/PlayModal";
 import { HUB, PlayNavProvider, pathFor, viewFromLocation, type PlayView } from "./components/play/nav";
@@ -51,7 +52,7 @@ export default function App() {
   // A connected wallet with a team counts: Play Now asks it for the sign-in signature.
   const canPlay = Boolean(session) || Boolean(isConnected && teamInfo);
   const signInDone = useCallback((kind: FlowDone) => {
-    toast.success(kind === "signup" ? "Account created. Now create your team!" : kind === "add" ? "Added to your account." : kind === "merge" ? "Accounts joined." : "Signed in.", { position: "top-center", autoClose: 3000 });
+    toast.success(kind === "team" ? "Team created. Let's play!" : kind === "signup" ? "Account created. Now create your team!" : kind === "add" ? "Added to your account." : kind === "merge" ? "Accounts joined." : "Signed in.", { position: "top-center", autoClose: 3000 });
   }, []);
   const showSignIn = useCallback(() => openSignIn({ onDone: signInDone }), [openSignIn, signInDone]);
   const [isCreateTeamModalOpen, setIsCreateTeamModalOpen] = useState(false);
@@ -99,7 +100,6 @@ export default function App() {
   const error = sessionError;
 
   const addFrame = useAddFrame();
-  const openUrl = useOpenUrl();
 
   // Fetch username from onchain identity
   const fetchUsername = useCallback(async (walletAddress: string) => {
@@ -143,13 +143,8 @@ export default function App() {
 
   const handlePlayNow = useCallback(() => {
     if (!teamInfo) {
-      toast.error("You need to create a team first!", {
-        position: "top-center",
-        autoClose: 3000,
-        hideProgressBar: false,
-        draggable: true,
-        progress: undefined,
-      });
+      // Signed in but no team yet (closed step 2): open it again.
+      setIsCreateTeamModalOpen(true);
       return;
     }
 
@@ -193,6 +188,7 @@ export default function App() {
         draggable: true,
         progress: undefined,
       });
+      clearPracticeTeam();
       setIsCreateTeamModalOpen(false);
     } catch (error) {
       console.error("Error creating team:", error);
@@ -293,15 +289,15 @@ export default function App() {
 
       {/* How to Play link */}
       <div className="w-full max-w-md flex justify-end mb-3">
-        <button
-          onClick={() => openUrl(`${window.location.origin}/rules-of-game/`)}
+        <Link
+          href="/how-to-play/"
           className="flex items-center gap-1 text-sm text-gray-300 hover:text-white underline transition-colors"
         >
           <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
             <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-3a1 1 0 00-.867.5 1 1 0 11-1.731-1A3 3 0 0113 8a3.001 3.001 0 01-2 2.83V11a1 1 0 11-2 0v-1a1 1 0 011-1 1 1 0 100-2zm0 8a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
           </svg>
           How to Play?
-        </button>
+        </Link>
       </div>
 
       {/* Main content */}
@@ -375,15 +371,20 @@ export default function App() {
             )}
           </div>
         ) : (
-          <div className="w-full max-w-md mb-6 bg-white rounded-lg shadow-sm border border-gray-200">
-            <div className="p-6 text-center">
-              <div className="mb-3">
-                <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Your Team</h3>
+          <div className="w-full max-w-md mb-6 bg-white rounded-lg shadow-sm border border-gray-200" data-testid="new-player-card">
+            <div className="p-5">
+              <span className="inline-block text-xs font-bold tracking-wide text-green-700 bg-green-100 rounded-full px-2 py-0.5">NEW HERE?</span>
+              <h3 className="text-xl font-bold mt-2">Football meets chess</h3>
+              <p className="text-sm text-gray-600 mt-1">Both coaches plan their 6 players at the same time. Moves are revealed together. Outsmart, then score.</p>
+              <div className="grid grid-cols-3 gap-2 mt-3 text-center text-xs text-slate-700">
+                <div className="bg-slate-100 rounded-lg py-2"><b className="block text-lg">1</b>Plan moves</div>
+                <div className="bg-slate-100 rounded-lg py-2"><b className="block text-lg">2</b>Reveal together</div>
+                <div className="bg-slate-100 rounded-lg py-2"><b className="block text-lg">3</b>Win the clash</div>
               </div>
-              <div className="text-gray-500 mb-4">
-                <p className="text-sm">Sign in with a wallet or email to view your team</p>
-              </div>
-              <div className="flex flex-wrap justify-center gap-3">
+              <Link href="/learn/?lesson=1" data-testid="home-learn" className="mt-4 block text-center bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg py-3">Learn to play · 5 short lessons</Link>
+              <Link href="/practice/" data-testid="home-practice" className="mt-2 block text-center border-2 border-black text-black hover:bg-gray-50 font-bold rounded-lg py-2.5">Practice vs bot · no sign-up</Link>
+              <div className="mt-4 pt-4 border-t border-gray-100 text-center">
+                <p className="text-sm text-gray-600 mb-2">Ready for real opponents?</p>
                 <button
                   onClick={() => showSignIn()}
                   className="bg-black text-white px-6 py-2 rounded-lg hover:bg-gray-800 transition-colors font-semibold"

@@ -1,0 +1,53 @@
+import { expect, test } from '@playwright/test';
+import { fillSignUp, newPlayer, uniqueName } from './helpers';
+
+// Sign up and create team are one action in two steps: the sign-in dialog
+// continues to "Your team" instead of closing.
+
+test('email sign-up continues to step 2 with a preselected country; Create team lands on home with the team', async ({ browser }) => {
+    // A Brazilian browser: the country is guessed from the language region.
+    const ctx = await browser.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' });
+    const page = await ctx.newPage();
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sign in' }).first().click();
+
+    // Step 1 shows the indicator once we know it is a new account.
+    const email = `${uniqueName('s').replace(/\s/g, '')}@e2e.test`;
+    await page.getByLabel('Email', { exact: true }).fill(email);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByLabel('Repeat password')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('signup-steps')).toHaveText('1 Account · 2 Team');
+    await fillSignUp(page, email);
+
+    // Step 2: same dialog, indicator, country guessed from the browser, colour and formation preset.
+    await expect(page.getByRole('dialog', { name: 'Your team' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('signup-steps')).toHaveText('1 Account · 2 Team');
+    await expect(page.locator('#country option:checked')).toHaveText('Brazil');
+    await expect(page.getByTestId('country-hint')).toHaveText('Your team plays under this flag on the leaderboard. You can change it.');
+
+    const team = uniqueName('Two Step FC');
+    await page.locator('#teamName').fill(team);
+    await page.getByTestId('team-form').getByRole('button', { name: 'Create team', exact: true }).click();
+
+    await expect(page.getByRole('dialog', { name: 'Your team' })).toHaveCount(0, { timeout: 60_000 });
+    await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
+    await ctx.close();
+});
+
+test('closing step 2 keeps the account; Play Now opens the team step again', async ({ browser }) => {
+    const page = await newPlayer(browser);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sign in' }).first().click();
+    await fillSignUp(page);
+    await expect(page.getByTestId('team-form')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('dialog', { name: 'Your team' }).getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByTestId('team-form')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Play Now' }).click();
+    await expect(page.getByTestId('team-form')).toBeVisible();
+    const team = uniqueName('Late Team');
+    await page.locator('#teamName').fill(team);
+    await page.locator('#country').selectOption({ label: 'Spain' });
+    await page.getByTestId('team-form').getByRole('button', { name: 'Create team', exact: true }).click();
+    await expect(page.getByRole('heading', { name: team })).toBeVisible({ timeout: 60_000 });
+});
