@@ -94,6 +94,7 @@ interface Occupant {
 }
 
 const key = (p: Pos) => `${p.x},${p.y}`;
+const samePosXY = (a: Pos, b: Pos) => a.x === b.x && a.y === b.y;
 
 /** Figures: where each occupant of a cell stands, as % of the cell: [left, width]. */
 function slot(index: number, count: number): [number, number] {
@@ -154,6 +155,20 @@ function FieldSvg({ vertical, S }: { vertical: boolean; S: number }) {
 }
 
 // ------------------------------------------------------------------- trails
+
+/** A tackle on the player's own cell: a dashed ring on the ground with the tackle burst in the middle. */
+function hereMark(at: { x: number; y: number }, color: string, S: number, k: string) {
+    let d = '';
+    for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8;
+        const r = i % 2 ? 3 : 7;
+        d += `${i ? 'L' : 'M'}${at.x + Math.cos(a) * r} ${at.y + Math.sin(a) * r * 0.6} `;
+    }
+    return [
+        <ellipse key={`${k}-r`} cx={at.x} cy={at.y} rx={S * 0.46} ry={S * 0.24} fill={`${color}55`} stroke={color} strokeWidth={2.5} strokeDasharray="5 3" />,
+        <path key={`${k}-b`} d={`${d}Z`} fill={color} opacity={0.85} />,
+    ];
+}
 
 function trailShapes(from: { x: number; y: number }, to: { x: number; y: number }, color: string, style: TrailStyle, tackle: boolean, k: string) {
     const dx = to.x - from.x;
@@ -359,7 +374,9 @@ export function MatchPitch(props: MatchPitchProps) {
             const act = actOf(m.move_type);
             if (!act) continue;
             const c = color(m);
-            if (act === 'run' || act === 'tackle') {
+            if (act === 'tackle' && m.from.x === m.to.x && m.from.y === m.to.y) {
+                trailEls.push(...hereMark(feet(center(m.from)), c, S, `${tag}h${m.player_id}`));
+            } else if (act === 'run' || act === 'tackle') {
                 trailEls.push(...trailShapes(feet(center(m.from)), feet(center(m.to)), c, trail, act === 'tackle', `${tag}${m.player_id}`));
             } else if (ballAt) {
                 trailEls.push(...ballTrail(center(ballAt), center(m.to), c, trail, `${tag}b${m.player_id}`));
@@ -442,6 +459,26 @@ export function MatchPitch(props: MatchPitchProps) {
         const c = ACT_COLOR[targetAct];
         for (const t of targets) {
             const { col, row } = cellOf(view, t);
+            if (targetAct === 'tackle' && selPos && samePosXY(t, selPos) && !board.penalty) {
+                // tackle here: the player's own cell stays tappable for cycling, a chip on its corner plans the tackle
+                const shared = (cells.get(key(t)) ?? []).length > 1;
+                // on the last row (the own goal line, or the near sideline) the chip goes on the cell's top edge, clear of the net and the tip
+                const lastRow = (v ? FIELD_LEN : FIELD_BREADTH) - 1;
+                const cw = Math.max(30, S * 0.9);
+                const ch = 16;
+                targetEls.push(
+                    <button
+                        key="here"
+                        type="button"
+                        aria-label="Tackle here, on the player's own cell"
+                        data-testid="target-here"
+                        className="mp-here"
+                        style={{ left: (col + (shared ? 0.3 : 0.5)) * S - cw / 2, top: (row === lastRow ? row * S + 2 : (row + 1) * S - 2) - ch / 2, width: cw, height: ch, background: c }}
+                        onClick={(e) => { e.stopPropagation(); onTargetTap?.(t); }}
+                    >HERE</button>,
+                );
+                continue;
+            }
             const inNet = t.x === 0 || t.x === 16;
             const there = cells.get(key(t)) ?? [];
             const plannedHere = selected && plannedBy.get(selected.id) && plannedBy.get(selected.id)!.to.x === t.x && plannedBy.get(selected.id)!.to.y === t.y && actOf(plannedBy.get(selected.id)!.move_type) === targetAct;

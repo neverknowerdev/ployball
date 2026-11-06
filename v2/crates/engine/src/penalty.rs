@@ -114,7 +114,7 @@ pub fn keeper_cells(shooter: Side) -> [Pos; 3] {
 /// Moves allowed on the penalty turn: exactly one per side. The shooting side's
 /// kicker shoots at one of `penalty_targets`; the fouling side's keeper
 /// tackles to one of `keeper_cells`; staying on the centre cell is a tackle
-/// too (only on a penalty: the one place a move may target the player's own cell).
+/// too (a tackle on its own cell, as in normal play).
 pub fn validate_penalty_moves(board: &Board, shooter: Side, side: Side, moves: &[Move]) -> Result<(), MoveError> {
     let fail = |player_id: Option<u8>, message: &str| Err(MoveError { side, player_id, message: message.into() });
     let [m] = moves else {
