@@ -43,7 +43,34 @@ import { TeamCard } from './components/TeamCard';
 import { LearnCard } from './components/LearnCard';
 import { usePitchTheme } from '@/lib/pitchTheme';
 
-export default function App() {
+/**
+ * The asset canister answers unknown paths with this page (index.html), so a
+ * mistyped link would quietly show the home page. Show "not found" instead.
+ */
+function useUnknownPath(): boolean {
+  const [unknown, setUnknown] = useState(false);
+  useEffect(() => {
+    const path = window.location.pathname.replace(/\/+$/, '') || '/';
+    setUnknown(path !== '/' && path !== '/index.html' && viewFromLocation(window.location) === null);
+  }, []);
+  return unknown;
+}
+
+export default function Home() {
+  return useUnknownPath() ? <NotFound /> : <App />;
+}
+
+function NotFound() {
+  return (
+    <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-white text-center" data-testid="not-found">
+      <h1 className="text-2xl font-bold">Page not found</h1>
+      <p className="text-white/70">This link doesn&apos;t lead anywhere in PloyBall.</p>
+      <Link href="/" className="rounded-lg bg-white px-4 py-2 font-semibold text-gray-900">Go to the home page</Link>
+    </main>
+  );
+}
+
+function App() {
   const { setFrameReady, isFrameReady, context } = useMiniKit();
   const [frameAdded, setFrameAdded] = useState(false);
   const { address, isConnected, team: teamInfo, teamLoading: loading, session, email, ensureSignedIn, signOut, refresh, error: sessionError } = useSession();

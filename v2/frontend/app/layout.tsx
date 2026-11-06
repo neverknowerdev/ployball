@@ -12,8 +12,10 @@ export const viewport: Viewport = {
 // Read at build time: the site is exported as static files for the asset canister.
 export async function generateMetadata(): Promise<Metadata> {
   const URL = process.env.NEXT_PUBLIC_URL;
+  const name = process.env.NEXT_PUBLIC_ONCHAINKIT_PROJECT_NAME || "PloyBall";
   return {
-    title: process.env.NEXT_PUBLIC_ONCHAINKIT_PROJECT_NAME || "PloyBall",
+    // Routes set their own title through a small layout.tsx ("How to play · PloyBall").
+    title: { default: name, template: `%s · ${name}` },
     description:
       process.env.NEXT_PUBLIC_APP_DESCRIPTION || "Tactical football, played on the Internet Computer",
     icons: "/icon.png",
