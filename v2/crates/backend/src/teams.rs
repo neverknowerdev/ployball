@@ -75,6 +75,7 @@ pub fn create_team(s: &mut Store, caller: Principal, now: Timestamp, name: Strin
         color,
         formation,
         month: None,
+        bot_level: None,
     };
     s.put_team(team);
     s.team_names.insert(key, id);
@@ -148,6 +149,7 @@ pub fn view_of(s: &Store, t: &Team) -> TeamView {
         form: form(s, t.id),
         color: t.color,
         formation: t.formation,
+        bot_level: t.bot_level,
     }
 }
 
@@ -215,7 +217,8 @@ pub fn is_active(t: &Team, now: Timestamp) -> bool {
 pub const RANKED: BoardFilter = BoardFilter { settled_only: true, active_only: true };
 
 fn passes(t: &Team, now: Timestamp, f: BoardFilter) -> bool {
-    (!f.settled_only || is_settled(t, now)) && (!f.active_only || is_active(t, now))
+    // Bots are never on a board.
+    t.bot_level.is_none() && (!f.settled_only || is_settled(t, now)) && (!f.active_only || is_active(t, now))
 }
 
 type BoardKey = (bool, std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, std::cmp::Reverse<u64>, u64, u64, TeamId);
@@ -312,7 +315,7 @@ fn monthly_rows(s: &Store, now: Timestamp) -> Vec<(Team, MonthStats)> {
             let m = month_stats(&t.0, now);
             (t.0, m)
         })
-        .filter(|(_, m)| m.games >= MONTHLY_MIN_GAMES)
+        .filter(|(t, m)| m.games >= MONTHLY_MIN_GAMES && t.bot_level.is_none())
         .collect();
     rows.sort_by_key(|(t, m)| month_key(t, m));
     rows
@@ -336,14 +339,14 @@ pub fn monthly_leaderboard(s: &Store, now: Timestamp, offset: u64, limit: u64) -
 pub fn monthly_standing(s: &Store, now: Timestamp, team_id: TeamId) -> Option<MonthlyStanding> {
     let me = s.team(team_id)?;
     let m = month_stats(&me, now);
-    let rank = (m.games >= MONTHLY_MIN_GAMES).then(|| {
+    let rank = (m.games >= MONTHLY_MIN_GAMES && me.bot_level.is_none()).then(|| {
         let key = month_key(&me, &m);
         let ahead = s
             .teams
             .values()
             .filter(|t| {
                 let o = month_stats(&t.0, now);
-                o.games >= MONTHLY_MIN_GAMES && month_key(&t.0, &o) < key
+                o.games >= MONTHLY_MIN_GAMES && t.0.bot_level.is_none() && month_key(&t.0, &o) < key
             })
             .count() as u64;
         ahead + 1
@@ -372,7 +375,7 @@ pub fn search(s: &Store, query: &str, limit: u64) -> Vec<TeamView> {
     let limit = limit.min(50) as usize;
     if q.is_empty() {
         // No query: every team (ranked or not) by rating, for the invite picker.
-        let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).collect();
+        let mut teams: Vec<Team> = s.teams.values().map(|t| t.0).filter(|t| t.bot_level.is_none()).collect();
         teams.sort_by_key(|t| board_key(t, 0)); // order only; RD as of the last game is fine here
         return teams.iter().take(limit).map(|t| view_of(s, t)).collect();
     }
@@ -381,6 +384,7 @@ pub fn search(s: &Store, query: &str, limit: u64) -> Vec<TeamView> {
         .iter()
         .filter(|e| e.key().contains(&q))
         .filter_map(|e| team_view(s, e.value()))
+        .filter(|t| t.bot_level.is_none())
         .collect();
     hits.sort_by_key(|t| (!t.name.to_lowercase().starts_with(&q), t.name.len()));
     hits.truncate(limit);

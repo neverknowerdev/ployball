@@ -1,0 +1,10 @@
+[package]
+name = "ployball_bot"
+description = "PloyBall bot opponent: picks a team's moves at Easy, Medium or Hard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ployball_engine = { path = "../engine" }
+serde = { version = "1", features = ["derive"] }

@@ -355,3 +355,22 @@ pub fn win_probability(rating1: f64, deviation1: f64, rating2: f64, deviation2: 
     };
     engine::rating::win_probability(r(rating1, deviation1), r(rating2, deviation2))
 }
+
+/// The bot's moves for `side` (`"Team1"` / `"Team2"`) on `board` at `level`
+/// (0 Easy, 1 Medium, 2 Hard). The same seed gives the same moves; real
+/// games derive it from the game id and turn (`botSeed`). Always a legal
+/// plan for the turn.
+#[wasm_bindgen(js_name = botMoves)]
+pub fn bot_moves(board: JsValue, side: JsValue, level: u8, seed: u64) -> Result<JsValue, JsError> {
+    let board: Board = from_js(board, "board")?;
+    let side: Side = from_js(side, "side")?;
+    let level = ployball_bot::Level::from_index(level).ok_or_else(|| JsError::new("level must be 0, 1 or 2"))?;
+    to_js(&ployball_bot::choose_moves(&board, side, level, seed))
+}
+
+/// The seed the bot uses for a game's turn.
+#[wasm_bindgen(js_name = botSeed)]
+pub fn bot_seed(game_id: u64, turn: u32, side: JsValue) -> Result<u64, JsError> {
+    let side: Side = from_js(side, "side")?;
+    Ok(ployball_bot::turn_seed(game_id, turn, side))
+}

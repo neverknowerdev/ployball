@@ -163,8 +163,10 @@ fn validate_opts(s: &Store, mine: &Team, opts: &LobbyOpts) -> Res<()> {
         if t == mine.id {
             return Err("you cannot invite your own team".into());
         }
-        if s.team(t).is_none() {
-            return Err("the invited team does not exist".into());
+        match s.team(t) {
+            None => return Err("the invited team does not exist".into()),
+            Some(t) if t.bot_level.is_some() => return Err("bots can't be invited; use Play vs bot".into()),
+            Some(_) => {}
         }
     }
     Ok(())

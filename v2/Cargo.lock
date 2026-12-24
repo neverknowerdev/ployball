@@ -1320,6 +1320,7 @@ dependencies = [
  "k256",
  "p256",
  "pbkdf2",
+ "ployball_bot",
  "ployball_engine",
  "rsa",
  "serde",
@@ -1329,6 +1330,14 @@ dependencies = [
  "sha2 0.10.9",
  "sha2 0.11.0",
  "sha3",
+]
+
+[[package]]
+name = "ployball_bot"
+version = "0.1.0"
+dependencies = [
+ "ployball_engine",
+ "serde",
 ]
 
 [[package]]
@@ -1344,6 +1353,7 @@ dependencies = [
 name = "ployball_engine_wasm"
 version = "0.1.0"
 dependencies = [
+ "ployball_bot",
  "ployball_engine",
  "serde",
  "serde-wasm-bindgen",

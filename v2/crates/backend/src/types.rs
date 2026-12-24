@@ -51,6 +51,8 @@ pub enum GameMode {
     Invite,
     /// Quick match: paired with whoever is waiting.
     Queue,
+    /// Against a bot opponent (`play_bot`).
+    Bot,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -122,7 +124,20 @@ pub struct Settings {
     /// providers; every other chain needs an entry. Admin-only: `get_settings`
     /// hides it from everyone else.
     pub evm_rpc_urls: Option<Vec<EvmRpcUrl>>,
+    /// Session keys of the bot worker (the off-chain service that plays the
+    /// bot teams). Only they may call the `bot_*` endpoints. Admin-only:
+    /// `get_settings` hides it from everyone else.
+    pub bot_keys: Option<Vec<Principal>>,
+    /// Whether players can start games against bots. `None` = yes.
+    pub bots_enabled: Option<bool>,
+    /// Whether games against bots change ratings. `None` = yes.
+    pub bot_games_rated: Option<bool>,
+    /// How long past the turn deadline a bot waits before it claims the win
+    /// from a player who stopped moving. `None` = 5 minutes.
+    pub bot_claim_grace_secs: Option<u64>,
 }
+
+pub const DEFAULT_BOT_CLAIM_GRACE_SECS: u64 = 5 * 60;
 
 pub const DEFAULT_LOBBY_NEAR_RATING: u64 = 150;
 pub const DEFAULT_LOBBY_LISTED_SECS: u64 = 30 * 60;
@@ -150,6 +165,15 @@ impl Settings {
     pub fn housekeeping_secs(&self) -> u64 {
         self.housekeeping_interval_secs.unwrap_or(DEFAULT_HOUSEKEEPING_SECS)
     }
+    pub fn bots_enabled(&self) -> bool {
+        self.bots_enabled.unwrap_or(true)
+    }
+    pub fn bot_games_rated(&self) -> bool {
+        self.bot_games_rated.unwrap_or(true)
+    }
+    pub fn bot_claim_grace_secs(&self) -> u64 {
+        self.bot_claim_grace_secs.unwrap_or(DEFAULT_BOT_CLAIM_GRACE_SECS)
+    }
 }
 
 impl Default for Settings {
@@ -176,6 +200,10 @@ impl Default for Settings {
             housekeeping_interval_secs: None,
             passkey_rp_id: None,
             evm_rpc_urls: None,
+            bot_keys: None,
+            bots_enabled: None,
+            bot_games_rated: None,
+            bot_claim_grace_secs: None,
         }
     }
 }
@@ -219,6 +247,11 @@ pub struct SettingsUpdate {
     /// An empty string clears the setting.
     pub passkey_rp_id: Option<String>,
     pub evm_rpc_urls: Option<Vec<EvmRpcUrl>>,
+    /// Replaces the bot worker's keys; an empty list removes them all.
+    pub bot_keys: Option<Vec<Principal>>,
+    pub bots_enabled: Option<bool>,
+    pub bot_games_rated: Option<bool>,
+    pub bot_claim_grace_secs: Option<u64>,
 }
 
 /// Init / upgrade argument. Everything is optional so `()` and `(null)` work.
@@ -254,6 +287,9 @@ pub struct User {
     pub user_handle: Option<Vec<u8>>,
     /// The "add an email" sheet for passkey-only accounts was dismissed.
     pub backup_nudge_seen: Option<bool>,
+    /// A bot account (made by `admin_create_bot`). It has no sign-in
+    /// identities; the bot worker plays it through the `bot_*` endpoints.
+    pub is_bot: Option<bool>,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -610,6 +646,9 @@ pub struct Team {
     /// Rated games and rating gained in the current calendar month, for the
     /// monthly leaderboard. `None` (or an older month) means none yet.
     pub month: Option<MonthStats>,
+    /// Set on a bot's team: its level (0 Easy, 1 Medium, 2 Hard). A bot team
+    /// can play many games at once and is left off boards, search and stats.
+    pub bot_level: Option<u8>,
 }
 
 /// One team's rated games in a calendar month (UTC).
@@ -729,6 +768,8 @@ pub struct TeamView {
     pub color: Option<u8>,
     /// Formation id, `None` means 0 (2-2-1).
     pub formation: Option<u8>,
+    /// A bot's team: its level (0 Easy, 1 Medium, 2 Hard).
+    pub bot_level: Option<u8>,
 }
 
 /// Answer of `team_name_status`.
@@ -933,6 +974,8 @@ pub struct GameTeam {
     /// Kit colour palette index as of game start; later colour changes do not
     /// affect the game. `None` if the team had not chosen one.
     pub color: Option<u8>,
+    /// A bot's level (0 Easy, 1 Medium, 2 Hard); `None` for a player.
+    pub bot_level: Option<u8>,
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]

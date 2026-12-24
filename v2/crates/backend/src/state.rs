@@ -105,6 +105,8 @@ pub struct Meta {
     #[serde(with = "serde_bytes")]
     pub entropy: Vec<u8>,
     pub total_goals: u64,
+    /// Bot teams by level (0 Easy, 1 Medium, 2 Hard), made by `admin_create_bot`.
+    pub bot_teams: Option<Vec<(u8, TeamId)>>,
 }
 
 const SETTINGS: MemoryId = MemoryId::new(0);

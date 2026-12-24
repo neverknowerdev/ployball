@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/engine", "crates/engine-wasm", "crates/backend"]
+members = ["crates/engine", "crates/bot", "crates/engine-wasm", "crates/backend"]
 
 [workspace.package]
 edition = "2021"
@@ -12,3 +12,9 @@ lto = true
 opt-level = "s"
 codegen-units = 1
 panic = "abort"
+
+# The bot's arena tests simulate thousands of turns; keep them fast in debug.
+[profile.dev.package.ployball_bot]
+opt-level = 3
+[profile.dev.package.ployball_engine]
+opt-level = 3
