@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The top level is only a template: deploy with `--env preview` or `--env prod`.
+  "name": "ployball-bot-dev",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BotRunner"] }],
+  "durable_objects": { "bindings": [{ "name": "BOT_RUNNER", "class_name": "BotRunner" }] },
+  "vars": { "CANISTER_ID": "", "IC_HOST": "https://icp-api.io" },
+  "env": {
+    "preview": {
+      "name": "ployball-bot-preview",
+      "durable_objects": { "bindings": [{ "name": "BOT_RUNNER", "class_name": "BotRunner" }] },
+      "vars": { "CANISTER_ID": "puojy-4iaaa-aaaaa-qhxba-cai", "IC_HOST": "https://icp-api.io" }
+    },
+    "prod": {
+      "name": "ployball-bot",
+      "durable_objects": { "bindings": [{ "name": "BOT_RUNNER", "class_name": "BotRunner" }] },
+      "vars": { "CANISTER_ID": "slvkx-faaaa-aaaab-qhpgq-cai", "IC_HOST": "https://icp-api.io" }
+    }
+  }
+}

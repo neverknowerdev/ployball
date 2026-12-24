@@ -18,6 +18,7 @@ import {
 } from '@/lib/backend';
 import { ballHolder, isOffBalance, loadEngine, newGameBoardFor, previewBoard, replayTurn, roleOf } from '@/lib/engine';
 import { useSession } from '@/app/session';
+import { wakeBot } from '@/lib/bots';
 import { LEARN_CARD_GAMES, closeLearnPrompt, learnPromptClosed, nextLessonHref } from '@/app/components/LearnCard';
 import { isMuted, playSound, setMuted } from '@/lib/sounds';
 import { contestsOf, eventsOf, turnSummary, type PlayedTurn } from '@/lib/turns';
@@ -400,6 +401,7 @@ export default function GamePage({ local }: { local?: LocalMatch } = {}) {
             if (!local) await ensureSignedIn();
             const turn = game.turns_played + 1;
             const r = ok(await source().commit_moves(game.id, turn, planned));
+            if (!local && (game.team1.bot_level ?? game.team2.bot_level) !== undefined) wakeBot();
             playSound('move');
             planning.clear();
             // A poll may have loaded this turn's result while the call was in
@@ -523,7 +525,8 @@ export default function GamePage({ local }: { local?: LocalMatch } = {}) {
 
     const nPlanned = planned.length;
     const penaltyReady = !penaltyTurn || planned.length === 1;
-    const readyLabel = waiting ? `Waiting for ${oppTeam?.name ?? 'opponent'} · ${secondsLeft}s` : committing ? 'Sending…' : penaltyTurn ? (penaltyReady ? 'Ready' : 'Plan your penalty move') : nPlanned ? `Ready · ${nPlanned} planned` : 'Ready';
+    const botThinking = oppTeam?.bot_level !== undefined && !committedOf(oppSide);
+    const readyLabel = waiting ? `${botThinking ? 'Bot is thinking…' : `Waiting for ${oppTeam?.name ?? 'opponent'}`} · ${secondsLeft}s` : committing ? 'Sending…' : penaltyTurn ? (penaltyReady ? 'Ready' : 'Plan your penalty move') : nPlanned ? `Ready · ${nPlanned} planned` : 'Ready';
     // A local game needs no sign-in and has no clock.
     const signedIn = !!session || !!local;
     const canReady = canPlan && signedIn && penaltyReady;

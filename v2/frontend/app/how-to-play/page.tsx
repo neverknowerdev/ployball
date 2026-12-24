@@ -136,8 +136,8 @@ export default function HowToPlay() {
                     </div>
                     <div className="bg-white rounded-xl shadow-sm p-4 flex flex-col">
                         <h2 className="font-bold">Practice match</h2>
-                        <p className="text-xs text-gray-600 mt-1 flex-1">A full match against Rookie Bot: {PRACTICE_TURNS} turns, no timer, not rated, no sign-up.</p>
-                        <Link href="/practice/" data-testid="start-practice" className="mt-3 block text-center bg-black hover:bg-gray-800 text-white font-bold rounded-lg py-2.5 text-sm">Play Rookie Bot</Link>
+                        <p className="text-xs text-gray-600 mt-1 flex-1">A full match against the Easy, Medium or Hard Bot: {PRACTICE_TURNS} turns, no timer, not rated, no sign-up.</p>
+                        <Link href="/practice/" data-testid="start-practice" className="mt-3 block text-center bg-black hover:bg-gray-800 text-white font-bold rounded-lg py-2.5 text-sm">Play a practice match</Link>
                     </div>
                 </section>
 

@@ -13,6 +13,7 @@ import { OpenLobbyCard } from '../lobby/OpenLobbyCard';
 import { RookieBadge } from '../RookieBadge';
 import { Button, Card, Crest, NavButton, RatingPill, Screen } from '../lobby/ui';
 import { BROWSE, CREATE, lobbyView, usePlayNav } from './nav';
+import { VsBot } from './VsBot';
 
 export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => void }) {
     const { session, isConnected, team, teamLoading, ensureSignedIn } = useSession();
@@ -41,7 +42,7 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
             await ensureSignedIn();
             const r = ok(await api().quick_match());
             setBusy(false);
-            go(lobbyView(r.__kind__ === 'Joined' ? r.Joined.code : r.Created.code));
+            go(r.__kind__ === 'Joined' ? lobbyView(r.Joined.code) : lobbyView(r.Created.code, true));
         } catch (e) {
             toast.error(errorText(e));
             setBusy(false);
@@ -108,6 +109,7 @@ export function PlayHub({ lobby, reload }: { lobby: Lobby | null; reload: () => 
                     </NavButton>
                 )}
             </div>
+            <VsBot signedIn={signedIn} disabled={signedIn && !canPlay} />
             <a href="/practice/" data-testid="practice-bot" className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-semibold text-white hover:bg-white/10">
                 <span aria-hidden="true">🤖</span> Practice vs bot · no rating, no timer
             </a>

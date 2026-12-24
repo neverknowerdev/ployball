@@ -1,12 +1,14 @@
-// "Last used" sign-in memory. Browser-only convenience: it only drives which
-// block the sign-in dialog highlights. Every read and write is wrapped, because
+// "Last used" memory: the sign-in way (it only drives which block the sign-in
+// dialog highlights) and the practice bot level. Browser-only convenience. Every read and write is wrapped, because
 // storage can be missing or blocked (private mode, embedded browsers).
 
+import type { BotLevel } from '@/lib/engine';
 import type { ChainId } from '@/lib/wallets';
 
 const LAST_SIGN_IN = 'ployball.lastSignIn';
 const LAST_WALLET = 'ployball.lastWallet';
 const WALLET_IDS = 'ployball.walletIds';
+const PRACTICE_LEVEL = 'ployball.practiceLevel';
 
 export interface LastSignIn {
   method: 'passkey' | 'email' | 'wallet';
@@ -60,3 +62,10 @@ export function clearLast() {
 /** Which wallet app an address was used with, so the Account page can show its logo. */
 export const rememberWalletId = (address: string, walletId: string) => write(WALLET_IDS, { ...(read<Record<string, string>>(WALLET_IDS) ?? {}), [address.toLowerCase()]: walletId });
 export const walletIdFor = (address: string): string | undefined => read<Record<string, string>>(WALLET_IDS)?.[address.toLowerCase()];
+
+/** The bot level last picked for practice; Easy until one is picked. */
+export const getPracticeLevel = (): BotLevel => {
+  const v = read<number>(PRACTICE_LEVEL);
+  return v === 1 || v === 2 ? v : 0;
+};
+export const setPracticeLevel = (v: BotLevel) => write(PRACTICE_LEVEL, v);

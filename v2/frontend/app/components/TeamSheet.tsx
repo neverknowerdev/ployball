@@ -22,6 +22,7 @@ import { countryFlag, countryName } from '@/lib/countries';
 import { DEFAULT_TEAM_COLOR, formationOf, kitFromColor, teamColorHex } from '@/lib/kits';
 import { gameUrl } from '@/lib/routes';
 import { KitShirt } from '../game/KitBadge';
+import { BotChip } from './BotChip';
 import { ChainBadge } from './ChainBadge';
 import { usePlayNav } from './play/nav';
 
@@ -267,7 +268,7 @@ export function TeamSheet({ team, myTeam, onClose }: TeamSheetProps) {
                                             >
                                                 <ResultChip outcome={g.outcome} />
                                                 <span className="min-w-0 flex-1 truncate text-sm">
-                                                    <span className="text-gray-500">vs</span> {g.them.name} <span title={countryName(g.them.country)}>{countryFlag(g.them.country)}</span>
+                                                    <span className="text-gray-500">vs</span> {g.them.name} <BotChip team={g.them} /> <span title={countryName(g.them.country)}>{countryFlag(g.them.country)}</span>
                                                 </span>
                                                 <span className="text-sm font-semibold tabular-nums">
                                                     {g.gf}–{g.ga}

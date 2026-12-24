@@ -33,6 +33,8 @@ export interface LocalTeam {
     name: string;
     color?: number;
     formation: number;
+    /** Set for a bot opponent, so the match page marks it. */
+    botLevel?: number;
 }
 
 export interface LocalGameOptions {
@@ -53,7 +55,7 @@ const NO_DEADLINE = 0n;
 const ms = (t: number) => BigInt(t) * 1_000_000n;
 
 function gameTeam(t: LocalTeam, id: bigint): GameTeam {
-    return { country: 0, name: t.name, color: t.color, team_id: id, user_id: id, home_chain: '', rating_before: 1500n, glicko2: true };
+    return { bot_level: t.botLevel, country: 0, name: t.name, color: t.color, team_id: id, user_id: id, home_chain: '', rating_before: 1500n, glicko2: true };
 }
 
 export class LocalGame implements GameSource {

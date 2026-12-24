@@ -5,6 +5,7 @@
 
 import type { CSSProperties } from 'react';
 import { formatRatingDelta, nsToMs, GameStatus, Side, type GameView } from '@/lib/backend';
+import { BotChip } from '@/app/components/BotChip';
 
 const card: CSSProperties = { width: 'min(400px, calc(100vw - 32px))', boxSizing: 'border-box', borderRadius: 18, background: '#151518', border: '1px solid #2c2c33', boxShadow: '0 20px 60px rgba(0,0,0,0.6)', color: '#fff', font: '500 14px var(--mf)', padding: 20 };
 const btn = (primary: boolean): CSSProperties => ({ flex: 1, height: 44, borderRadius: 12, border: primary ? 0 : '1px solid #3a3a42', background: primary ? '#fff' : 'transparent', color: primary ? '#111' : '#e4e4ea', font: '700 14px var(--mf)', cursor: 'pointer' });
@@ -69,7 +70,7 @@ export function ResultModal({ game, mySide, gameIdText, kitColors, onClose, onVi
             <div key={s} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0' }}>
                 <span style={{ width: 28, height: 28, flex: 'none', borderRadius: 8, background: kitColors[s], border: '2px solid rgba(255,255,255,0.15)' }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ font: '700 15px var(--mf)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}{s === mySide && <span style={{ color: '#8d8d99', fontWeight: 500 }}> · you</span>}</div>
+                    <div style={{ font: '700 15px var(--mf)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}<BotChip team={t} className="ml-1.5 align-middle" />{s === mySide && <span style={{ color: '#8d8d99', fontWeight: 500 }}> · you</span>}</div>
                     {delta && <div style={{ font: '600 12px var(--mf)', color: up ? '#4ade80' : '#f87171' }}>Rating {delta}</div>}
                 </div>
                 <span style={{ font: '800 28px var(--mf)', color: game.winner === s ? '#fff' : '#8d8d99', minWidth: 28, textAlign: 'right' }}>{score}</span>

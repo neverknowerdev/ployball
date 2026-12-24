@@ -19,6 +19,6 @@ export function PlayModal({ view, lobby, reload }: { view: PlayView | null; lobb
         case 'create':
             return <CreateLobby key={view.invite ?? ''} invite={view.invite} />;
         case 'lobby':
-            return <LobbyRoom key={view.code} code={view.code} />;
+            return <LobbyRoom key={view.code} code={view.code} quick={view.quick} />;
     }
 }

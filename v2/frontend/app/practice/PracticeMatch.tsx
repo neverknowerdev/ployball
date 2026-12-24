@@ -1,8 +1,9 @@
 'use client';
 
-// The practice match: 20 turns against Rookie Bot, resolved in the browser,
-// no timer, not rated, nothing sent anywhere. Three small goals above the
-// pitch tick off as the player reaches them. At full time a guest is asked to
+// The practice match: 20 turns against the Easy, Medium or Hard Bot (picked
+// before the first turn), resolved in the browser, no timer, not rated,
+// nothing sent anywhere. Three small goals above the pitch tick off as the
+// player reaches them. At full time a guest is asked to
 // save the team (sign up + create team, prefilled from this match).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,15 +13,15 @@ import GamePage, { type LocalMatch } from '@/app/game/GamePage';
 import { useSession } from '@/app/session';
 import { useAuthFlow } from '@/app/components/AuthFlow';
 import { GameStatus, Side, type GameView, type Move } from '@/lib/backend';
-import { ballHolder, loadEngine } from '@/lib/engine';
+import { ballHolder, BOT_LEVELS, botMoves, loadEngine, type BotLevel } from '@/lib/engine';
+import { botName } from '@/lib/bots';
+import { getPracticeLevel, setPracticeLevel } from '@/lib/storage';
 import { colorDistance, randomTeamColor, TEAM_COLORS } from '@/lib/kits';
 import { LocalGame, type LocalTeam } from '@/lib/practice/localGame';
-import { rookieMoves } from '@/lib/practice/bot';
 import { PRACTICE_TURNS } from '@/lib/practice/lessons';
 import { readPracticeTeam, writePracticeTeam } from '@/lib/practiceTeam';
 import type { PlayedTurn } from '@/lib/turns';
 import { Banner, Overlay, button } from '@/app/learn/ui';
-
 
 type GoalId = 'goal' | 'tackle' | 'pass';
 const GOALS: { id: GoalId; label: string; done: string }[] = [
@@ -50,10 +51,16 @@ export default function PracticeMatch() {
     // Chosen once per round, after the first session read, so a later session
     // refresh (another tab, a slow lookup) never restarts a match in progress.
     const [me, setMe] = useState<LocalTeam | null>(null);
+    const [level, setLevel] = useState<BotLevel>(0);
+    const pickLevel = (l: BotLevel) => {
+        setPracticeLevel(l);
+        setLevel(l);
+    };
     const teamRef = useRef(team);
     teamRef.current = team;
     useEffect(() => {
         if (!engineReady || !sessionReady) return;
+        setLevel(getPracticeLevel());
         const t = teamRef.current;
         if (t) return setMe({ name: t.name, color: t.color, formation: t.formation ?? 0 });
         const saved = readPracticeTeam();
@@ -63,18 +70,24 @@ export default function PracticeMatch() {
         setMe(mine);
     }, [engineReady, sessionReady, round]);
     if (!me) return <div className="match-page" />;
-    return <PracticeRun key={round} me={me} guest={!session} hasTeam={!!team} onAgain={() => setRound((n) => n + 1)} />;
+    return <PracticeRun key={`${round}-${level}`} me={me} level={level} onLevel={pickLevel} guest={!session} hasTeam={!!team} onAgain={() => setRound((n) => n + 1)} />;
 }
 
-function PracticeRun({ me, guest, hasTeam, onAgain }: { me: LocalTeam; guest: boolean; hasTeam: boolean; onAgain: () => void }) {
+function PracticeRun({ me, level, onLevel, guest, hasTeam, onAgain }: { me: LocalTeam; level: BotLevel; onLevel: (l: BotLevel) => void; guest: boolean; hasTeam: boolean; onAgain: () => void }) {
     const { openSignIn } = useAuthFlow();
     const router = useRouter();
+    const bot = botName(level);
+    // The level can be changed until the first turn is committed.
+    const [started, setStarted] = useState(false);
     const game = useMemo(() => new LocalGame({
         me,
-        bot: { name: 'Rookie Bot', color: botColor(me.color ?? 0), formation: 0 },
+        bot: { name: botName(level), color: botColor(me.color ?? 0), formation: 0, botLevel: level },
         maxTurns: PRACTICE_TURNS,
-        bot_moves: (t) => rookieMoves(t),
-    }), [me]);
+        bot_moves: (t) => {
+            setStarted(true);
+            return botMoves(t.board, t.side, level, crypto.getRandomValues(new BigUint64Array(1))[0]);
+        },
+    }), [me, level]);
     const [goals, setGoals] = useState<GoalId[]>([]);
     const [news, setNews] = useState<string | null>(null);
 
@@ -107,6 +120,20 @@ function PracticeRun({ me, guest, hasTeam, onAgain }: { me: LocalTeam; guest: bo
         </div>
     );
 
+    const picker = (
+        <div role="group" aria-label="Bot level" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ font: '600 12px var(--mf)', color: '#c8c8d1' }}>Opponent</span>
+            {BOT_LEVELS.map((name, i) => {
+                const on = i === level;
+                return (
+                    <button key={name} type="button" data-testid={`level-${i}`} aria-pressed={on} onClick={() => onLevel(i as BotLevel)} style={{ minHeight: 26, padding: '0 10px', borderRadius: 8, border: `1px solid ${on ? '#fff' : '#3a3a42'}`, background: on ? '#fff' : 'transparent', color: on ? '#111' : '#e4e4ea', font: '700 12px var(--mf)', cursor: 'pointer' }}>
+                        {name}
+                    </button>
+                );
+            })}
+        </div>
+    );
+
     const saveTeam = () => {
         writePracticeTeam({ ...readPracticeTeam(), color: me.color, formation: me.formation });
         // Once the team exists (or the account already had one), go home to play for real.
@@ -114,7 +141,7 @@ function PracticeRun({ me, guest, hasTeam, onAgain }: { me: LocalTeam; guest: bo
     };
 
     const result = (g: GameView, close: () => void) => {
-        const ended = g.status === GameStatus.Surrendered ? 'You ended the match early.' : g.score1 > g.score2 ? 'You beat Rookie Bot!' : g.score1 === g.score2 ? 'A draw with Rookie Bot.' : 'Rookie Bot won this time.';
+        const ended = g.status === GameStatus.Surrendered ? 'You ended the match early.' : g.score1 > g.score2 ? `You beat ${bot}!` : g.score1 === g.score2 ? `A draw with ${bot}.` : `${bot} won this time.`;
         return (
             <Overlay testId="practice-result">
                 <div style={{ font: '700 12px var(--mf)', color: '#8d8d99', textTransform: 'uppercase', letterSpacing: '0.06em', textAlign: 'center' }}>Practice match · full time</div>
@@ -151,14 +178,18 @@ function PracticeRun({ me, guest, hasTeam, onAgain }: { me: LocalTeam; guest: bo
         ),
         onTurnPlayed,
         renderResult: result,
-        label: 'Practice vs Rookie Bot',
+        label: `Practice vs ${bot}`,
         exit: { href: '/how-to-play/', label: 'Back to How to play' },
     };
     // The goals sit inside the banner, under its title.
     local.banner = (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {local.banner}
-            {strip}
+            {/* One row where it fits, so the desktop pitch doesn't move down. */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6 }}>
+                {strip}
+                {!started && picker}
+            </div>
         </div>
     );
     return <GamePage local={local} />;

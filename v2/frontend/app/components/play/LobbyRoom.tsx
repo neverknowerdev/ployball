@@ -17,11 +17,14 @@ import { useSession } from '@/app/session';
 import { useAuthFlow } from '../AuthFlow';
 import { Button, Card, FormDots, HowToPlay, Label, LinkButton, NavButton, Screen, TeamLine, createdAgo, FIELD, ratingFits, ratingRangeLabel, useNow, useSecondsLeft } from '../lobby/ui';
 import { BROWSE, CREATE, HUB, usePlayNav } from './nav';
+import { useBotLevels, usePlayBot } from './VsBot';
 import countriesData from '../../../public/countryList.json';
 
 const POLL_MS = 2000;
+/** How long Quick match waits for a player before it offers a bot. */
+const BOT_OFFER_MS = 30_000;
 
-export function LobbyRoom({ code }: { code: string }) {
+export function LobbyRoom({ code, quick }: { code: string; quick?: boolean }) {
     const { team, teamLoading, session, isConnected, settings, ensureSignedIn, refresh } = useSession();
     const { go } = usePlayNav();
     const [lobby, setLobby] = useState<LobbyView | null | undefined>(undefined);
@@ -139,7 +142,12 @@ export function LobbyRoom({ code }: { code: string }) {
         body = <Notice title="Lobby expired" text="Lobbies stay open for 24 hours. Ask for a new link or find another game." />;
     } else if (isHost && !lobby.guest) {
         title = lobby.public ? 'Your lobby' : 'Your private lobby';
-        body = <HostWaiting lobby={lobby} maxTurns={settings?.max_turns} now={now} busy={busy} onClose={close} onRelist={relist} />;
+        body = (
+            <>
+                {quick && team?.active_game === undefined && <BotOffer />}
+                <HostWaiting lobby={lobby} maxTurns={settings?.max_turns} now={now} busy={busy} onClose={close} onRelist={relist} />
+            </>
+        );
     } else if (isHost || isGuest) {
         title = 'Lobby';
         body = (
@@ -215,6 +223,27 @@ export function LobbyRoom({ code }: { code: string }) {
         <Screen title={title ?? 'Lobby'}>
             {body}
         </Screen>
+    );
+}
+
+/**
+ * Shown in Quick match when no player turned up for a while. Starting the bot
+ * game also takes the team out of its lobby.
+ */
+function BotOffer() {
+    const levels = useBotLevels();
+    const { play, starting } = usePlayBot();
+    const [waited, setWaited] = useState(false);
+    useEffect(() => {
+        const t = setTimeout(() => setWaited(true), BOT_OFFER_MS);
+        return () => clearTimeout(t);
+    }, []);
+    if (!waited || !levels.length) return null;
+    const level = levels.includes(1) ? 1 : levels[0];
+    return (
+        <Button className="mb-4 w-full" onClick={() => play(level)} disabled={starting !== null} data-testid="bot-offer">
+            {starting === null ? 'No one around? Play vs bot' : 'Starting…'}
+        </Button>
     );
 }
 
