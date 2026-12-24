@@ -61,6 +61,9 @@ pub fn create_request(s: &mut Store, caller: Principal, now: Timestamp, to_team:
     if target.id == mine.id {
         return Err("you cannot invite your own team".into());
     }
+    if target.bot_level.is_some() {
+        return Err("bots can't be invited; use Play vs bot".into());
+    }
     if mine.active_game.is_some() {
         return Err("finish your current game first".into());
     }

@@ -333,6 +333,7 @@ pub fn create_user(s: &mut Store, now: Timestamp, identity: &str, public_identit
         last_login_at: now,
         user_handle: None,
         backup_nudge_seen: None,
+        is_bot: None,
     };
     s.identities.insert(identity.to_string(), id);
     s.identity_info.insert(identity.to_string(), Stored(IdentityInfo { added_at: now, last_used_at: now, label: None }));

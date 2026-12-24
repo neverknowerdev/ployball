@@ -91,6 +91,8 @@ jobs:
           ICP_DEPLOYER_PEM_B64: ${{ secrets.ICP_DEPLOYER_PEM_B64 }}
           PLOYBALL_VERSION: ${{ needs.release.outputs.version }}
           NEXT_PUBLIC_APP_VERSION: ${{ needs.release.outputs.version }}
+          # The bot worker's URL, for its wake hint; unset = it only polls.
+          NEXT_PUBLIC_BOT_WORKER_URL: ${{ vars.BOT_WORKER_URL_PREVIEW }}
         run: ./scripts/deploy-ic.sh preview --domain preview.ployball.fun --yes
       - name: Check the live version
         run: |
@@ -141,6 +143,7 @@ jobs:
         env:
           PLOYBALL_VERSION: ${{ needs.release.outputs.version }}
           NEXT_PUBLIC_APP_VERSION: ${{ needs.release.outputs.version }}
+          NEXT_PUBLIC_BOT_WORKER_URL: ${{ vars.BOT_WORKER_URL_PROD }}
         run: ./scripts/deploy-ic.sh production --domain play.ployball.fun --yes
       - name: Check the live version
         run: |

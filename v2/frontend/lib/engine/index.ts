@@ -160,3 +160,20 @@ export function resolveTurn(board: Board, team1Moves: Move[], team2Moves: Move[]
   const r = wasm.resolveTurn(board, team1Moves, team2Moves, Uint8Array.from(rolls), seed >>> 0, formation1, formation2);
   return { ...r, goal: r.goal ?? undefined, foul: r.foul ?? undefined };
 }
+
+/** Bot levels, matching the canister's `bot_level` (0 Easy, 1 Medium, 2 Hard). */
+export const BOT_LEVELS = ['Easy', 'Medium', 'Hard'] as const;
+export type BotLevel = 0 | 1 | 2;
+
+/**
+ * The bot's moves for `side` at `level`: the same Rust brain the bot worker
+ * runs. Equal inputs give equal moves; online games use `botSeed`.
+ */
+export function botMoves(board: Board, side: Side, level: BotLevel, seed: bigint): Move[] {
+  return wasm.botMoves(board, side, level, seed);
+}
+
+/** The seed the bot uses for a game's turn. */
+export function botSeed(gameId: bigint, turn: number, side: Side): bigint {
+  return wasm.botSeed(gameId, turn, side);
+}

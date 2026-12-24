@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { api, errorText, nsToMs, Side, type LiveGame } from '@/lib/backend';
 import { gameUrl } from '@/lib/routes';
+import { BotChip } from '../BotChip';
 import { RookieBadge } from '../RookieBadge';
 import { Card, LinkButton, Button, Page, RatingPill, Sheet, TeamLine, durationLabel, useNow } from '../lobby/ui';
 
@@ -164,7 +165,7 @@ function LiveCard({ game, now, onOpen }: { game: LiveGame; now: number; onOpen: 
                 <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                     <div className="min-w-0">
                         <div className="line-clamp-2 break-words font-semibold leading-snug text-ink">{game.team1.name}</div>
-                        <div className="flex flex-wrap items-center gap-1"><RatingPill team={game.team1} interactive={false} /><RookieBadge team={game.team1} /></div>
+                        <div className="flex flex-wrap items-center gap-1"><RatingPill team={game.team1} interactive={false} /><BotChip team={game.team1} /><RookieBadge team={game.team1} /></div>
                         <Scorers game={game} side={Side.Team1} />
                     </div>
                     <div className="text-2xl font-bold tabular-nums text-ink" data-testid="live-score">
@@ -172,7 +173,7 @@ function LiveCard({ game, now, onOpen }: { game: LiveGame; now: number; onOpen: 
                     </div>
                     <div className="min-w-0 text-right">
                         <div className="line-clamp-2 break-words font-semibold leading-snug text-ink">{game.team2.name}</div>
-                        <div className="flex flex-wrap items-center justify-end gap-1"><RatingPill team={game.team2} interactive={false} /><RookieBadge team={game.team2} /></div>
+                        <div className="flex flex-wrap items-center justify-end gap-1"><RatingPill team={game.team2} interactive={false} /><BotChip team={game.team2} /><RookieBadge team={game.team2} /></div>
                         <Scorers game={game} side={Side.Team2} />
                     </div>
                 </div>

@@ -136,7 +136,7 @@ test('lesson 6: staying in a line is a foul', async ({ page }) => {
     await expect(page.getByTestId('lesson-fail')).toContainText('Foul');
 });
 
-test('a guest plays a practice match against Rookie Bot to full time and is offered to save the team', async ({ page }) => {
+test('a guest plays a practice match against Easy Bot to full time and is offered to save the team', async ({ page }) => {
     test.setTimeout(300_000);
     await page.goto('/practice/');
     await expect(page.getByTestId('local-banner')).toContainText('20 turns');
@@ -172,4 +172,21 @@ test('practice goals tick off: a pass counts', async ({ page }) => {
     await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await ready(page);
     await expect(page.getByTestId('goal-pass')).toHaveAttribute('data-done', 'true');
+});
+
+test('the practice bot level can be picked before the first turn, and is remembered', async ({ page }) => {
+    await page.goto('/practice/');
+    await expect(page.getByTestId('player-me-0')).toBeVisible();
+    await expect(page.getByTestId('level-0')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('team-opp')).toContainText('Easy Bot');
+    await page.getByTestId('level-2').click();
+    await expect(page.getByTestId('team-opp')).toContainText('Hard Bot');
+    await expect(page.getByTestId('team-opp').getByTestId('bot-chip')).toHaveText('Bot · Hard');
+    await page.reload();
+    await expect(page.getByTestId('level-2')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('team-opp')).toContainText('Hard Bot');
+    // The Hard bot answers a turn; after it the level is fixed for this match.
+    await ready(page);
+    await expect(page.getByTestId('turn-text')).toHaveText('Turn 2 / 20');
+    await expect(page.getByTestId('level-0')).toHaveCount(0);
 });

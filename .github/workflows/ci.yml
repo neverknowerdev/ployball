@@ -87,6 +87,43 @@ jobs:
       - name: Build
         run: npx next build
 
+  bot-worker:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: Bot worker tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2/bot-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: v2
+      - name: Read the pinned wasm-bindgen version
+        id: wb
+        working-directory: v2
+        run: echo "version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' crates/engine-wasm/Cargo.toml)" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wb.outputs.version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: v2/bot-worker/package-lock.json
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      # Builds the engine WASM and the canister bindings, typechecks, bundles.
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Bundle
+        run: npx wrangler deploy --dry-run --outdir dist --env prod
+
   e2e:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -105,6 +142,27 @@ jobs:
         run: |
           icp deploy -e local -y
           echo "FRONTEND=$(icp canister status frontend -e local --id-only | tail -n1 | tr -d '[:space:]')" >> "$GITHUB_ENV"
+      # Three bots, and the bot runner (the Worker's logic as a Node process)
+      # signed with a throwaway key, for e2e/bot.spec.ts.
+      - name: Create the bots and start the bot runner
+        run: |
+          BACKEND=$(icp canister status backend -e local --id-only | tail -n1 | tr -d '[:space:]')
+          cd bot-worker
+          npm ci
+          npm run prepare-build
+          KEYS=$(node scripts/keygen.mjs)
+          PRINCIPAL=$(echo "$KEYS" | sed -n 's/^Principal[^:]*: *//p')
+          BOT_KEY=$(echo "$KEYS" | sed -n 's/^BOT_KEY[^:]*: *//p')
+          echo "::add-mask::$BOT_KEY"
+          cd ..
+          # The deployer is the anonymous identity, whose calls the canister
+          # drops; a throwaway controller makes the admin calls.
+          icp identity new e2e-admin --storage plaintext --output-seed "$RUNNER_TEMP/e2e-admin-seed.txt"
+          icp canister settings update backend -e local -f --add-controller "$(icp identity principal --identity e2e-admin)"
+          icp canister call backend admin_update_settings "(record { bot_keys = opt vec { principal \"$PRINCIPAL\" } })" -e local --identity e2e-admin
+          for level in 0 1 2; do icp canister call backend admin_create_bot "($level : nat8, null, null)" -e local --identity e2e-admin; done
+          cd bot-worker
+          CANISTER_ID=$BACKEND IC_HOST=http://localhost:8000 BOT_KEY=$BOT_KEY nohup npm run local > bot-runner.log 2>&1 &
       - uses: ./.github/actions/setup-playwright
       # Chromium resolves *.localhost to this machine, so the asset canister
       # is reachable by its id, as on mainnet.
@@ -112,6 +170,7 @@ jobs:
         working-directory: v2/frontend
         env:
           E2E_BASE_URL: http://${{ env.FRONTEND }}.localhost:8000
+          E2E_BOTS: '1'
         run: npm run e2e
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -120,4 +179,5 @@ jobs:
           path: |
             v2/frontend/playwright-report
             v2/frontend/test-results
+            v2/bot-worker/bot-runner.log
           retention-days: 7

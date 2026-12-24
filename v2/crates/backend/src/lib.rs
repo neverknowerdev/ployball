@@ -8,6 +8,7 @@
 
 pub mod account;
 pub mod auth;
+pub mod bots;
 pub mod email;
 pub mod eth;
 pub mod games;
@@ -215,8 +216,11 @@ fn inspect() {
     if caller == Principal::anonymous() {
         return;
     }
-    let needs_session = !matches!(method.as_str(), "auth_prepare" | "auth_login" | "auth_email_sign_up" | "auth_email_login" | "sign_out" | "email_status" | "passkey_begin" | "passkey_sign_up" | "passkey_login" | "request_password_reset" | "reset_password") && !method.starts_with("admin_");
+    let needs_session = !matches!(method.as_str(), "auth_prepare" | "auth_login" | "auth_email_sign_up" | "auth_email_login" | "sign_out" | "email_status" | "passkey_begin" | "passkey_sign_up" | "passkey_login" | "request_password_reset" | "reset_password") && !method.starts_with("admin_") && !method.starts_with("bot_");
     if needs_session && state::with(|s| auth::session_user(s, &caller, time()).is_none()) {
+        return;
+    }
+    if method.starts_with("bot_") && !state::with(|s| bots::is_bot_key(s, &caller)) {
         return;
     }
     ic_cdk::api::accept_message();
@@ -258,6 +262,24 @@ fn apply_settings(s: &mut state::Store, u: SettingsUpdate) -> Res<Settings> {
             }
         }
         v.evm_rpc_urls = (!x.is_empty()).then_some(x);
+    }
+    if let Some(x) = u.bot_keys {
+        if x.len() > 8 || x.contains(&Principal::anonymous()) {
+            return Err("at most 8 bot keys, and not the anonymous principal".into());
+        }
+        v.bot_keys = (!x.is_empty()).then_some(x);
+    }
+    if let Some(x) = u.bots_enabled {
+        v.bots_enabled = Some(x);
+    }
+    if let Some(x) = u.bot_games_rated {
+        v.bot_games_rated = Some(x);
+    }
+    if let Some(x) = u.bot_claim_grace_secs {
+        if x > DAY_SECS {
+            return Err("bot claim grace must be at most a day".into());
+        }
+        v.bot_claim_grace_secs = Some(x);
     }
     if let Some(x) = u.passkey_rp_id {
         let x = x.trim().to_ascii_lowercase();
@@ -305,6 +327,7 @@ fn get_settings() -> Settings {
     // RPC URLs can carry API keys.
     if !state::with(|s| is_admin(s, &msg_caller())) {
         v.evm_rpc_urls = None;
+        v.bot_keys = None;
     }
     v
 }
@@ -850,6 +873,70 @@ async fn resolve_with_fresh_randomness(game_id: GameId, turn: u32, caller: Optio
         s.mix_entropy(&bytes);
         r
     }))
+}
+
+// ---------------------------------------------------------------- bots
+
+/// Makes the bot for `level` (0 Easy, 1 Medium, 2 Hard), or changes the
+/// colour and formation of the one that exists. Admins only.
+#[update]
+fn admin_create_bot(level: u8, color: Option<u8>, formation: Option<u8>) -> Res<TeamView> {
+    require_admin()?;
+    state::with_mut(|s| bots::create_bot(s, time(), level, color, formation))
+}
+
+/// The bots a player can start a game against, Easy first. Empty while bot
+/// games are switched off.
+#[query]
+fn bot_teams() -> Vec<TeamView> {
+    state::with(bots::list)
+}
+
+/// Starts a game against the bot of `level` right away.
+#[update]
+fn play_bot(level: u8) -> Res<GameView> {
+    state::with_mut(|s| bots::play(s, msg_caller(), time(), level))
+}
+
+/// Bot worker only: every active bot game and the bot's turn in it.
+#[query]
+fn bot_turns() -> Res<Vec<bots::BotTurn>> {
+    state::with(|s| bots::turns(s, &msg_caller(), time()))
+}
+
+/// Bot worker only: the bot's moves for a turn. Resolves the turn with fresh
+/// randomness when the player has already moved, as `commit_moves` does.
+#[update]
+async fn bot_commit_moves(game_id: GameId, turn: u32, moves: Vec<Move>) -> Res<CommitResult> {
+    let caller = msg_caller();
+    let committed = state::with_mut(|s| bots::commit(s, &caller, game_id, turn, moves))?;
+    if !(committed.game.committed1 && committed.game.committed2) {
+        return Ok(committed);
+    }
+    match resolve_with_fresh_randomness(game_id, turn, None).await {
+        Fresh::Applied(Some(r)) => Ok(CommitResult { resolved: r.resolved, game: committed_view(game_id).unwrap_or(r.game) }),
+        Fresh::Applied(None) | Fresh::InFlight => Ok(committed),
+        Fresh::RandFailed => {
+            schedule_resolution_retry(game_id, turn, Duration::from_secs(retry_delay(0).unwrap_or(5)));
+            Ok(committed)
+        }
+    }
+}
+
+/// The game as the bot sees it.
+fn committed_view(game_id: GameId) -> Option<GameView> {
+    state::with(|s| {
+        let viewer = bots::bot_user(s, game_id);
+        s.game(game_id).map(|g| games::view(&g, viewer))
+    })
+}
+
+/// Bot worker only: claims the win for the bot from a player who stopped
+/// moving, `bot_claim_grace_secs` after the turn deadline.
+#[update]
+fn bot_claim_timeout_win(game_id: GameId) -> Res<GameView> {
+    let caller = msg_caller();
+    state::with_mut(|s| bots::claim(s, &caller, time(), game_id))
 }
 
 /// Ends the game 3:0 for the caller when they moved in time and the

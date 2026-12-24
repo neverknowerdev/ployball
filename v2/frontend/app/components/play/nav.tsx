@@ -7,12 +7,13 @@
 
 import React, { createContext, useContext } from 'react';
 
-export type PlayView = { kind: 'hub' } | { kind: 'browse' } | { kind: 'create'; invite?: string } | { kind: 'lobby'; code: string };
+export type PlayView = { kind: 'hub' } | { kind: 'browse' } | { kind: 'create'; invite?: string } | { kind: 'lobby'; code: string; quick?: boolean };
 
 export const HUB: PlayView = { kind: 'hub' };
 export const BROWSE: PlayView = { kind: 'browse' };
 export const CREATE: PlayView = { kind: 'create' };
-export const lobbyView = (code: string): PlayView => ({ kind: 'lobby', code });
+/** `quick`: the lobby Quick match opened and is waiting in. */
+export const lobbyView = (code: string, quick?: boolean): PlayView => ({ kind: 'lobby', code, quick });
 
 export function pathFor(view: PlayView | null): string {
     if (!view) return '/';
@@ -24,7 +25,7 @@ export function pathFor(view: PlayView | null): string {
         case 'create':
             return view.invite ? `/lobby/new/?invite=${encodeURIComponent(view.invite)}` : '/lobby/new/';
         case 'lobby':
-            return `/lobby/?code=${encodeURIComponent(view.code)}`;
+            return `/lobby/?code=${encodeURIComponent(view.code)}${view.quick ? '&quick=1' : ''}`;
     }
 }
 
@@ -38,7 +39,10 @@ export function viewFromLocation(loc: Pick<Location, 'pathname' | 'search'>): Pl
         const invite = new URLSearchParams(loc.search).get('invite')?.trim();
         return invite && /^\d+$/.test(invite) ? { kind: 'create', invite } : CREATE;
     }
-    if (path === '/lobby') return lobbyView(new URLSearchParams(loc.search).get('code')?.trim() ?? '');
+    if (path === '/lobby') {
+        const q = new URLSearchParams(loc.search);
+        return lobbyView(q.get('code')?.trim() ?? '', q.get('quick') === '1' || undefined);
+    }
     return null;
 }
 

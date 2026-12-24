@@ -4,10 +4,11 @@
 
 import { Side, type GameTeam } from '@/lib/backend';
 import type { TeamKit } from '@/lib/kits';
+import { BotChip } from '@/app/components/BotChip';
 
 export interface HeaderTeam {
     side: Side;
-    team: Pick<GameTeam, 'name'>;
+    team: Pick<GameTeam, 'name' | 'bot_level'>;
     kit: TeamKit;
     score: number;
     /** "you", "ready", "thinking"... */
@@ -33,15 +34,22 @@ function Chip({ t }: { t: HeaderTeam }) {
     );
 }
 
-function TeamBlock({ t, right, width }: { t: HeaderTeam; right: boolean; width: number }) {
+function TeamBlock({ t, right, desktop }: { t: HeaderTeam; right: boolean; desktop: boolean }) {
+    const bot = t.team.bot_level !== undefined;
+    // On a phone a bot's chip takes the status word's place (the dot still
+    // shows whether it moved), and its block is a little wider to fit it.
+    const width = desktop ? 260 : bot ? 124 : 112;
     return (
         <div data-testid={`team-${t.mine ? 'me' : 'opp'}`} style={{ display: 'flex', alignItems: 'center', gap: 8, width, flexDirection: right ? 'row-reverse' : 'row', minWidth: 0 }}>
             <Chip t={t} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: right ? 'flex-end' : 'flex-start', minWidth: 0 }}>
-                <span style={{ font: '600 13px/1.1 var(--mf)', color: '#fff', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.team.name}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 5, maxWidth: '100%', flexDirection: right ? 'row-reverse' : 'row' }}>
+                    <span style={{ font: '600 13px/1.1 var(--mf)', color: '#fff', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.team.name}</span>
+                    {desktop && <BotChip team={t.team} />}
+                </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 5, font: '500 11px/1 var(--mf)', color: '#c8c8d1', flexDirection: right ? 'row-reverse' : 'row' }}>
                     <span style={{ width: 9, height: 9, borderRadius: '50%', boxSizing: 'border-box', flex: 'none', background: t.ready ? '#4ade80' : 'transparent', border: `2px solid ${t.ready ? '#4ade80' : '#9a9aa3'}` }} />
-                    {t.status}
+                    {!desktop && bot ? <BotChip team={t.team} /> : t.status}
                 </span>
             </div>
         </div>
@@ -64,7 +72,7 @@ export function GameHeader({ left, right, turnText, seconds, fraction, showClock
     const urgent = seconds <= 10;
     return (
         <div data-testid="game-header" style={{ height: desktop ? 56 : 50, flex: 'none', boxSizing: 'border-box', padding: desktop ? '0 24px' : '0 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#111', borderBottom: '1px solid #2e2e2e' }}>
-            <TeamBlock t={left} right={false} width={desktop ? 260 : 112} />
+            <TeamBlock t={left} right={false} desktop={desktop} />
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {showClock && (
                     <span data-testid="turn-clock" style={{ position: 'relative', width: 40, height: 40, flex: 'none', display: 'block' }}>
@@ -80,7 +88,7 @@ export function GameHeader({ left, right, turnText, seconds, fraction, showClock
                     <span data-testid="turn-text" style={{ font: '500 11px/1 var(--mf)', color: '#c8c8d1', whiteSpace: 'nowrap' }}>{turnText}</span>
                 </div>
             </div>
-            <TeamBlock t={right} right width={desktop ? 260 : 112} />
+            <TeamBlock t={right} right desktop={desktop} />
         </div>
     );
 }

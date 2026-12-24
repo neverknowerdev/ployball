@@ -5,6 +5,7 @@
 // Colours come from the ink/surface/line tokens (globals.css), so the same
 // pieces also work in light on the home page.
 
+import { BotChip } from '../BotChip';
 import { RookieBadge } from '../RookieBadge';
 import React, { useEffect, useState, type ReactNode } from 'react';
 import { ToastContainer } from 'react-toastify';
@@ -137,6 +138,7 @@ export function TeamLine({ team, form = true, right, testId }: { team: TeamView;
             <div className="min-w-0 flex-1">
                 <div className="flex items-start gap-2">
                     <span className="line-clamp-2 min-w-0 break-words font-bold leading-snug text-ink" title={team.name}>{team.name}</span>
+                    <BotChip team={team} className="mt-1" />
                     <RookieBadge team={team} className="mt-1" />
                     <RatingPill team={team} className="mt-0.5" />
                 </div>

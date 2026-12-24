@@ -12,7 +12,7 @@ use ployball_engine::{new_game_board_for, rating, resolve_turn, validate_moves, 
 fn game_team(s: &Store, team_id: TeamId) -> GameTeam {
     let t = s.team(team_id).expect("team exists");
     let home_chain = s.user(t.owner).map(|u| u.home_chain).unwrap_or_default();
-    GameTeam { team_id, user_id: t.owner, name: t.name, country: t.country, home_chain, rating_before: t.rating, rating_after: None, glicko2: Some(true), color: t.color }
+    GameTeam { team_id, user_id: t.owner, name: t.name, country: t.country, home_chain, rating_before: t.rating, rating_after: None, glicko2: Some(true), color: t.color, bot_level: t.bot_level }
 }
 
 pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, mode: GameMode) -> GameId {
@@ -51,7 +51,10 @@ pub fn start_game(s: &mut Store, now: Timestamp, team1: TeamId, team2: TeamId, m
     };
     for t in [team1, team2] {
         let mut team = s.team(t).expect("team exists");
-        team.active_game = Some(id);
+        // A bot team plays any number of games at once.
+        if team.bot_level.is_none() {
+            team.active_game = Some(id);
+        }
         s.put_team(team);
         s.queue.remove(&t);
         crate::lobbies::release_team(s, t);
@@ -139,8 +142,14 @@ pub fn roller(seed: Vec<u8>) -> impl FnMut() -> u8 {
 
 pub fn commit_moves(s: &mut Store, caller: Principal, now: Timestamp, game_id: GameId, turn: u32, moves: Vec<Move>) -> Res<CommitResult> {
     let user = require_user(s, &caller, now)?;
+    commit_as(s, user.id, game_id, turn, moves)
+}
+
+/// Commits `user_id`'s moves for `turn`: a player through `commit_moves`,
+/// a bot through `bots::commit`.
+pub fn commit_as(s: &mut Store, user_id: UserId, game_id: GameId, turn: u32, moves: Vec<Move>) -> Res<CommitResult> {
     let mut game = s.game(game_id).ok_or("game not found")?;
-    let side = side_of(&game, user.id).ok_or("you are not playing in this game")?;
+    let side = side_of(&game, user_id).ok_or("you are not playing in this game")?;
     if game.status != GameStatus::Active {
         return Err("game is over".into());
     }
@@ -163,7 +172,7 @@ pub fn commit_moves(s: &mut Store, caller: Principal, now: Timestamp, game_id: G
     s.put_game(game.clone());
     // When this was the second commit, the caller (`lib.rs`) fetches fresh
     // randomness and then calls `resolve_pending`.
-    Ok(CommitResult { resolved: false, game: view(&game, Some(user.id)) })
+    Ok(CommitResult { resolved: false, game: view(&game, Some(user_id)) })
 }
 
 /// True when both sides committed `turn` and it waits for its randomness.
@@ -255,8 +264,13 @@ fn chain_history_hash(game: &mut Game, record: &StoredTurn) {
 /// Nothing ends a game on time by itself, even when neither side moves.
 pub fn claim_timeout_win(s: &mut Store, caller: Principal, now: Timestamp, game_id: GameId) -> Res<GameView> {
     let user = require_user(s, &caller, now)?;
+    claim_as(s, user.id, now, game_id, 0)
+}
+
+/// `claim_timeout_win` for `user_id`, allowed `grace_secs` after the deadline.
+pub fn claim_as(s: &mut Store, user_id: UserId, now: Timestamp, game_id: GameId, grace_secs: u64) -> Res<GameView> {
     let mut game = s.game(game_id).ok_or("game not found")?;
-    let side = side_of(&game, user.id).ok_or("you are not playing in this game")?;
+    let side = side_of(&game, user_id).ok_or("you are not playing in this game")?;
     if game.status != GameStatus::Active {
         return Err("game is over".into());
     }
@@ -270,12 +284,13 @@ pub fn claim_timeout_win(s: &mut Store, caller: Principal, now: Timestamp, game_
     if theirs {
         return Err("your opponent has moved".into());
     }
-    if now < deadline(&game) {
-        return Err(format!("your opponent still has {}s to move", (deadline(&game) - now).div_ceil(SECOND)));
+    let due = deadline(&game) + grace_secs * SECOND;
+    if now < due {
+        return Err(format!("your opponent still has {}s to move", (due - now).div_ceil(SECOND)));
     }
     finish(s, &mut game, now, GameStatus::FinishedByTimeout, Some(side));
     s.put_game(game.clone());
-    Ok(view(&game, Some(user.id)))
+    Ok(view(&game, Some(user_id)))
 }
 
 /// Rated games between the same two teams in a rolling 24 hours; later ones
@@ -313,8 +328,20 @@ fn is_rated(s: &Store, game: &Game, now: Timestamp, status: GameStatus) -> bool 
         GameStatus::Surrendered => game.turns_played > 0,
         GameStatus::Abandoned | GameStatus::Active => false,
     };
+    let vs_bot = is_bot_game(game);
+    if vs_bot && !s.settings().bot_games_rated() {
+        return false;
+    }
     let since = now.saturating_sub(DAY_SECS * SECOND);
-    rated_status && recent_rated_games(s, game.team1.team_id, game.team2.team_id, since) < RATED_GAMES_PER_PAIR_PER_DAY
+    // Walk the player's history, not the bot's: a bot plays many games at
+    // once, which the walk's early stop does not expect.
+    let (a, b) = if game.team1.bot_level.is_some() { (game.team2.team_id, game.team1.team_id) } else { (game.team1.team_id, game.team2.team_id) };
+    rated_status && recent_rated_games(s, a, b, since) < RATED_GAMES_PER_PAIR_PER_DAY
+}
+
+/// A game with a bot on either side.
+pub fn is_bot_game(game: &Game) -> bool {
+    game.team1.bot_level.is_some() || game.team2.bot_level.is_some()
 }
 
 fn apply_ratings(game: &mut Game, t1: &mut Team, t2: &mut Team, now: Timestamp) {
@@ -515,7 +542,7 @@ pub fn live_games(s: &Store, now: Timestamp, limit: u32) -> Vec<LiveGame> {
         .active_games
         .keys()
         .filter_map(|id| s.game(id))
-        .filter(|g| g.status == GameStatus::Active && g.turn_started_at + stale > now)
+        .filter(|g| g.status == GameStatus::Active && g.turn_started_at + stale > now && !is_bot_game(g))
         .collect();
     games.sort_by(|a, b| b.turn_started_at.cmp(&a.turn_started_at).then(b.id.cmp(&a.id)));
     games

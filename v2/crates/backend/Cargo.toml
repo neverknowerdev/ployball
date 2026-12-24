@@ -36,4 +36,6 @@ getrandom = { version = "0.2", features = ["custom"] }
 [dev-dependencies]
 # tests/init_args.rs: checks the icp.yaml init args decode.
 candid_parser = "0.2"
+# Bot-game tests play whole games with the real bot.
+ployball_bot = { path = "../bot" }
 serde_yaml = "0.9"
