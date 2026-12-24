@@ -155,8 +155,12 @@ jobs:
           BOT_KEY=$(echo "$KEYS" | sed -n 's/^BOT_KEY[^:]*: *//p')
           echo "::add-mask::$BOT_KEY"
           cd ..
-          icp canister call backend admin_update_settings "(record { bot_keys = opt vec { principal \"$PRINCIPAL\" } })" -e local
-          for level in 0 1 2; do icp canister call backend admin_create_bot "($level : nat8, null, null)" -e local; done
+          # The deployer is the anonymous identity, whose calls the canister
+          # drops; a throwaway controller makes the admin calls.
+          icp identity new e2e-admin --storage plaintext --output-seed "$RUNNER_TEMP/e2e-admin-seed.txt"
+          icp canister settings update backend -e local -f --add-controller "$(icp identity principal --identity e2e-admin)"
+          icp canister call backend admin_update_settings "(record { bot_keys = opt vec { principal \"$PRINCIPAL\" } })" -e local --identity e2e-admin
+          for level in 0 1 2; do icp canister call backend admin_create_bot "($level : nat8, null, null)" -e local --identity e2e-admin; done
           cd bot-worker
           CANISTER_ID=$BACKEND IC_HOST=http://localhost:8000 BOT_KEY=$BOT_KEY nohup npm run local > bot-runner.log 2>&1 &
       - uses: ./.github/actions/setup-playwright
